@@ -434,4 +434,50 @@ public class AggregateTests
         Assert.False(PropertyFacts.AppliesToReadsHidden(fine, fine.PropertyByName("Trucks")));
         Assert.False(PropertyFacts.AppliesToReadsHidden(StaticPack(), StaticPack().PropertyByName("Trucks")));
     }
+    // ---- B11: warning for a Private read before side() ----
+
+    private static RulesPack WarnPack(bool twoSides = true) => new()
+    {
+        Properties = new()
+        {
+            new PropertyDef { Id = "trucks", Name = "Trucks", Scope = PropertyScope.Pieces, Visibility = Visibility.Public },
+            new PropertyDef { Id = "reserve", Name = "Reserve", Scope = PropertyScope.Pieces, Visibility = Visibility.Private },
+            new PropertyDef { Id = "tally", Name = "Tally", Scope = PropertyScope.Pieces, Visibility = Visibility.Private },
+        },
+        Sides = twoSides
+            ? new() { new SideDef { Id = "north", Name = "Northern League" }, new SideDef { Id = "south", Name = "Southern Compact" } }
+            : new() { new SideDef { Id = "north", Name = "Northern League" } },
+    };
+
+    private static List<RulesIssue> WarnsFor(string filter, bool twoSides = true) =>
+        RulesValidator.Validate(WarnPack(twoSides) with { Formulas = new() { new FormulaDef { Id = "f1", Name = "Pact", Text = $"countof(\"{filter.Replace("\"", "\\\"")}\")" } } })
+            .Where(i => i.Message.Contains("before its side() test")).ToList();
+
+    [Fact]
+    public void Private_read_before_side_warns()
+    {
+        var w = Assert.Single(WarnsFor("Reserve > 4 and side() == \"Northern League\""));
+        Assert.Equal(RulesIssueSeverity.Warning, w.Severity);
+        Assert.Equal("Formula \"Pact\": countof() filter reads Private property \"Reserve\" before its side() test, so players who do not hold every side see the result as hidden", w.Message);
+    }
+
+    [Fact] public void Side_first_no_warning() => Assert.Empty(WarnsFor("side() == \"Northern League\" and Reserve > 4"));
+    [Fact] public void No_side_call_no_warning() => Assert.Empty(WarnsFor("Reserve > 4"));
+    [Fact] public void One_side_pack_no_warning() => Assert.Empty(WarnsFor("Reserve > 4 and side() == \"Northern League\"", twoSides: false));
+
+    [Fact]
+    public void Or_left_private_read_warns()
+    {
+        var w = Assert.Single(WarnsFor("Tally > 0 or side() == \"Northern League\""));
+        Assert.Contains("\"Tally\"", w.Message);
+    }
+
+    [Fact]
+    public void Warning_not_an_error()
+    {
+        var issues = RulesValidator.Validate(WarnPack() with { Formulas = new() { new FormulaDef { Id = "f1", Name = "Pact", Text = "countof(\"Reserve > 4 and side() == 1\")" } } });
+        Assert.DoesNotContain(issues, i => i.Severity == RulesIssueSeverity.Error);
+        Assert.Contains(issues, i => i.Severity == RulesIssueSeverity.Warning && i.Message.Contains("before its side() test"));
+        Assert.Null(ExprFacts.PrivateReadBeforeSide(WarnPack(), Parser.Parse("Trucks > 1 and side() == 1")));
+    }
 }

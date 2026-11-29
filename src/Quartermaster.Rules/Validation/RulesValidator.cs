@@ -467,7 +467,25 @@ public static class RulesValidator
         if (KeyedFacts.IsKeyed(prop)) yield return $"{c.Function}() cannot total keyed property \"{prop!.Name}\"";
         if (string.IsNullOrWhiteSpace(filter)) yield break;
         if (ParseProblem(filter) is { } pe) yield return $"the filter of {c.Function}() does not parse: {pe}";
-        else foreach (var u in FilterRefProblems(filter, pack)) yield return $"the filter of {c.Function}() {u}";
+        else
+        {
+            foreach (var u in FilterRefProblems(filter, pack)) yield return $"the filter of {c.Function}() {u}";
+            foreach (var h in AggregateHints(c, pack)) yield return h;
+        }
+    }
+
+    private const string PrivateBeforeSideMarker = " before its side() test, so players who do not hold every side see the result as hidden";
+
+    /// <summary>B11: warning tails for a piece-sum call (reported as warnings, see <see cref="Add"/>): its filter reads a Private property before its side() test in a pack with two or more alliance groups.</summary>
+    private static IEnumerable<string> AggregateHints(Call c, RulesPack pack)
+    {
+        var filter = ExprFacts.AggregateArgs(c).Filter;
+        if (string.IsNullOrWhiteSpace(filter) || SideFacts.Groups(pack) < 2) yield break;
+        AstExpr e;
+        try { e = Parser.Parse(filter); }
+        catch (ParseError) { yield break; }
+        if (ExprFacts.PrivateReadBeforeSide(pack, e) is { } p)
+            yield return $"{c.Function}() filter reads Private property \"{p}\"{PrivateBeforeSideMarker}";
     }
 
     private static string UnknownPropertyTail(string name) => $"refers to unknown property \"{name}\"";
@@ -1073,7 +1091,7 @@ public static class RulesValidator
     }
 
     private static void Add(List<RulesIssue> l, RulesIssueSeverity s, string id, string name, string msg) =>
-        l.Add(new RulesIssue(s, id, name, msg));
+        l.Add(new RulesIssue(msg.EndsWith(PrivateBeforeSideMarker, StringComparison.Ordinal) ? RulesIssueSeverity.Warning : s, id, name, msg));   // B11: AggregateHints reach every site through its Err
 
     /// <summary>
     /// True when a rule ref's document looks like a path on someone's computer (a drive like <c>C:</c>, a UNC or rooted path):
