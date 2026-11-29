@@ -303,6 +303,89 @@ public class AggregateVisibilityTests(ITestOutputHelper output)
         Assert.True(Verdict(full, Variant.Full, North, noGuard, null));   // "" is no row: an error, hidden
     }
 
+    // ---- review fix: applies-to reads ----
+
+    /// <summary>The variant's pack with Trucks applying only to counters whose Reserve is over 4 (directly, or through a Public Cargo whose
+    /// own applies-to reads Reserve), and its state with Trucks unset on every Southern counter.</summary>
+    private static (RulesPack Pack, GameState State) AppliesToCase(Variant v, bool nested)
+    {
+        var pack = Pack(v);
+        var i = pack.Properties.FindIndex(p => p.Id == "trucks");
+        pack.Properties[i] = pack.Properties[i] with { AppliesTo = nested ? "Cargo > 0 or Cargo == 0" : "Reserve > 4" };
+        if (nested) pack.Properties.Add(new PropertyDef { Id = "cargo", Name = "Cargo", Scope = PropertyScope.Pieces, Visibility = Visibility.Public, AppliesTo = "Reserve > 4" });
+        var s = State(v);
+        foreach (var id in new[] { "sc1", "sc2", "sk1" }) s.Ledgers[LedgerKey.Piece(id)].Remove("trucks");
+        return (pack, s);
+    }
+
+    private static bool Verdict(GameState s, RulesPack pack, Variant v, IReadOnlySet<string> held, string expr, string? self = null)
+    {
+        var (fn, p, f) = Call(expr);
+        return AggregateVisibility.Hidden(s, pack, Model(v), held, fn, p, f, self == null ? null : s.Pieces[self]);
+    }
+
+    [Theory]
+    [InlineData(Variant.NoHide, false)]
+    [InlineData(Variant.OwnedOnly, false)]
+    [InlineData(Variant.NoHide, true)]
+    [InlineData(Variant.OwnedOnly, true)]
+    public void Applies_to_reading_enemy_private_is_a_hidden_read(Variant v, bool nested)
+    {
+        var (pack, full) = AppliesToCase(v, nested);
+        Assert.True(PropertyFacts.AppliesToReadsHidden(pack, pack.PropertyByName("Trucks")));
+        var count = "countof(\"Trucks == 0\")";
+        Assert.True(Verdict(full, pack, v, North, count), "full");
+        var view = PlayerView.For(full, pack, Model(v), North);
+        Assert.True(Verdict(view, pack, v, North, count), "view");
+        Assert.True(Verdict(full, pack, v, South, count), "south");   // NL 2's Reserve is north's
+        // own side first: the applies-to is read only on the viewer's own counters
+        var own = $"countof({Q(NL + " and Trucks == 0")})";
+        Assert.False(Verdict(full, pack, v, North, own));
+        Assert.False(Verdict(view, pack, v, North, own));
+        var (fn, p, f) = Call(own);
+        Assert.Equal(PieceAggregates.Evaluate(fn, p, f, null, new AggregateFilters(full, pack, Model(v))).Number,
+            PieceAggregates.Evaluate(fn, p, f, null, new AggregateFilters(view, pack, Model(v))).Number);
+    }
+
+    [Fact]
+    public void Public_property_with_hidden_applies_to_is_hidden_today_too()
+    {
+        // Before the review fix sum(Trucks, "Trucks == 0") was visible today (Trucks Public), leaking which Southern counters have Reserve > 4.
+        var (pack, full) = AppliesToCase(Variant.NoHide, nested: false);
+        Assert.True(FormulaVariables.AggregateCallHidden(pack, "sum", "Trucks", "Trucks == 0", piecesMayHide: false));
+        Assert.True(FormulaVariables.FilterMayHide(pack, "Trucks == 0"));
+        Assert.True(Verdict(full, pack, Variant.NoHide, North, "sum(Trucks, \"Trucks == 0\")"));
+        var view = PlayerView.For(full, pack, Model(Variant.NoHide), North);
+        Assert.True(Assert.Throws<EvalError>(() => PieceAggregates.Evaluate("sum", "Trucks", "Trucks == 0", null, new AggregateFilters(view, pack, Model(Variant.NoHide)))).HiddenData);
+        // without the applies-to it stays visible today, with no pass
+        AggregateVisibility.Passes = 0;
+        Assert.False(Verdict(State(Variant.NoHide), Pack(Variant.NoHide), Variant.NoHide, North, "sum(Trucks, \"Trucks == 0\")"));
+        Assert.Equal(0, AggregateVisibility.Passes);
+    }
+
+    [Fact]
+    public void Held_null_is_never_hidden()
+    {
+        var full = State(Variant.Full);
+        var (fn, p, f) = Call(R("W7").Expr);
+        Assert.False(AggregateVisibility.Hidden(full, Pack(Variant.Full), Model(Variant.Full), null, fn, p, f, null));
+        Assert.True(AggregateVisibility.Hidden(full, Pack(Variant.Full), Model(Variant.Full), new HashSet<string>(), fn, p, f, null));
+    }
+
+    [Fact]
+    public void Cache_follows_state_changes()
+    {
+        var full = State(Variant.Full);
+        var cache = new AggregateVisibility.Cache(full, Pack(Variant.Full), Model(Variant.Full));
+        Assert.False(Verdict(full, Variant.Full, North, R("W1").Expr, null, cache));
+        Add(full, "nl9", "NL 9", "South Chart", null, 10, null);   // a captive: W8
+        Assert.True(Verdict(full, Variant.Full, North, R("W1").Expr, null, cache));
+        full.Pieces.Remove("nl9");
+        Assert.False(Verdict(full, Variant.Full, North, R("W1").Expr, null, cache));
+        // a cache for another state is not used
+        Assert.True(Verdict(State(Variant.Captive), Variant.Full, North, R("W1").Expr, null, cache));
+    }
+
     // ---- performance ----
 
     private static readonly string[] Locations = { "A1", "B1", "C1", "A2", "B2", "C2", "A3", "B3", "C3" };
@@ -332,6 +415,35 @@ public class AggregateVisibilityTests(ITestOutputHelper output)
             best = Math.Min(best, sw.Elapsed.TotalMilliseconds);
         }
         return best;
+    }
+
+    /// <summary>Review fix: an aggregate inside a unit filter compiled once and matched over every piece of a 1200-piece view. "Visible today"
+    /// (no-hide pack, hexsum(Trucks) Public: no pass) is the path every pack without B11 takes; measured on the pre-B11 master (b8e2e91) with
+    /// the same code at 35.3 to 35.9 ms best of 5 (<see cref="BaselineMs"/>), so the budget is that +10%. The B11 path (owned maps, an own-pact
+    /// hex sum; today hidden on a view, so not comparable) gets an absolute budget.</summary>
+    private const double BaselineMs = 36;
+
+    [Fact]
+    public void Perf_unit_filter_aggregate_on_view_1200Pieces()
+    {
+        double Measure(Variant v, string filter)
+        {
+            var view = ViewOf(Big(v), v, North);
+            var pack = Pack(v);
+            var count = 0;
+            var ms = BestOf5(() =>
+            {
+                var match = PieceFilter.Compile(filter, view, pack, Model(v));
+                count = view.Pieces.Values.Count(match);
+            });
+            Assert.True(count > 0, filter);
+            return ms;
+        }
+        var plain = Measure(Variant.NoHide, "hexsum(Trucks) > 3");
+        var b11 = Measure(Variant.OwnedOnly, $"hexsum(Trucks, {Q(P)}) > 3");
+        output.WriteLine($"visible today {plain:0.0} ms, B11 pass {b11:0.0} ms");
+        Assert.True(plain < BaselineMs * 1.1, $"visible today {plain:0.0} ms");
+        Assert.True(b11 < 250, $"B11 {b11:0.0} ms");
     }
 
     [Fact]

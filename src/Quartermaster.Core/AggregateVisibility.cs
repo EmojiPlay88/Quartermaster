@@ -21,15 +21,17 @@ public static class AggregateVisibility
     /// <summary>Data passes run on this thread (tests read it): one per (held set, call, scope) not already in a cache.</summary>
     [ThreadStatic] internal static int Passes;
 
+    /// <param name="held">The viewer's held set (the B8 closure). <b>Null means no player viewer</b>: the full state read by whoever sees
+    /// everything (solo, a player holding every side), so nothing is hidden. A caller with a player view or a player must pass that player's
+    /// held set (an empty set for a viewer holding nothing), never null for "unknown viewer".</param>
+    /// <param name="cache">Optional memo for one state (see <see cref="Cache"/>); a cache made for another state, pack or model is ignored.</param>
     public static bool Hidden(GameState state, RulesPack pack, ModuleModel? model, IReadOnlySet<string>? held,
         string fn, string? property, string? filter, PieceInstance? self, Cache? cache = null)
     {
-        if (held == null || AllHeld(pack, held)) return false;
-        if (!FormulaVariables.AggregateCallHidden(pack, fn, property, filter, PieceAccess.PiecesMayHide(pack, model, held))) return false;
-        if (model == null || FormulaVariables.AggregateCallStaticHidden(pack, fn, property, filter)) return true;
+        if (held == null) return false;
         if (cache == null || !ReferenceEquals(cache.State, state) || !ReferenceEquals(cache.Pack, pack) || !ReferenceEquals(cache.Model, model))
             cache = new Cache(state, pack, model);
-        try { return cache.Decide(held, fn, property, filter, self); }
+        try { return cache.Verdict(held, fn, property, filter, self); }
         catch (Exception) { return true; }   // fail closed
     }
 
@@ -65,35 +67,94 @@ public static class AggregateVisibility
     /// <summary>Thrown by the tracking context at the first read the viewer cannot see: the call is hidden.</summary>
     private sealed class HiddenRead : Exception;
 
-    /// <summary>Per state and evaluation: compiled filters, side map, phantom results per (filter, side name), verdicts per
-    /// (held key, fn, property, filter, scope key). Not thread-safe; never kept across states.</summary>
+    /// <summary>Per state: compiled filters, side map, phantom results per (filter, side name), verdicts per (held key, fn, property,
+    /// filter, scope key); per held set (by reference, then by its sorted ids) PiecesMayHide and Today's verdict of each call text, and per
+    /// call text the static reasons, which depend on the pack and module only and so survive state changes. The state-dependent memos are
+    /// dropped when the state's fingerprint (its piece, ledger and log collections and their counts; every command applied to a state
+    /// moves it) changes. Not thread-safe.</summary>
     public sealed class Cache
     {
         internal GameState State { get; }
         internal RulesPack Pack { get; }
         internal ModuleModel? Model { get; }
         /// <summary>The scope indexes (hex, map) and the side map of this state.</summary>
-        private readonly AggregateFilters _filters;
+        private AggregateFilters _filters;
+        /// <summary>True when <see cref="_filters"/> is this cache's own (renewed on a state change); false when it is a context's.</summary>
+        private readonly bool _ownsFilters;
         private readonly Dictionary<string, Quartermaster.Rules.Expr.Expr?> _parsed = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Filter, string Side), bool> _phantoms = new();
         private readonly Dictionary<(string Held, string Fn, string? Property, string? Filter, string Scope), bool> _verdicts = new();
         private readonly Dictionary<string, Viewer> _viewers = new(StringComparer.Ordinal);
+        private readonly Dictionary<IReadOnlySet<string>, Viewer> _viewersByRef = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<(string Fn, string? Property, string? Filter), bool> _static = new();
+        private readonly Dictionary<PropertyDef, bool> _appliesHidden = new(ReferenceEqualityComparer.Instance);
+        private (object?, int, object?, int, object?, int, int, object?) _fingerprint;
 
-        public Cache(GameState state, RulesPack pack, ModuleModel? model) : this(new AggregateFilters(state, pack, model)) { }
+        public Cache(GameState state, RulesPack pack, ModuleModel? model) : this(new AggregateFilters(state, pack, model), owns: true) { }
 
         /// <summary>A cache sharing a context's indexes and side map (<see cref="AggregateFilters.HiddenInView"/>).</summary>
-        internal Cache(AggregateFilters filters)
+        internal Cache(AggregateFilters filters, bool owns = false)
         {
             _filters = filters;
+            _ownsFilters = owns;
             State = filters.State;
             Pack = filters.Pack;
             Model = filters.Model;
+            _fingerprint = Fingerprint();
+        }
+
+        private (object?, int, object?, int, object?, int, int, object?) Fingerprint() =>
+            (State.Pieces, State.Pieces?.Count ?? 0, State.Ledgers, State.Ledgers?.Count ?? 0, State.Log, State.Log?.Count ?? 0,
+                State.LedgerHistory?.Count ?? 0, State.Keyed);
+
+        /// <summary>Drops every memo that depends on the state when it changed since they were made.</summary>
+        private void Refresh()
+        {
+            var now = Fingerprint();
+            if (now.Equals(_fingerprint)) return;
+            _fingerprint = now;
+            _verdicts.Clear();
+            _phantoms.Clear();
+            foreach (var v in _viewers.Values) v.Reset();
+            if (_ownsFilters) _filters = new AggregateFilters(State, Pack, Model);
+        }
+
+        /// <summary>The verdict of one call: Today (memoised per held set and call), the static reasons (per call), then Data.</summary>
+        internal bool Verdict(IReadOnlySet<string> held, string fn, string? property, string? filter, PieceInstance? self)
+        {
+            var v = ViewerFor(held);
+            if (v.AllHeld) return false;
+            if (!v.Today.TryGetValue((fn, property, filter), out var today))
+                v.Today[(fn, property, filter)] = today = FormulaVariables.AggregateCallHidden(Pack, fn, property, filter, v.PiecesMayHide);
+            if (!today) return false;
+            if (Model == null || StaticHidden(fn, property, filter)) return true;
+            Refresh();
+            return Decide(v, fn, property, filter, self);
+        }
+
+        /// <summary>True when the call is visible to this held set whatever the state: every side held, or not hidden Today (memoised).</summary>
+        internal bool VisibleToday(IReadOnlySet<string> held, string fn, string? property, string? filter)
+        {
+            var v = ViewerFor(held);
+            return v.AllHeld || (v.Today.TryGetValue((fn, property, filter), out var today) && !today);
+        }
+
+        private bool StaticHidden(string fn, string? property, string? filter)
+        {
+            if (_static.TryGetValue((fn, property, filter), out var known)) return known;
+            return _static[(fn, property, filter)] = FormulaVariables.AggregateCallStaticHidden(Pack, fn, property, filter);
+        }
+
+        /// <summary>Memo of <see cref="PropertyFacts.AppliesToReadsHidden"/> (pack only).</summary>
+        private bool AppliesHidden(PropertyDef def)
+        {
+            if (_appliesHidden.TryGetValue(def, out var known)) return known;
+            return _appliesHidden[def] = PropertyFacts.AppliesToReadsHidden(Pack, def);
         }
 
         /// <summary>Data for one call (the caller checked Today, the static reasons and the model).</summary>
-        internal bool Decide(IReadOnlySet<string> held, string fn, string? property, string? filter, PieceInstance? self)
+        private bool Decide(Viewer v, string fn, string? property, string? filter, PieceInstance? self)
         {
-            var v = ViewerFor(held);
             string scope;
             IEnumerable<PieceInstance> pieces;
             var wholeGame = false;
@@ -140,13 +201,16 @@ public static class AggregateVisibility
                 if (e != null)
                 {
                     var ctx = new Tracking(new PieceFilter.FilterContext(p, State, Pack, _filters.Sides, _filters, heldDefaults: State.IsPlayerView),
-                        Pack, side, v.Holds);
+                        Pack, side, v.Holds, AppliesHidden);
                     try { match = Evaluator.Evaluate(e, ctx).IsTruthy; }
                     catch (HiddenRead) { return true; }
                     catch (EvalError ex) when (ex.MissingValue && !ex.HiddenData) { match = false; }
                     // any other error fails closed (the caller catches it)
                 }
-                if (match && def != null && HiddenValues.PieceValueHidden(Pack, def, side, v.Holds)) return true;
+                if (match && def != null && (HiddenValues.PieceValueHidden(Pack, def, side, v.Holds)
+                        // a computed value applies only where its applies-to matches (B11 review)
+                        || (PropertyFacts.IsComputed(def) && side != null && !v.Holds(side) && AppliesHidden(def))))
+                    return true;
             }
             return false;
         }
@@ -169,11 +233,15 @@ public static class AggregateVisibility
             return _phantoms[(text, sideName)] = unsafeResult;
         }
 
+        /// <summary>The viewer of a held set: found by the set's reference first (a held set must not change while a cache uses it), then by
+        /// its sorted ids (a copy made from the ids, so later changes to the caller's set do not reach it).</summary>
         private Viewer ViewerFor(IReadOnlySet<string> held)
         {
-            var key = string.Join("\u001f", held.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal));
-            if (!_viewers.TryGetValue(key, out var v)) _viewers[key] = v = new Viewer(this, held, key);
-            return v;
+            if (_viewersByRef.TryGetValue(held, out var byRef)) return byRef;
+            var ids = held.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            var key = string.Join("\u001f", ids);
+            if (!_viewers.TryGetValue(key, out var v)) _viewers[key] = v = new Viewer(this, new HashSet<string>(ids, StringComparer.Ordinal), key);
+            return _viewersByRef[held] = v;
         }
 
         /// <summary>One held set's view of this state: which counters it sees, and its phantom classes.</summary>
@@ -186,7 +254,13 @@ public static class AggregateVisibility
             public string Key { get; }
             public Func<string, bool> Holds { get; }
             /// <summary>Map answers from the pack (any state); on the full state also the pieces' visibility.</summary>
-            public PieceAccess Access { get; }
+            public PieceAccess Access { get; private set; }
+            /// <summary>Every side of the pack is held: nothing is hidden.</summary>
+            public bool AllHeld { get; }
+            /// <summary><see cref="PieceAccess.PiecesMayHide"/> for this held set (pack and module only).</summary>
+            public bool PiecesMayHide { get; }
+            /// <summary>Today's verdict per call text (pack and module only, so kept across state changes).</summary>
+            public Dictionary<(string Fn, string? Property, string? Filter), bool> Today { get; } = new();
 
             public Viewer(Cache c, IReadOnlySet<string> held, string key)
             {
@@ -195,6 +269,16 @@ public static class AggregateVisibility
                 Key = key;
                 Holds = held.Contains;
                 Access = new PieceAccess(c.State, c.Pack, c.Model, held);
+                AllHeld = AggregateVisibility.AllHeld(c.Pack, held);
+                PiecesMayHide = !AllHeld && PieceAccess.PiecesMayHide(c.Pack, c.Model, held);
+            }
+
+            /// <summary>Forgets what depends on the state: seen counters and the held sides with a counter on a hidden map.</summary>
+            public void Reset()
+            {
+                _seen.Clear();
+                _gamePhantoms = null;
+                Access = new PieceAccess(_c.State, _c.Pack, _c.Model, _held);
             }
 
             /// <summary>In the viewer's view as itself: on a view, present and not a placeholder; on the full state visible
@@ -250,13 +334,17 @@ public static class AggregateVisibility
 
     /// <summary>A seen counter's filter context that throws <see cref="HiddenRead"/> at a read the viewer cannot see: a piece property value
     /// <see cref="HiddenValues.PieceValueHidden(RulesPack, PropertyDef?, string?, Func{string, bool})"/> hides (has() counts as a read), or
-    /// runs() of a counter of no side or of a side not held (a view refuses those).</summary>
-    private sealed class Tracking(PieceFilter.FilterContext inner, RulesPack pack, string? side, Func<string, bool> holds) : IEvalContext
+    /// runs() of a counter of no side or of a side not held (a view refuses those). B11 review: on a counter of a side not held, a read of a
+    /// property whose applies-to (recursively) may read hidden data (<see cref="PropertyFacts.AppliesToReadsHidden"/>) is hidden too: an unset
+    /// value reads its Default, and a computed one applies, only where that applies-to matches, and the inner context evaluates it untracked.</summary>
+    private sealed class Tracking(PieceFilter.FilterContext inner, RulesPack pack, string? side, Func<string, bool> holds,
+        Func<PropertyDef, bool> appliesHidden) : IEvalContext
     {
         private void Check(string property)
         {
-            if (pack.PropertyByName(property) is { } def && def.Scope != PropertyScope.Holders && HiddenValues.PieceValueHidden(pack, def, side, holds))
-                throw new HiddenRead();
+            if (pack.PropertyByName(property) is not { } def || def.Scope == PropertyScope.Holders) return;
+            if (HiddenValues.PieceValueHidden(pack, def, side, holds)) throw new HiddenRead();
+            if (side != null && !holds(side) && appliesHidden(def)) throw new HiddenRead();
         }
 
         public Value GetVariable(string name) { Check(name); return inner.GetVariable(name); }

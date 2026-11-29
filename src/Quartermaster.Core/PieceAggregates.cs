@@ -44,7 +44,7 @@ public static class PieceAggregates
             pieces = ctx.OnMap(display.Id);
         }
         else pieces = s.Pieces.Values;
-        if (s.IsPlayerView) pieces = pieces.Where(p => !PlayerView.IsPlaceholder(p));
+        if (s.IsPlayerView && ctx.HasPlaceholders) pieces = pieces.Where(p => !PlayerView.IsPlaceholder(p));
         var text = filter ?? "";
         var match = ctx.Compile(text);
         pieces = pieces.Where(match);
@@ -111,6 +111,12 @@ internal sealed class AggregateFilters(GameState s, RulesPack pack, ModuleModel?
     private Dictionary<string, List<PieceInstance>>? _maps;
     private AggregateVisibility.Cache? _visibility;
     private IReadOnlySet<string>? _viewHeld;
+    /// <summary>Calls visible today for this view (pack and module facts only): answered without asking the verdict again.</summary>
+    private HashSet<(string, string?, string?)>? _visibleToday;
+    private bool? _hasPlaceholders;
+
+    /// <summary>True when the state holds a masked piece's placeholder (worked out once; only a player view has them).</summary>
+    public bool HasPlaceholders => _hasPlaceholders ??= s.IsPlayerView && s.Pieces.Values.Any(p => p != null && PlayerView.IsPlaceholder(p));
 
     public GameState State => s;
     public RulesPack Pack => pack;
@@ -191,8 +197,12 @@ internal sealed class AggregateFilters(GameState s, RulesPack pack, ModuleModel?
     /// </summary>
     public bool HiddenInView(string fn, string? property, string? filter, PieceInstance? self)
     {
+        _visibleToday ??= new();
+        if (_visibleToday.Contains((fn, property, filter))) return false;
         _viewHeld ??= new HashSet<string>(s.ViewSides ?? new List<string>(), StringComparer.Ordinal);
         _visibility ??= new AggregateVisibility.Cache(this);
-        return AggregateVisibility.Hidden(s, pack, model, _viewHeld, fn, property, filter, self, _visibility);
+        var hidden = AggregateVisibility.Hidden(s, pack, model, _viewHeld, fn, property, filter, self, _visibility);
+        if (!hidden && _visibility.VisibleToday(_viewHeld, fn, property, filter)) _visibleToday.Add((fn, property, filter));
+        return hidden;
     }
 }

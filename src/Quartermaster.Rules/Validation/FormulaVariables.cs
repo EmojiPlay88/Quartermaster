@@ -237,7 +237,9 @@ public static class FormulaVariables
     public static bool AggregateCallHidden(RulesPack pack, string function, string? property, string? filter, bool piecesMayHide)
     {
         if (piecesMayHide || ExprFacts.IsCountAggregate(function)) return true;
-        if (property == null || !PropertyFacts.IsPublic(pack, pack.PropertyByName(property))) return true;
+        if (property == null || pack.PropertyByName(property) is not { } def || !PropertyFacts.IsPublic(pack, def)) return true;
+        // B11 review: a computed property applies only where its applies-to matches, so the sum reveals what that applies-to read
+        if (PropertyFacts.IsComputed(def) && PropertyFacts.AppliesToReadsHidden(pack, def)) return true;
         return FilterMayHide(pack, filter);
     }
 
@@ -281,7 +283,9 @@ public static class FormulaVariables
         try { e = Parser.Parse(filter); }
         catch (ParseError) { return true; }   // fail closed
         return ExprFacts.HolderReads(e).Count > 0 || ExprFacts.AggregateReads(e).Count > 0
-            || Parser.Variables(e).Any(v => pack.PropertyByName(v) is { } p && !PropertyFacts.IsPublic(pack, p))
+            // B11 review: a Public property whose applies-to reads hidden data reveals it (an unset value reads the Default only where it
+            // applies; PropertyFacts.AppliesToReadsHidden)
+            || Parser.Variables(e).Any(v => pack.PropertyByName(v) is { } p && (!PropertyFacts.IsPublic(pack, p) || PropertyFacts.AppliesToReadsHidden(pack, p)))
             || ExprFacts.LookupTables(e).Any(t => LookupHidden(pack, t))
             // B6: keyed(Property, key[, Holder]) reads its property by name, not as a variable
             || ExprFacts.KeyedReads(e).Any(k => k.Holder != null || !PropertyFacts.IsPublic(pack, pack.PropertyByName(k.Property)));

@@ -154,3 +154,20 @@ an unknown read. A lookup of an overridden table, an unknown table, or any looku
 not write side names in formula text tests sides through a table, `side() != "" and lookup(SideAlliance, side(), "Alliance") == 1`;
 such a filter is now visible to that alliance (and hidden from the other, which it counts). Static reasons and Today are unchanged (a
 lookup of a table a non-Public property overrides is still static hidden).
+
+## Review fix (Task 1, 2026-11-29): applies-to reads, verdict memo
+
+- **Applies-to is a read.** An unset value reads its Default, and a computed value applies, only where the property's applies-to
+  matches, so reading a property reveals what its applies-to reads. Rules `PropertyFacts.AppliesToReadsHidden(pack, p)` (recursive,
+  cycle-safe; an applies-to that does not parse, names an unknown variable, calls holder()/an aggregate/keyed(), looks up a table a
+  non-Public property overrides, or reads a non-Public piece property, or a property whose applies-to does so: hidden; a computed
+  property's expression is followed too). In C (seen counters) a read of such a property on a counter of a side not held is a hidden
+  read, as is a counted computed value of one.
+- **Also fixed (pre-existing, Today).** `PropertyFacts.IsPublic` ignores applies-to, so `sum(Trucks, "Trucks == 0")` with Trucks Public
+  and `AppliesTo = "Reserve > 4"` was visible before B11 and leaked which counters have Reserve > 4. `FormulaVariables.FilterMayHide`
+  (hence `AggregateCallHidden`, the side unit filter test and Draw pools) now counts a filter variable whose applies-to reads hidden as
+  hidden, and `AggregateCallHidden` a computed counted property whose applies-to does. `IsPublic` itself is unchanged.
+- **Memo.** `AggregateVisibility.Cache` keeps per held set PiecesMayHide and Today, per call the static reasons (pack and module facts,
+  kept across state changes) and drops its state memos when the state's fingerprint (piece, ledger and log collections and their
+  counts) changes; `AggregateFilters` answers a call visible today from a set without asking again. `Hidden(held: null)` means "no player
+  viewer" (never hidden); callers with a player pass its held set.

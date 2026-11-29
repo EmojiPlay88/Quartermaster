@@ -46,6 +46,47 @@ public static class PropertyFacts
     }
 
     /// <summary>
+    /// B11 review: true when reading the property on a piece may consult data a player who does not hold every side may not see through its
+    /// applies-to (<see cref="PropertyDef.AppliesTo"/>): an unset value falls back to the Default only where the applies-to matches, and a
+    /// computed one applies only there, so the read's outcome reveals what the applies-to read. Hidden: an applies-to that does not parse,
+    /// calls holder(), a piece aggregate or keyed(), looks up a table some non-Public property overrides, names an unknown variable, or reads
+    /// a piece property that is not <see cref="IsPublic"/> or whose own applies-to (recursively) reads hidden; a computed property's
+    /// expression is followed the same way. A cycle counts as hidden (fail closed). No applies-to (and not computed over such reads): false.
+    /// Holders-scope reads (globals, seen by every player) are fine.
+    /// </summary>
+    public static bool AppliesToReadsHidden(RulesPack pack, PropertyDef? p) =>
+        p != null && AppliesToReadsHidden(pack, p, new HashSet<string>(StringComparer.Ordinal));
+
+    private static bool AppliesToReadsHidden(RulesPack pack, PropertyDef p, HashSet<string> path)
+    {
+        var computed = IsComputed(p);
+        if (string.IsNullOrWhiteSpace(p.AppliesTo) && !computed) return false;
+        if (!path.Add(p.Id ?? "")) return true;   // a cycle
+        try
+        {
+            foreach (var src in new[] { p.AppliesTo, computed ? p.Expr : null })
+            {
+                if (string.IsNullOrWhiteSpace(src)) continue;
+                AstExpr e;
+                try { e = Parser.Parse(src); }
+                catch (ParseError) { return true; }
+                var isAppliesTo = ReferenceEquals(src, p.AppliesTo);
+                if (isAppliesTo && (ExprFacts.HolderReads(e).Count > 0 || ExprFacts.AggregateReads(e).Count > 0 || ExprFacts.KeyedReads(e).Count > 0))
+                    return true;
+                if (isAppliesTo && ExprFacts.LookupTables(e).Any(t => FormulaVariables.LookupHidden(pack, t))) return true;
+                foreach (var v in Parser.Variables(e))
+                {
+                    if (pack.PropertyByName(v) is not { } q) { if (isAppliesTo) return true; continue; }   // unknown: fail closed
+                    if (q.Scope == PropertyScope.Holders) continue;
+                    if ((isAppliesTo && !IsPublic(pack, q)) || AppliesToReadsHidden(pack, q, path)) return true;
+                }
+            }
+            return false;
+        }
+        finally { path.Remove(p.Id ?? ""); }
+    }
+
+    /// <summary>
     /// True when every player sees the property's value: it is Public and, if computed, reads nothing hidden (see <see cref="ReadsHidden(RulesPack, PropertyDef)"/>).
     /// A missing property (null) is not public.
     /// </summary>

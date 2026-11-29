@@ -407,4 +407,31 @@ public class AggregateTests
         // a side's unit filter reading hidden data: side() on a view may differ from the host's
         Assert.True(FormulaVariables.AggregateCallStaticHidden(StaticPack("Reserve > 2"), "countof", null, "side() == \"Northern League\""));
     }
+
+    [Fact]
+    public void Applies_to_reading_hidden_makes_a_public_filter_read_hidden()
+    {
+        var pack = StaticPack();
+        pack.Properties[0] = pack.Properties[0] with { AppliesTo = "Reserve > 4" };   // Trucks Public, applies where the Private Reserve > 4
+        Assert.True(PropertyFacts.AppliesToReadsHidden(pack, pack.PropertyByName("Trucks")));
+        Assert.True(FormulaVariables.FilterMayHide(pack, "Trucks == 0"));
+        Assert.True(FormulaVariables.AggregateCallHidden(pack, "sum", "Trucks", "Trucks == 0", piecesMayHide: false));
+        Assert.False(FormulaVariables.AggregateCallHidden(pack, "sum", "Trucks", "", piecesMayHide: false));   // a stored value ignores applies-to
+        // nested: Cargo is Public and applies where Reserve > 4; Trucks applies through Cargo
+        var nested = StaticPack();
+        nested.Properties[0] = nested.Properties[0] with { AppliesTo = "Cargo >= 0" };
+        nested.Properties.Add(new PropertyDef { Id = "cargo", Name = "Cargo", Scope = PropertyScope.Pieces, Visibility = Visibility.Public, AppliesTo = "Reserve > 4" });
+        Assert.True(PropertyFacts.AppliesToReadsHidden(nested, nested.PropertyByName("Trucks")));
+        // a cycle and an unknown name fail closed; a global or a public applies-to is fine
+        var cyc = StaticPack();
+        cyc.Properties[0] = cyc.Properties[0] with { AppliesTo = "Trucks > 0" };
+        Assert.True(PropertyFacts.AppliesToReadsHidden(cyc, cyc.PropertyByName("Trucks")));
+        var unknown = StaticPack();
+        unknown.Properties[0] = unknown.Properties[0] with { AppliesTo = "Nope > 0" };
+        Assert.True(PropertyFacts.AppliesToReadsHidden(unknown, unknown.PropertyByName("Trucks")));
+        var fine = StaticPack();
+        fine.Properties[0] = fine.Properties[0] with { AppliesTo = "startsWith(name(), \"NL\") and Stores >= 0" };
+        Assert.False(PropertyFacts.AppliesToReadsHidden(fine, fine.PropertyByName("Trucks")));
+        Assert.False(PropertyFacts.AppliesToReadsHidden(StaticPack(), StaticPack().PropertyByName("Trucks")));
+    }
 }
