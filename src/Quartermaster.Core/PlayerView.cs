@@ -48,6 +48,8 @@ namespace Quartermaster.Core;
 /// (<see cref="GameState.IsPlayerView"/> false, <see cref="GameState.ViewSides"/> null), as a player holding every side and a state
 /// without a pack do (<see cref="HiddenValues.SeesEverything"/>). Only information is lifted, never a right to act; undoing the end of
 /// the game hides again.</item>
+/// <item>B11: the view lists the held sides that have a counter on a map it cannot see (<see cref="GameState.ViewHeldOnHiddenMaps"/>; null
+/// when none), so the aggregate verdict (<see cref="AggregateVisibility"/>) on the view equals the host's.</item>
 /// <item>If filtering fails, the view is emptied (fail closed) and its log holds one System line, <see cref="FilterErrorText"/>.</item>
 /// </list>
 /// </summary>
@@ -75,9 +77,11 @@ public static class PlayerView
         try
         {
             if (FailForTest) throw new InvalidOperationException("test fault");
-            new Filter(full, pack, model, held).Apply(view);
+            var filter = new Filter(full, pack, model, held);
+            filter.Apply(view);
             view.IsPlayerView = true;
             view.ViewSides = held.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            view.ViewHeldOnHiddenMaps = filter.HeldOnHiddenMaps.Count == 0 ? null : filter.HeldOnHiddenMaps.ToList();
             return view;
         }
         catch (Exception)
@@ -137,6 +141,8 @@ public static class PlayerView
         private readonly HashSet<string> _removed = new(StringComparer.Ordinal);
         private readonly Dictionary<string, ObscurableDef> _masked = new(StringComparer.Ordinal);
         private readonly HashSet<string> _hidden = new(StringComparer.Ordinal);
+        /// <summary>B11: held sides with a counter on a map this view cannot see (<see cref="GameState.ViewHeldOnHiddenMaps"/>), ordinal.</summary>
+        public SortedSet<string> HeldOnHiddenMaps { get; } = new(StringComparer.Ordinal);
         private readonly PieceAccess _access;
         private readonly Dictionary<string, Visibility> _visibility = new(StringComparer.Ordinal);
         /// <summary>Property id -> its record (first wins, as <see cref="RulesPack.ById{T}"/>).</summary>
@@ -207,7 +213,12 @@ public static class PlayerView
                 if (p == null) continue;
                 var side = _access.SideOf(p);
                 _sideOf[p.Id] = side;
-                if (MapHidden(p.MapId)) { _removed.Add(p.Id); continue; }
+                if (MapHidden(p.MapId))
+                {
+                    _removed.Add(p.Id);
+                    if (side != null && held.Contains(side)) HeldOnHiddenMaps.Add(side);
+                    continue;
+                }
                 if (!NotHeld(side)) continue;
                 var (hide, mask) = PieceAccess.Masking(p);
                 if (hide) _removed.Add(p.Id);

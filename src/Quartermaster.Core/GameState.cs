@@ -83,6 +83,12 @@ public sealed class GameState
     /// missing value there reads its Default.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ViewSides { get; set; }
+    /// <summary>B11: only on a player view (PlayerView.For): the held side ids with a counter on a map the view cannot see (a captive on
+    /// another side's chart), ordinal; null when none, and always in a full state (so saves never carry it). The aggregate verdict
+    /// (<see cref="AggregateVisibility"/>) reads it so a guest decides as the host does; it tells a player only that its own side has a counter
+    /// out of its sight.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ViewHeldOnHiddenMaps { get; set; }
     /// <summary>Set when the game has ended (<see cref="EndGame"/>, B5 #73); null while it goes on. Public: a player view keeps it. Omitted
     /// when null, so older saves keep their bytes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

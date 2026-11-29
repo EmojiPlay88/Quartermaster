@@ -87,6 +87,8 @@ Read `.superpowers/sdd/2026-11-29-b11-aggregate-masking/global-constraints.md` (
 - [ ] **Step 4: Run** Step 2; Core `--filter "FullyQualifiedName~PieceAggregates|FullyQualifiedName~AttachedAggregates|FullyQualifiedName~PlayerView|FullyQualifiedName~B7|FullyQualifiedName~Alert|FullyQualifiedName~Draw|FullyQualifiedName~PieceBinding"`; then the full Rules.Tests and Core.Tests, one at a time (flaky list: re-run once, report both) → PASS. Build Render, Desktop, App (`-c Release`). Paste the `PiecesMayHide` grep (constraints file) in the report.
 - [ ] **Step 5: Commit** `feat: aggregates hidden only when they may count what a viewer cannot see`
 
+- **Addendum 2 (controller, 2026-11-29, absorbed by Task 1):** `PhantomContext` evaluates `lookup()`/`lookuprange()` of a table no property overrides (spec "Addendum 2"); tests `Alliance_lookup_filter_visible_to_that_alliance` (own alliance visible, values 11 / 4 / hex 7; enemy alliance counted hidden), `Alliance_lookup_of_an_overridden_table_stays_hidden` (Private and Public override), `Alliance_lookup_with_a_hidden_argument_stays_hidden`; fixture table `SideAlliance`.
+
 ### Task 2: Log `SeenBy` and the formula masking — model: opus
 
 **Files:**

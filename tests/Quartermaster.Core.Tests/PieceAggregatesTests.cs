@@ -373,11 +373,14 @@ public class PieceAggregatesTests
         Assert.Equal(full.Pieces.Count, full.Pieces.Values.Count(inFull));
         Assert.False(PieceFilter.EvaluateGameLevel("sum(Strength, \"\") >= 0", view, pack, Model));
         Assert.True(PieceFilter.EvaluateGameLevel("sum(Strength, \"\") >= 0", full, pack, Model));
-        // A count, or an aggregate over a hidden property, is an error in a view even when nothing can hide.
+        // An aggregate over a hidden property is an error in a view even when nothing can hide; B11: a count of counters the viewer
+        // all sees is not (nothing can hide, so every counter is in the view).
         var open = SidedPack(ownedSideMap: false);
         var openView = PlayerView.For(full, open, Model, BlueOnly);
-        Assert.False(PieceFilter.EvaluateGameLevel("countof(\"\") >= 0", openView, open, Model));
-        Assert.True(PieceFilter.EvaluateGameLevel("countof(\"\") >= 0", full, open, Model));
+        Assert.False(PieceFilter.EvaluateGameLevel("sum(Trucks, \"\") >= 0", openView, open, Model));
+        Assert.True(PieceFilter.EvaluateGameLevel("sum(Trucks, \"\") >= 0", full, open, Model));
+        Assert.True(PieceFilter.EvaluateGameLevel("countof(\"\") == 5", openView, open, Model));
+        Assert.True(PieceFilter.EvaluateGameLevel("countof(\"\") == 5", full, open, Model));
     }
 
     [Fact]

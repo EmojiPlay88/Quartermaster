@@ -242,6 +242,32 @@ public static class FormulaVariables
     }
 
     /// <summary>
+    /// B11: the reasons an aggregate call stays hidden whatever the data (spec "B. Kept static"). Pack only. True for: a call that needs a
+    /// property but names none, an unknown, Holders-only or keyed property, or one computed from hidden data (<see cref="ComputedFromHidden"/>);
+    /// a filter that does not parse, calls holder(), another aggregate or keyed(), looks up a table a non-Public property overrides
+    /// (<see cref="LookupHidden"/>), or names a property computed from hidden data; any side's unit filter that may read hidden data
+    /// (<see cref="FilterMayHide"/>: then side() on a player's view may differ from the host's). Each of these is also hidden by
+    /// <see cref="AggregateCallHidden"/>, so "today and data" stays hidden.
+    /// </summary>
+    public static bool AggregateCallStaticHidden(RulesPack pack, string function, string? property, string? filter)
+    {
+        if (!ExprFacts.IsCountAggregate(function))
+        {
+            if (property == null || pack.PropertyByName(property) is not { } def) return true;
+            if (def.Scope == PropertyScope.Holders || (def.KeyedBy != null && KeyedFacts.IsKeyed(def)) || ComputedFromHidden(pack, def)) return true;
+        }
+        foreach (var side in pack.Sides ?? new List<SideDef>())
+            if (side != null && FilterMayHide(pack, side.UnitFilter)) return true;
+        if (string.IsNullOrWhiteSpace(filter)) return false;
+        Quartermaster.Rules.Expr.Expr e;
+        try { e = Parser.Parse(filter); }
+        catch (ParseError) { return true; }   // fail closed
+        return ExprFacts.HolderReads(e).Count > 0 || ExprFacts.AggregateReads(e).Count > 0 || ExprFacts.KeyedReads(e).Count > 0
+            || ExprFacts.LookupTables(e).Any(t => LookupHidden(pack, t))
+            || Parser.Variables(e).Any(v => ComputedFromHidden(pack, pack.PropertyByName(v)));
+    }
+
+    /// <summary>
     /// The B7 filter test, shared by the piece aggregates, a Draw binding's pool (B9 #55: the runner on a player view and the formula masking)
     /// so host and guest agree: true when a unit filter read on every piece may read data a viewer who does not hold every side cannot see:
     /// it reads a property that is not Public, calls holder() or an aggregate, looks up a table a non-Public property overrides

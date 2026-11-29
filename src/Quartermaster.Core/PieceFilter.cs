@@ -36,8 +36,10 @@ public static class PieceFilter
     /// property not applicable to the piece or hidden, no such marker) is no match, as in any unit filter. Empty matches every piece.
     /// </summary>
     /// <param name="sides">The caller's side map for this state (shared), or null for the filter's own.</param>
+    /// <param name="heldDefaults">B11: on a player view, an unset Private value of a held side's piece reads its Default, as on the host
+    /// (<see cref="FilterContext"/>); only for aggregate filters on a view (<see cref="AggregateFilters"/>).</param>
     internal static Func<PieceInstance, bool> CompileStrict(string text, GameState s, RulesPack pack, ModuleModel? model,
-        Lazy<Func<PieceInstance, string?>>? sides = null)
+        Lazy<Func<PieceInstance, string?>>? sides = null, bool heldDefaults = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return _ => true;
         var e = Parser.Parse(text);
@@ -45,7 +47,7 @@ public static class PieceFilter
         var filters = new AggregateFilters(s, pack, model) { SharedSides = sides };
         return p =>
         {
-            try { return Evaluator.Evaluate(e, new FilterContext(p, s, pack, sides, filters)).IsTruthy; }
+            try { return Evaluator.Evaluate(e, new FilterContext(p, s, pack, sides, filters, heldDefaults: heldDefaults)).IsTruthy; }
             catch (EvalError ex) when (ex.MissingValue) { return false; }
         };
     }
@@ -231,10 +233,10 @@ public static class PieceFilter
         new(p, s, pack, ReferenceEquals(filters.State, s) ? filters.Sides : SideMap(s, pack), filters, pending);
 
     /// <summary>The turn, stage, segment and phase an expression reads: the phase condition's candidate (<see cref="AggregateFilters.At"/>), else the game's.</summary>
-    private static double TurnAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Turn : TurnOf(s);
-    private static double StageAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Repeat : StageOf(s);
-    private static double SegmentAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Inner : SegmentOf(s);
-    private static Value PhaseSideAt(GameState s, RulesPack pack, AggregateFilters? f) =>
+    internal static double TurnAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Turn : TurnOf(s);
+    internal static double StageAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Repeat : StageOf(s);
+    internal static double SegmentAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Inner : SegmentOf(s);
+    internal static Value PhaseSideAt(GameState s, RulesPack pack, AggregateFilters? f) =>
         PhaseSideValue(pack, f?.At is { } at ? PhaseConditions.PhaseAt(pack, at) : Sequencer.Current(pack, s));
 
     /// <summary>
@@ -268,8 +270,11 @@ public static class PieceFilter
 
     private sealed class ParsedAppliesTo(Quartermaster.Rules.Expr.Expr? expr) { public Quartermaster.Rules.Expr.Expr? Expr { get; } = expr; }
 
+    /// <param name="heldDefaults">B11: on a player view, a non-placeholder piece of a side in <see cref="GameState.ViewSides"/> reads an unset
+    /// Private value as its Default (as the host does); false everywhere but aggregate filters on a view.</param>
     internal sealed class FilterContext(PieceInstance p, GameState s, RulesPack pack, Lazy<Func<PieceInstance, string?>> sides,
-        AggregateFilters filters, IReadOnlyDictionary<string, double>? pending = null, bool startingValue = false, Value? row = null) : IEvalContext
+        AggregateFilters filters, IReadOnlyDictionary<string, double>? pending = null, bool startingValue = false, Value? row = null,
+        bool heldDefaults = false) : IEvalContext
     {
         /// <summary>The row key a choices filter is testing (B4, <see cref="InputChoices"/>); without one row() fails as by default.</summary>
         public Value Row() => row ?? throw new EvalError("row() can only be used in a choices filter");
@@ -300,10 +305,12 @@ public static class PieceFilter
 
         /// <summary>
         /// In a player's view a missing value may be hidden rather than unset: a Private value, or any value of the placeholder left for
-        /// another side's masked piece (its whole ledger was removed). Those do not fall back to the Default.
+        /// another side's masked piece (its whole ledger was removed). Those do not fall back to the Default. With held defaults (B11) a
+        /// held side's own piece keeps every value in the view, so its unset Private value is unset and reads the Default, as on the host.
         /// </summary>
         private bool HiddenInView(PropertyDef def) =>
-            s.IsPlayerView && (!PropertyFacts.IsPublic(pack, def) || PlayerView.IsPlaceholder(p));
+            s.IsPlayerView && (!PropertyFacts.IsPublic(pack, def) || PlayerView.IsPlaceholder(p))
+            && !(heldDefaults && !PlayerView.IsPlaceholder(p) && sides.Value(p) is { } side && s.ViewSides?.Contains(side) == true);
 
         /// <summary>True when the property is declared on this piece: not Holders-scoped, and its applies-to is empty or matches. Re-entry counts as not declared.</summary>
         internal bool Declared(PropertyDef def)

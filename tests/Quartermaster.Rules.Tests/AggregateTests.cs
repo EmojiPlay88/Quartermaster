@@ -361,4 +361,50 @@ public class AggregateTests
         Assert.True(FormulaVariables.AggregateCallHidden(MaskPack(), fn, property, filter, piecesMayHide: false));
         Assert.True(FormulaVariables.AggregateCallHidden(MaskPack(), fn, property, filter, piecesMayHide: true));
     }
+
+    /// <summary>B11: the Riverland-style pack of the static reasons (invented): Trucks Public, Reserve Private, Stores a holder property,
+    /// Lifted Public but computed from Reserve, Keyed keyed by hex, table Costs overridden by the Private Secret.</summary>
+    private static RulesPack StaticPack(string? unitFilter = null) => new()
+    {
+        Sides = new()
+        {
+            new SideDef { Id = "north", Name = "Northern League", UnitFilter = unitFilter ?? "startsWith(name(), \"NL\")" },
+            new SideDef { Id = "south", Name = "Southern Compact", UnitFilter = "startsWith(name(), \"SC\")" },
+        },
+        Properties = new()
+        {
+            new PropertyDef { Id = "trucks", Name = "Trucks", Scope = PropertyScope.Pieces, Visibility = Visibility.Public },
+            new PropertyDef { Id = "reserve", Name = "Reserve", Scope = PropertyScope.Pieces, Visibility = Visibility.Private },
+            new PropertyDef { Id = "stores", Name = "Stores", Scope = PropertyScope.Holders, Visibility = Visibility.Private },
+            new PropertyDef { Id = "lifted", Name = "Lifted", Scope = PropertyScope.Pieces, Visibility = Visibility.Public, Expr = "Reserve * 2" },
+            new PropertyDef { Id = "secret", Name = "Secret", Scope = PropertyScope.Pieces, Visibility = Visibility.Private, OverridesTable = "costs" },
+        },
+        Holders = new() { new HolderDef { Id = "depot", Name = "Depot", SideId = "north" } },
+        Tables = new() { new TableDef { Id = "costs", Name = "Costs", Kind = TableKind.OneD, RowKeys = { "Raft A" }, ColumnKeys = { "Cost" }, Cells = { new() { "5" } } } },
+    };
+
+    [Theory]
+    [InlineData("sum", "Trucks", "holder(Depot, Stores) > 0")]
+    [InlineData("countof", null, "sum(Trucks, \"\") > 0")]
+    [InlineData("countof", null, "keyed(Trucks, hex()) > 0")]
+    [InlineData("sum", "Trucks", "lookup(Costs, name()) > 3")]
+    [InlineData("sum", "Trucks", "side() == ")]
+    [InlineData("sum", "Lifted", "side() == \"Northern League\"")]
+    [InlineData("countof", null, "Lifted > 0")]
+    [InlineData("sum", "Stores", "")]
+    [InlineData("sum", "Nope", "")]
+    [InlineData("sum", null, "")]
+    public void Static_hidden_reasons(string fn, string? property, string filter) =>
+        Assert.True(FormulaVariables.AggregateCallStaticHidden(StaticPack(), fn, property, filter));
+
+    [Fact]
+    public void Static_hidden_not_for_side_first_private_read()
+    {
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "countof", null, "side() == \"Northern League\" and Reserve > 4"));
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "sum", "Reserve", "side() == \"Northern League\""));
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "hexsum", "Trucks", null));
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "countof", null, ""));
+        // a side's unit filter reading hidden data: side() on a view may differ from the host's
+        Assert.True(FormulaVariables.AggregateCallStaticHidden(StaticPack("Reserve > 2"), "countof", null, "side() == \"Northern League\""));
+    }
 }

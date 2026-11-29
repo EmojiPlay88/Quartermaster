@@ -144,3 +144,13 @@ Piece bindings, Draw pools and Piece outputs (still the static `PiecesMayHide` r
 
 The verdict revealing that an unseen counter is in a hex; a guest preview that differs from the host's Apply; any call visible today
 becoming hidden; old saves showing more working.
+
+## Addendum 2 (controller, 2026-11-29): phantoms read printed tables
+
+A phantom (D) evaluates `lookup()` and `lookuprange()` of a pack table that **no** property overrides (`PropertyDef.OverridesTable`
+naming it; decided: any overriding property, Public too, since an unseen counter's own override value is unknown), reading the printed
+cell; the arguments are evaluated through the phantom context first, so an argument that reads the counter (`name()`, a property) stays
+an unknown read. A lookup of an overridden table, an unknown table, or any lookup error stays unknown (hidden). Reason: a pack that does
+not write side names in formula text tests sides through a table, `side() != "" and lookup(SideAlliance, side(), "Alliance") == 1`;
+such a filter is now visible to that alliance (and hidden from the other, which it counts). Static reasons and Today are unchanged (a
+lookup of a table a non-Public property overrides is still static hidden).

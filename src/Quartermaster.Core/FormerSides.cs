@@ -4,7 +4,7 @@ namespace Quartermaster.Core;
 /// B8 #8: translates the side ids a game holds from a rules pack's former side ids to its current ones (the map is
 /// <c>SideFacts.FormerMap</c>: former id → listing side id, ordinal). Translated: every member that holds a side id in a state
 /// (<see cref="GameState.Players"/> sides, <see cref="PendingRun.AskSideId"/>, <see cref="LogEntry.SideId"/>,
-/// <see cref="GameOverState.Winners"/>, a viewer copy's <see cref="GameState.ViewSides"/>) and in a command (see <see cref="MappedMembers"/>),
+/// <see cref="GameOverState.Winners"/>, a viewer copy's <see cref="GameState.ViewSides"/> and <see cref="GameState.ViewHeldOnHiddenMaps"/>) and in a command (see <see cref="MappedMembers"/>),
 /// so a loaded game's ownership, visibility and asking rules see the pack's current sides. Side lists are deduplicated in order once
 /// translated (two former ids of one side give it once). Log text is never rewritten: it is what was shown at the time, a player's record
 /// of the game, and a side id inside it is prose, not a reference; a replay regenerates only lines a command writes
@@ -16,7 +16,7 @@ public static class FormerSides
     /// <summary>The members translated, as <c>"Type.Member"</c> (the guard test compares them with every side-id member by reflection).</summary>
     internal static IReadOnlyList<string> MappedMembers { get; } =
     [
-        "GameState.ViewSides", "PlayerDef.Sides", "PendingRun.AskSideId", "LogEntry.SideId", "GameOverState.Winners",
+        "GameState.ViewSides", "GameState.ViewHeldOnHiddenMaps", "PlayerDef.Sides", "PendingRun.AskSideId", "LogEntry.SideId", "GameOverState.Winners",
         "RemovePiece.SideId", "LedgerDelta.SideId", "RollDice.SideId", "AddLogLine.SideId", "EndGame.Winners",
         "TickChecklist.SideId", "AcknowledgeWarning.SideId",
     ];
@@ -81,6 +81,11 @@ public static class FormerSides
         {
             changed = true;
             if (write) s.ViewSides = v!.ToList();
+        }
+        if (s.ViewHeldOnHiddenMaps != null && List(s.ViewHeldOnHiddenMaps, map, sort: true) is var hm && !ReferenceEquals(hm, s.ViewHeldOnHiddenMaps))
+        {
+            changed = true;
+            if (write) s.ViewHeldOnHiddenMaps = hm!.ToList();
         }
         return changed;
     }

@@ -1,0 +1,335 @@
+using Quartermaster.Rules;
+using Quartermaster.Rules.Expr;
+using Quartermaster.Vassal;
+
+namespace Quartermaster.Core;
+
+/// <summary>B11: whether a piece aggregate may show a viewer data it cannot see (spec "The rule"). The one verdict for aggregates:
+/// AggregateFilters.HiddenInView, FormulaMasking and the runner's SeenBy call it. Works on the full state and on the viewer's own view
+/// alike (same answer). Null or every-side held set: false. Hidden = Today &amp;&amp; Data, Today = FormulaVariables.AggregateCallHidden(pack,
+/// fn, property, filter, PieceAccess.PiecesMayHide(pack, model, held)); Today false returns false without a pass.</summary>
+/// <remarks>
+/// Data is true for a static reason (<see cref="FormulaVariables.AggregateCallStaticHidden"/>, no module model; a hex or attached call
+/// whose piece the viewer does not see, has no hex or chart, or whose chart belongs to a side not held), for a seen counter of the scope
+/// whose filter reads a value the viewer cannot see (matched or not) or whose counted value it cannot see, and for a phantom (one unseen
+/// counter per class the pack and module allow, known only by its side) the filter does not rule out by side() alone. The verdict reads
+/// only the counters the viewer sees, their visible values, pack and module facts and the view's own
+/// <see cref="GameState.ViewHeldOnHiddenMaps"/>: never an unseen counter, so the verdict itself leaks nothing.
+/// </remarks>
+public static class AggregateVisibility
+{
+    /// <summary>Data passes run on this thread (tests read it): one per (held set, call, scope) not already in a cache.</summary>
+    [ThreadStatic] internal static int Passes;
+
+    public static bool Hidden(GameState state, RulesPack pack, ModuleModel? model, IReadOnlySet<string>? held,
+        string fn, string? property, string? filter, PieceInstance? self, Cache? cache = null)
+    {
+        if (held == null || AllHeld(pack, held)) return false;
+        if (!FormulaVariables.AggregateCallHidden(pack, fn, property, filter, PieceAccess.PiecesMayHide(pack, model, held))) return false;
+        if (model == null || FormulaVariables.AggregateCallStaticHidden(pack, fn, property, filter)) return true;
+        if (cache == null || !ReferenceEquals(cache.State, state) || !ReferenceEquals(cache.Pack, pack) || !ReferenceEquals(cache.Model, model))
+            cache = new Cache(state, pack, model);
+        try { return cache.Decide(held, fn, property, filter, self); }
+        catch (Exception) { return true; }   // fail closed
+    }
+
+    /// <summary>The sides (pack order) whose alliance view (SideFacts.Held(pack, [s])) sees every aggregate call of the formula
+    /// (FormulaVariables.AggregateReads) on this full state with this run piece; only sides for which some call is hidden Today; null when
+    /// none, when the formula has no aggregate reads, or when every player of the state sees everything.</summary>
+    public static IReadOnlyList<string>? SeenBy(GameState full, RulesPack pack, ModuleModel? model, FormulaDef f, PieceInstance? self,
+        Cache? cache = null)
+    {
+        if (f == null || pack == null) return null;
+        var reads = FormulaVariables.AggregateReads(f);
+        if (reads.Count == 0) return null;
+        var players = full.Players ?? new List<PlayerDef>();
+        if (players.Count == 0 || players.All(p => p == null || HiddenValues.SeesEverything(full, pack, SideFacts.Held(pack, p.Sides ?? Array.Empty<string>()))))
+            return null;
+        List<string>? seen = null;
+        foreach (var side in pack.Sides ?? new List<SideDef>())
+        {
+            if (side?.Id == null) continue;
+            var held = SideFacts.Held(pack, new[] { side.Id })!;
+            if (AllHeld(pack, held)) continue;
+            var mayHide = PieceAccess.PiecesMayHide(pack, model, held);
+            if (!reads.Any(r => FormulaVariables.AggregateCallHidden(pack, r.Function, r.Property, r.Filter, mayHide))) continue;
+            cache ??= new Cache(full, pack, model);
+            if (reads.All(r => !Hidden(full, pack, model, held, r.Function, r.Property, r.Filter, self, cache))) (seen ??= new()).Add(side.Id);
+        }
+        return seen;
+    }
+
+    private static bool AllHeld(RulesPack pack, IReadOnlySet<string> held) =>
+        (pack.Sides ?? new List<SideDef>()).All(x => x == null || held.Contains(x.Id));
+
+    /// <summary>Thrown by the tracking context at the first read the viewer cannot see: the call is hidden.</summary>
+    private sealed class HiddenRead : Exception;
+
+    /// <summary>Per state and evaluation: compiled filters, side map, phantom results per (filter, side name), verdicts per
+    /// (held key, fn, property, filter, scope key). Not thread-safe; never kept across states.</summary>
+    public sealed class Cache
+    {
+        internal GameState State { get; }
+        internal RulesPack Pack { get; }
+        internal ModuleModel? Model { get; }
+        /// <summary>The scope indexes (hex, map) and the side map of this state.</summary>
+        private readonly AggregateFilters _filters;
+        private readonly Dictionary<string, Quartermaster.Rules.Expr.Expr?> _parsed = new(StringComparer.Ordinal);
+        private readonly Dictionary<(string Filter, string Side), bool> _phantoms = new();
+        private readonly Dictionary<(string Held, string Fn, string? Property, string? Filter, string Scope), bool> _verdicts = new();
+        private readonly Dictionary<string, Viewer> _viewers = new(StringComparer.Ordinal);
+
+        public Cache(GameState state, RulesPack pack, ModuleModel? model) : this(new AggregateFilters(state, pack, model)) { }
+
+        /// <summary>A cache sharing a context's indexes and side map (<see cref="AggregateFilters.HiddenInView"/>).</summary>
+        internal Cache(AggregateFilters filters)
+        {
+            _filters = filters;
+            State = filters.State;
+            Pack = filters.Pack;
+            Model = filters.Model;
+        }
+
+        /// <summary>Data for one call (the caller checked Today, the static reasons and the model).</summary>
+        internal bool Decide(IReadOnlySet<string> held, string fn, string? property, string? filter, PieceInstance? self)
+        {
+            var v = ViewerFor(held);
+            string scope;
+            IEnumerable<PieceInstance> pieces;
+            var wholeGame = false;
+            if (ExprFacts.IsHexAggregate(fn))
+            {
+                if (self == null || !v.Seen(self)) return true;
+                if (PieceInfo.Location(self, Model!) is not { } here) return true;
+                scope = "h\u001f" + self.MapId + "\u001f" + here;
+                pieces = _filters.InHex(self.MapId, here);
+            }
+            else if (ExprFacts.IsAttachedAggregate(fn))
+            {
+                if (self == null || !v.Seen(self)) return true;
+                if (PieceAggregates.FormationDisplay(self, Model!) is not { } display) return true;
+                if (v.Access.MapHidden(display.Id) || v.Access.MapHidden(display.Name)) return true;
+                scope = "a\u001f" + display.Id;
+                pieces = _filters.OnMap(display.Id);
+            }
+            else
+            {
+                scope = "";
+                pieces = State.Pieces.Values;
+                wholeGame = true;
+            }
+            var key = (v.Key, fn, property, filter, scope);
+            if (_verdicts.TryGetValue(key, out var known)) return known;
+            Passes++;
+            return _verdicts[key] = Data(v, property, filter, pieces, wholeGame);
+        }
+
+        private bool Data(Viewer v, string? property, string? filter, IEnumerable<PieceInstance> pieces, bool wholeGame)
+        {
+            var e = Parse(filter);
+            // D. Unseen counters, by phantoms: decided from the pack and module only (cheap, cached per filter and side).
+            foreach (var side in v.Phantoms(wholeGame))
+                if (PhantomUnsafe(filter ?? "", e, side)) return true;
+            // C. Seen counters, on the data.
+            var def = property == null ? null : Pack.PropertyByName(property);
+            foreach (var p in pieces)
+            {
+                if (p == null || !v.Seen(p)) continue;
+                var side = _filters.SideOf(p);
+                var match = true;
+                if (e != null)
+                {
+                    var ctx = new Tracking(new PieceFilter.FilterContext(p, State, Pack, _filters.Sides, _filters, heldDefaults: State.IsPlayerView),
+                        Pack, side, v.Holds);
+                    try { match = Evaluator.Evaluate(e, ctx).IsTruthy; }
+                    catch (HiddenRead) { return true; }
+                    catch (EvalError ex) when (ex.MissingValue && !ex.HiddenData) { match = false; }
+                    // any other error fails closed (the caller catches it)
+                }
+                if (match && def != null && HiddenValues.PieceValueHidden(Pack, def, side, v.Holds)) return true;
+            }
+            return false;
+        }
+
+        private Quartermaster.Rules.Expr.Expr? Parse(string? filter)
+        {
+            if (string.IsNullOrWhiteSpace(filter)) return null;
+            if (_parsed.TryGetValue(filter, out var e)) return e;
+            return _parsed[filter] = Parser.Parse(filter);   // a parse error is a static reason; thrown here it fails closed
+        }
+
+        /// <summary>True unless the filter rejects a counter of that side name ("" = no side) using only side() and game facts.</summary>
+        private bool PhantomUnsafe(string text, Quartermaster.Rules.Expr.Expr? e, string sideName)
+        {
+            if (e == null) return true;   // "" matches every counter
+            if (_phantoms.TryGetValue((text, sideName), out var known)) return known;
+            bool unsafeResult;
+            try { unsafeResult = Evaluator.Evaluate(e, new Phantom(State, Pack, _filters, sideName)).IsTruthy; }
+            catch (Exception) { unsafeResult = true; }   // an unknown read, or any error
+            return _phantoms[(text, sideName)] = unsafeResult;
+        }
+
+        private Viewer ViewerFor(IReadOnlySet<string> held)
+        {
+            var key = string.Join("\u001f", held.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal));
+            if (!_viewers.TryGetValue(key, out var v)) _viewers[key] = v = new Viewer(this, held, key);
+            return v;
+        }
+
+        /// <summary>One held set's view of this state: which counters it sees, and its phantom classes.</summary>
+        private sealed class Viewer
+        {
+            private readonly Cache _c;
+            private readonly IReadOnlySet<string> _held;
+            private readonly Dictionary<string, bool> _seen = new(StringComparer.Ordinal);
+            private List<string>? _hexPhantoms, _gamePhantoms;
+            public string Key { get; }
+            public Func<string, bool> Holds { get; }
+            /// <summary>Map answers from the pack (any state); on the full state also the pieces' visibility.</summary>
+            public PieceAccess Access { get; }
+
+            public Viewer(Cache c, IReadOnlySet<string> held, string key)
+            {
+                _c = c;
+                _held = held;
+                Key = key;
+                Holds = held.Contains;
+                Access = new PieceAccess(c.State, c.Pack, c.Model, held);
+            }
+
+            /// <summary>In the viewer's view as itself: on a view, present and not a placeholder; on the full state visible
+            /// (<see cref="PieceAccess.CanSee"/>) and not masked for the viewer, the test <see cref="PlayerView"/> applies.</summary>
+            public bool Seen(PieceInstance p)
+            {
+                if (_c.State.IsPlayerView) return !PlayerView.IsPlaceholder(p);
+                if (_seen.TryGetValue(p.Id, out var known)) return known;
+                bool seen;
+                try { seen = Access.CanSee(p.Id) && !(Access.NotHeld(Access.SideOf(p)) && PieceAccess.Masking(p).Mask != null); }
+                catch (Exception) { seen = false; }
+                return _seen[p.Id] = seen;
+            }
+
+            /// <summary>The side names of the phantom counters of a scope: the trait class (the module may hide or mask: one per side not
+            /// held) and, for the whole game, the map class (a map of a side not held: one per side not held, one of no side, one per held
+            /// side with a counter on a map the viewer cannot see).</summary>
+            public IReadOnlyList<string> Phantoms(bool wholeGame)
+            {
+                if (!wholeGame) return _hexPhantoms ??= Build(false);
+                return _gamePhantoms ??= Build(true);
+            }
+
+            private List<string> Build(bool wholeGame)
+            {
+                var sides = _c.Pack.Sides ?? new List<SideDef>();
+                var names = new List<string>();
+                void Add(string? n) { if (!names.Contains(n ?? "")) names.Add(n ?? ""); }
+                var unheld = sides.Where(s => s != null && !_held.Contains(s.Id)).ToList();
+                var mapClass = wholeGame && PieceAccess.MapsMayHide(_c.Pack, _held);
+                if (mapClass || PieceAccess.ModuleMayHide(_c.Model!))
+                    foreach (var s in unheld) Add(s.Name);
+                if (mapClass)
+                {
+                    Add("");
+                    foreach (var id in HeldOnHiddenMaps())
+                        Add(sides.FirstOrDefault(s => s != null && s.Id == id)?.Name);
+                }
+                return names;
+            }
+
+            /// <summary>Held sides with a counter on a map the viewer cannot see: the view's own list, or worked out the same way on the full state.</summary>
+            private IEnumerable<string> HeldOnHiddenMaps()
+            {
+                if (_c.State.IsPlayerView) return _c.State.ViewHeldOnHiddenMaps ?? new List<string>();
+                var found = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (var p in _c.State.Pieces.Values)
+                    if (p != null && Access.MapHidden(p.MapId) && Access.SideOf(p) is { } side && _held.Contains(side)) found.Add(side);
+                return found;
+            }
+        }
+    }
+
+    /// <summary>A seen counter's filter context that throws <see cref="HiddenRead"/> at a read the viewer cannot see: a piece property value
+    /// <see cref="HiddenValues.PieceValueHidden(RulesPack, PropertyDef?, string?, Func{string, bool})"/> hides (has() counts as a read), or
+    /// runs() of a counter of no side or of a side not held (a view refuses those).</summary>
+    private sealed class Tracking(PieceFilter.FilterContext inner, RulesPack pack, string? side, Func<string, bool> holds) : IEvalContext
+    {
+        private void Check(string property)
+        {
+            if (pack.PropertyByName(property) is { } def && def.Scope != PropertyScope.Holders && HiddenValues.PieceValueHidden(pack, def, side, holds))
+                throw new HiddenRead();
+        }
+
+        public Value GetVariable(string name) { Check(name); return inner.GetVariable(name); }
+        public bool Has(string property) { Check(property); return inner.Has(property); }
+        public double Runs(string formulaId, string period)
+        {
+            if (side == null || !holds(side)) throw new HiddenRead();
+            return inner.Runs(formulaId, period);
+        }
+        public Value Lookup(string tableName, Value row, Value? col) => inner.Lookup(tableName, row, col);
+        public Value LookupRange(string table, Value row, Value value) => inner.LookupRange(table, row, value);
+        public IReadOnlyList<int> RollDice(int n, int sides) => inner.RollDice(n, sides);
+        public Value PieceName() => inner.PieceName();
+        public Value Marker(string key) => inner.Marker(key);
+        public double Layer(string name) => inner.Layer(name);
+        public double Turn() => inner.Turn();
+        public double Stage() => inner.Stage();
+        public double Segment() => inner.Segment();
+        public Value Side() => inner.Side();
+        public Value PhaseSide() => inner.PhaseSide();
+        public Value MapName() => inner.MapName();
+        public Value HolderValue(string holder, string property) => inner.HolderValue(holder, property);
+        public Value Aggregate(string fn, string? property, string? filter) => inner.Aggregate(fn, property, filter);
+        public Value Row() => inner.Row();
+        public Value Hex() => inner.Hex();
+        public double Distance(string a, string b) => inner.Distance(a, b);
+        public double Keyed(string property, Value key, string? holder) => inner.Keyed(property, key, holder);
+    }
+
+    /// <summary>An unseen counter known only by its side: side() gives the side's name ("" for none); globals, turn, stage, segment and
+    /// phaseside read as in a game-level context; lookup() and lookuprange() read a pack table that no property overrides (Addendum 2: its
+    /// cells are printed, the same for every counter; the arguments were already read through this context, so a hidden argument is
+    /// unknown first); every other read, and a lookup of a table some property overrides, is unknown (an error, so the phantom counts as
+    /// matched).</summary>
+    private sealed class Phantom(GameState s, RulesPack pack, AggregateFilters filters, string sideName) : IEvalContext
+    {
+        private static EvalError Unknown() => new("unknown for a counter this player cannot see");
+
+        public Value GetVariable(string name)
+        {
+            var def = pack.PropertyByName(name) ?? throw Unknown();
+            if (def.Scope != PropertyScope.Holders || (def.KeyedBy != null && KeyedFacts.IsKeyed(def))) throw Unknown();
+            return PieceFilter.GlobalValue(s, pack, def, filters);
+        }
+
+        public Value Side() => Value.Of(sideName);
+        public double Turn() => PieceFilter.TurnAt(s, filters);
+        public double Stage() => PieceFilter.StageAt(s, filters);
+        public double Segment() => PieceFilter.SegmentAt(s, filters);
+        public Value PhaseSide() => PieceFilter.PhaseSideAt(s, pack, filters);
+        public Value Lookup(string tableName, Value row, Value? col) => PieceFilter.LookupTable(pack, Printed(tableName), row, col);
+        public Value LookupRange(string table, Value row, Value value) => PieceFilter.LookupRangeTable(pack, Printed(table), row, value);
+
+        /// <summary>The table's name when no property overrides any of its cells (a cell of an unseen counter could be its own value); else unknown.</summary>
+        private string Printed(string tableName)
+        {
+            if (pack.TableByName(tableName) is not { } t || Quartermaster.Rules.Tables.CellOverrideFacts.Overriders(pack, t.Id).Count > 0) throw Unknown();
+            return tableName;
+        }
+        public IReadOnlyList<int> RollDice(int n, int sides) => throw Unknown();
+        public bool Has(string property) => throw Unknown();
+        public Value PieceName() => throw Unknown();
+        public Value Marker(string key) => throw Unknown();
+        public double Layer(string name) => throw Unknown();
+        public Value MapName() => throw Unknown();
+        public Value HolderValue(string holder, string property) => throw Unknown();
+        public Value Aggregate(string fn, string? property, string? filter) => throw Unknown();
+        public double Runs(string formulaId, string period) => throw Unknown();
+        public Value Row() => throw Unknown();
+        public Value Hex() => throw Unknown();
+        public double Distance(string a, string b) => throw Unknown();
+        public double Keyed(string property, Value key, string? holder) => throw Unknown();
+        public IReadOnlyList<int> DiceOf(string variable) => throw Unknown();
+        public Value AskSide() => throw Unknown();
+    }
+}
