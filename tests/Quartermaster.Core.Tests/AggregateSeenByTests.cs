@@ -309,6 +309,6 @@ public class AggregateSeenByTests(ITestOutputHelper output)
             best = Math.Min(best, sw.Elapsed.TotalMilliseconds);
         }
         output.WriteLine($"SeenBy 50 runs x 2 formulas: {best:0.0} ms");
-        Assert.True(best < 450, $"{best:0.0} ms");   // ~150 ms Release idle; 3x for loaded CI runners
+        Assert.True(best < 2000, $"{best:0.0} ms");   // ~150 ms Release idle, ~670 ms on macOS CI; gross regressions only
     }
 }

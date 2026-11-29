@@ -459,10 +459,10 @@ public class AggregateVisibilityTests(ITestOutputHelper output)
     /// <summary>Review fix: an aggregate inside a unit filter compiled once and matched over every piece of a 1200-piece view. "Visible today"
     /// (no-hide pack, hexsum(Trucks) Public: no pass) is the path every pack without B11 takes; measured on the pre-B11 master (b8e2e91) with
     /// the same code at 35.3 to 35.9 ms best of 5 (Release, idle machine). Budgets are generous so the test does not flake on loaded CI
-    /// runners or a parallel test run: the visible-today path gets about 3x that number (<see cref="VisibleTodayBudgetMs"/>), and the B11
+    /// runners or a parallel test run: the visible-today path gets about 10x that number (<see cref="VisibleTodayBudgetMs"/>; macOS CI measured 146 ms), and the B11
     /// path (owned maps, an own-pact hex sum; today hidden on a view, so not comparable) is bounded relative to the visible-today path
-    /// measured in the same run (80 to 150 ms against 36, so 4x; budget 10x).</summary>
-    private const double VisibleTodayBudgetMs = 120;
+    /// measured in the same run (80 to 150 ms against 36 locally, up to 13x on CI runners; budget 40x). They catch gross regressions only.</summary>
+    private const double VisibleTodayBudgetMs = 400;
 
     [Fact]
     public void Perf_unit_filter_aggregate_on_view_1200Pieces()
@@ -484,7 +484,7 @@ public class AggregateVisibilityTests(ITestOutputHelper output)
         var b11 = Measure(Variant.OwnedOnly, $"hexsum(Trucks, {Q(P)}) > 3");
         output.WriteLine($"visible today {plain:0.0} ms, B11 pass {b11:0.0} ms");
         Assert.True(plain < VisibleTodayBudgetMs, $"visible today {plain:0.0} ms");
-        Assert.True(b11 < Math.Max(plain, 20) * 10, $"B11 {b11:0.0} ms against visible today {plain:0.0} ms");
+        Assert.True(b11 < Math.Max(plain, 40) * 40, $"B11 {b11:0.0} ms against visible today {plain:0.0} ms");
     }
 
     [Fact]
