@@ -21,14 +21,15 @@ public static class PieceAggregates
     /// is none: the hex ones then throw "{fn}() is not available here", as they do without a module model). "" matches every piece; an error the
     /// filter raises on a piece fails the whole aggregate (no piece is skipped silently). A piece's value is its ledger value of the property,
     /// else the property's Default (as a Unit binding reads it); a computed one is evaluated (<see cref="PropertyValues"/>) and a piece it does not apply to is skipped; a holder-only property is an error. In a player view, a call that may read
-    /// data the viewer cannot see (<see cref="FormulaVariables.AggregateCallHidden"/>) is the error "{fn}() reads data this player cannot see":
-    /// the view lacks pieces or values, so any answer would be wrong.
+    /// data the viewer cannot see (B11: <see cref="AggregateVisibility.Hidden"/>) is the error "{fn}() reads data this player cannot see":
+    /// the view lacks pieces or values, so any answer would be wrong. A call the view may answer skips the placeholders of masked pieces
+    /// (the verdict guarantees their real counters do not count) and reads a held piece's unset Private value as its Default, as the host does.
     /// </summary>
     internal static Value Evaluate(string fn, string? property, string? filter, PieceInstance? self, AggregateFilters ctx)
     {
         PieceFilter.RefuseInStartingValue(fn);   // also when reached through a computed property a starting value reads
         var (s, pack, model) = (ctx.State, ctx.Pack, ctx.Model);
-        if (s.IsPlayerView && ctx.HiddenInView(fn, property, filter)) throw new EvalError($"{fn}() {HiddenText}") { HiddenData = true };
+        if (s.IsPlayerView && ctx.HiddenInView(fn, property, filter, self)) throw new EvalError($"{fn}() {HiddenText}") { HiddenData = true };
         IEnumerable<PieceInstance> pieces;
         if (ExprFacts.IsHexAggregate(fn))
         {
@@ -43,6 +44,7 @@ public static class PieceAggregates
             pieces = ctx.OnMap(display.Id);
         }
         else pieces = s.Pieces.Values;
+        if (s.IsPlayerView && ctx.HasPlaceholders) pieces = pieces.Where(p => !PlayerView.IsPlaceholder(p));
         var text = filter ?? "";
         var match = ctx.Compile(text);
         pieces = pieces.Where(match);
@@ -107,8 +109,14 @@ internal sealed class AggregateFilters(GameState s, RulesPack pack, ModuleModel?
     private Func<string, Func<PieceInstance, bool>>? _compile;
     private Dictionary<(string?, string), List<PieceInstance>>? _hexes;
     private Dictionary<string, List<PieceInstance>>? _maps;
-    private bool? _piecesMayHide;
-    private Dictionary<(string, string?, string?), bool>? _hidden;
+    private AggregateVisibility.Cache? _visibility;
+    private IReadOnlySet<string>? _viewHeld;
+    /// <summary>Calls visible today for this view (pack and module facts only): answered without asking the verdict again.</summary>
+    private HashSet<(string, string?, string?)>? _visibleToday;
+    private bool? _hasPlaceholders;
+
+    /// <summary>True when the state holds a masked piece's placeholder (worked out once; only a player view has them).</summary>
+    public bool HasPlaceholders => _hasPlaceholders ??= s.IsPlayerView && s.Pieces.Values.Any(p => p != null && PlayerView.IsPlaceholder(p));
 
     public GameState State => s;
     public RulesPack Pack => pack;
@@ -141,7 +149,7 @@ internal sealed class AggregateFilters(GameState s, RulesPack pack, ModuleModel?
         _cache ??= new(StringComparer.Ordinal);
         if (_cache.TryGetValue(text, out var hit)) return hit;
         PieceAggregates.FilterCompiles++;
-        return _cache[text] = PieceFilter.CompileStrict(text, s, pack, model, Sides);
+        return _cache[text] = PieceFilter.CompileStrict(text, s, pack, model, Sides, heldDefaults: s.IsPlayerView);
     }
 
     /// <summary>The pieces on this map at this grid location name, in state order (needs the model; the index is built once).</summary>
@@ -183,14 +191,18 @@ internal sealed class AggregateFilters(GameState s, RulesPack pack, ModuleModel?
     }
 
     /// <summary>
-    /// For a player view: true when the call may read data its viewer (<see cref="GameState.ViewSides"/>) cannot see, as
-    /// <see cref="PlayerView"/> and the formula masking decide it.
+    /// For a player view: true when the call may read data its viewer (<see cref="GameState.ViewSides"/>; none when missing) cannot see,
+    /// by the one verdict <see cref="AggregateVisibility.Hidden"/> (B11), the same the host and the formula masking give. One verdict cache
+    /// per context.
     /// </summary>
-    public bool HiddenInView(string fn, string? property, string? filter)
+    public bool HiddenInView(string fn, string? property, string? filter, PieceInstance? self)
     {
-        _piecesMayHide ??= PieceAccess.PiecesMayHide(pack, model, s.ViewSides?.ToHashSet(StringComparer.Ordinal));
-        _hidden ??= new();
-        if (_hidden.TryGetValue((fn, property, filter), out var known)) return known;
-        return _hidden[(fn, property, filter)] = FormulaVariables.AggregateCallHidden(pack, fn, property, filter, _piecesMayHide.Value);
+        _visibleToday ??= new();
+        if (_visibleToday.Contains((fn, property, filter))) return false;
+        _viewHeld ??= new HashSet<string>(s.ViewSides ?? new List<string>(), StringComparer.Ordinal);
+        _visibility ??= new AggregateVisibility.Cache(this);
+        var hidden = AggregateVisibility.Hidden(s, pack, model, _viewHeld, fn, property, filter, self, _visibility);
+        if (!hidden && _visibility.VisibleToday(_viewHeld, fn, property, filter)) _visibleToday.Add((fn, property, filter));
+        return hidden;
     }
 }

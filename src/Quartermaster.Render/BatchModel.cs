@@ -32,6 +32,11 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
     /// <summary>The viewer the row models were masked for (reference compare: a new view set means a new viewer).</summary>
     private object? _maskedFor;
 
+    /// <summary>B11 (T2 review I2): the state the row models were masked on, as (object, <see cref="GameState.ChangeCount"/>): an aggregate
+    /// verdict depends on the state (a captive, the run piece's hex or chart), so a state change masks every row again. Null after
+    /// <see cref="Invalidate"/>.</summary>
+    private (GameState State, long Change)? _maskedOn;
+
     private readonly Dictionary<int, FormulaDialogModel> _models = new();
     private readonly Dictionary<int, BatchRowView> _views = new();
     private readonly Dictionary<int, BatchRowView> _appliedSnapshots = new();
@@ -157,10 +162,11 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
         {
             // The rules pack changed: keep what was typed, run the new runner and formula.
             _runner = s.Runner;
+            var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
             foreach (var m in _models.Values)
             {
                 m.Rebind(s.Runner, s.Runner.Pack.ById<FormulaDef>(f.Id) ?? f);
-                FormulaMasking.Configure(m, s);
+                FormulaMasking.Configure(m, s, cache);
             }
             _views.Clear();
             _warningsByPiece = null;
@@ -214,16 +220,22 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
 
     /// <summary>
     /// Hot-seat: another viewer masks every row again (hidden boxes drop what was typed into them) and drops every row view built for the
-    /// previous viewer, including the snapshots of applied rows (they showed what that viewer could see).
+    /// previous viewer, including the snapshots of applied rows (they showed what that viewer could see). B11: so does a state change (or
+    /// <see cref="Invalidate"/>), since an aggregate's verdict follows the state; the applied snapshots stay (the same viewer saw them).
     /// </summary>
     private void CheckViewer()
     {
         var viewer = (object?)FormulaMasking.ViewerSides(s);
-        if (ReferenceEquals(viewer, _maskedFor)) return;
+        var st = s.Game?.State;
+        var on = st == null ? ((GameState, long)?)null : (st, st.ChangeCount);
+        var newViewer = !ReferenceEquals(viewer, _maskedFor);
+        if (!newViewer && _maskedOn != null && Equals(_maskedOn, on)) return;
         _maskedFor = viewer;
-        foreach (var m in _models.Values) FormulaMasking.Configure(m, s);
+        _maskedOn = on;
+        var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
+        foreach (var m in _models.Values) FormulaMasking.Configure(m, s, cache);
         _views.Clear();
-        _appliedSnapshots.Clear();
+        if (newViewer) _appliedSnapshots.Clear();
     }
 
     /// <summary>The row of a unit the current viewer may not act on: nothing of it is shown.</summary>
@@ -235,11 +247,13 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
             ModuleSession.HiddenText, "", ModuleSession.OtherSideText, u.Applied, false);
     }
 
-    /// <summary>Drops cached row views and warning hits (the game state or rules changed). Typed values are kept.</summary>
+    /// <summary>Drops cached row views and warning hits (the game state or rules changed), and masks every row again on the current state
+    /// at the next read (B11: an aggregate's verdict follows the state). Typed values are kept, except in a box that is now hidden.</summary>
     public void Invalidate()
     {
         _views.Clear();
         _warningsByPiece = null;
+        _maskedOn = null;
     }
 
     public BatchRowView Row(int i)

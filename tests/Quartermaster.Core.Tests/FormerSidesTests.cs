@@ -116,7 +116,7 @@ public class FormerSidesTests
 
     /// <summary>Every side-id member reachable from a state or a command is translated: a later batch that adds one fails here until
     /// <see cref="FormerSides"/> maps it. Members: <c>string</c> named <c>…SideId</c>, string lists named <c>Sides</c>, <c>Winners</c>,
-    /// <c>ViewSides</c> or <c>…SideIds</c>, on the named types, every registered command and every Core type reachable from them.</summary>
+    /// <c>ViewSides</c>, <c>ViewHeldOnHiddenMaps</c> (B11) or <c>…SideIds</c>, on the named types, every registered command and every Core type reachable from them.</summary>
     [Fact]
     public void Side_bearing_members_are_all_mapped()
     {
@@ -143,7 +143,7 @@ public class FormerSidesTests
                 }
                 else if (typeof(IEnumerable<string>).IsAssignableFrom(pt))
                 {
-                    if (p.Name is "Sides" or "Winners" or "ViewSides" || p.Name.EndsWith("SideIds", StringComparison.Ordinal))
+                    if (p.Name is "Sides" or "Winners" or "ViewSides" or "ViewHeldOnHiddenMaps" or "SeenBy" || p.Name.EndsWith("SideIds", StringComparison.Ordinal))
                         found.Add(t.Name + "." + p.Name);
                 }
                 else if (pt != typeof(object) && !pt.IsPrimitive) Visit(pt);

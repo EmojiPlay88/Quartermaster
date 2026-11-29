@@ -139,8 +139,8 @@ public class ChoicesTableTests
     [Fact]
     public void ChoicesFilter_hidden_row_kept_on_view()
     {
-        // countof() over every piece reads data a player view cannot see: on a view each row is kept (the host decides)
-        var pack = Pack(filter: SizeFilter + " + countof(\"\") * 0");
+        // an aggregate a player view cannot answer (B11: a nested piece sum in its filter): on a view each row is kept (the host decides)
+        var pack = Pack(filter: SizeFilter + " + countof(\"hexcount() > 0\") * 0");
         var full = State();
         Assert.Equal(new[] { "Grain", "Timber" }, Choices(full, pack));
         Assert.Equal("Not one of the choices for this piece", Reason(Run(full, pack, "Stone")));

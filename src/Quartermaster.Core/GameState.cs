@@ -83,6 +83,12 @@ public sealed class GameState
     /// missing value there reads its Default.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ViewSides { get; set; }
+    /// <summary>B11: only on a player view (PlayerView.For): the held side ids with a counter on a map the view cannot see (a captive on
+    /// another side's chart), ordinal; null when none, and always in a full state (so saves never carry it). The aggregate verdict
+    /// (<see cref="AggregateVisibility"/>) reads it so a guest decides as the host does; it tells a player only that its own side has a counter
+    /// out of its sight.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ViewHeldOnHiddenMaps { get; set; }
     /// <summary>Set when the game has ended (<see cref="EndGame"/>, B5 #73); null while it goes on. Public: a player view keeps it. Omitted
     /// when null, so older saves keep their bytes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -104,9 +110,16 @@ public sealed class GameState
     /// </summary>
     public const int MaxTraitStates = 256;
 
+    /// <summary>B11: how many commands <see cref="Apply"/> has applied to this object (every command, logged or not: SetTraitState,
+    /// DropPastTurns...). Never serialized (save bytes unchanged) and 0 on a clone; a memo of a state (the aggregate verdict cache,
+    /// <see cref="AggregateVisibility.Cache"/>) compares it to know the state changed in place.</summary>
+    [JsonIgnore]
+    public long ChangeCount { get; private set; }
+
     /// <summary>Applies one command. Never throws on unknown or missing (null) ids: such commands are ignored.</summary>
     public void Apply(GameCommand c)
     {
+        ChangeCount++;
         switch (c)
         {
             case AddPiece a: DoAdd(a); break;
@@ -193,8 +206,11 @@ public sealed class GameState
                 break;
             case ResolveRun rr: DoResolve(rr); break;
             case AddLogLine al:
-                Log.Add(LogBuilder.Line(this, al.Kind ?? LogKind.System, al.Text ?? "", al.Who, al.At, al.PieceId, al.SideId, al.FormulaId, al.Error, al.AppliedRun));
+            {
+                var line = LogBuilder.Line(this, al.Kind ?? LogKind.System, al.Text ?? "", al.Who, al.At, al.PieceId, al.SideId, al.FormulaId, al.Error, al.AppliedRun);
+                Log.Add(al.SeenBy == null ? line : line with { SeenBy = al.SeenBy.ToList() });
                 break;
+            }
             case ResetProperties rsp: DoReset(rsp); break;
             case SetStartCursor sc: StartCursor = sc.Cursor; break;
             case HideAlert ha:
@@ -347,7 +363,7 @@ public sealed class GameState
         if (d.ValueKey != null) SetKeyed(d.Key, d.PropertyId, d.ValueKey, d.After);
         else SetLedger(d.Key, d.PropertyId, d.After);
         LedgerHistory.Add(new LedgerEntry(LedgerHistory.Count + 1, d.Key, d.PropertyId, double.IsFinite(d.Before) ? d.Before : 0,
-            d.After, d.Source ?? "manual", d.FormulaId, d.RuleRefId, d.Note, d.Working, Turn.Turn, Turn.Phase) { ValueKey = d.ValueKey });
+            d.After, d.Source ?? "manual", d.FormulaId, d.RuleRefId, d.Note, d.Working, Turn.Turn, Turn.Phase) { ValueKey = d.ValueKey, SeenBy = d.SeenBy?.ToList() });
         Log.Add(LogBuilder.Ledger(this, d));
     }
 

@@ -468,10 +468,11 @@ internal static class FormulaIntentRunner
     /// Every check of a single run (<see cref="Run"/>) and its model, without running it. Shared with <see cref="FormulaBatchRunner"/>, whose
     /// rows pass exactly these checks. The checks read <paramref name="full"/> (the live full state); a Piece binding's pick is resolved among
     /// the sender's candidates on <paramref name="at"/>, the state the run is evaluated on (the full state, or a batch chain's clone of it).
-    /// Returns the refusal text instead when a check fails. The caller has checked <see cref="BadSize"/>.
+    /// Returns the refusal text instead when a check fails. The caller has checked <see cref="BadSize"/>. <paramref name="staticAggregates"/>:
+    /// a batch row after the first of a formula that changes pieces (B11 final review I1, <see cref="FormulaDialogModel.StaticAggregates"/>).
     /// </summary>
     internal static (Prepared? Run, string? Refusal) Prepare(ModuleSession s, PhaseController c, IReadOnlySet<string>? sides, FormulaIntent i,
-        bool guest, GameState full, GameState at)
+        bool guest, GameState full, GameState at, AggregateVisibility.Cache? cache = null, bool staticAggregates = false)
     {
         if (s.Runner is not { } runner || s.Rules is not { } pack) return (null, IntentExecutor.NoGameText);
         if (pack.ById<FormulaDef>(i.FormulaId) is not { } f) return (null, "That formula no longer exists.");
@@ -506,10 +507,16 @@ internal static class FormulaIntentRunner
         if (i.RunId == null && !FormulaPhases.Allowed(pack, full, f, out var phaseReason)) return (null, FormulaPhases.Refusal(f, phaseReason!));
 
         // The same masking as the sender's own dialog: hidden boxes are filled by the engine and never typed (FormulaMasking).
-        var hidden = FormulaMasking.HiddenVariables(pack, s.Model, full, f, i.PieceId, sides);
+        // B11: one aggregate verdict cache per intent (a batch shares one over its rows: they are all masked on the full state).
+        // A batch row after the first of a formula that changes pieces runs on the chain: its aggregates by the static rule (I1).
+        var hidden = FormulaMasking.HiddenVariables(pack, s.Model, full, f, i.PieceId, sides, cache ?? new AggregateVisibility.Cache(full, pack, s.Model),
+            staticAggregates);
         // A Piece binding's label is resolved among the candidates the sender sees (its sides' view of the full state).
         var model = new FormulaDialogModel(runner, f, i.PieceId)
-            { Checked = full.Difficulty != Difficulty.FullyAuto, Moved = moved, Hidden = hidden, PickSides = sides, AskSideId = askSide };
+        {
+            Checked = full.Difficulty != Difficulty.FullyAuto, Moved = moved, Hidden = hidden, PickSides = sides, AskSideId = askSide,
+            StaticAggregates = staticAggregates,
+        };
         // A grouped unit (B4) reuses the dice its roll group already drew on the run: read from the full state (a view never carries them).
         if (i.RunId != null) model.SharedRolls = RollGroups.SharedFor(full, i.RunId, i.PieceId);
         foreach (var (variable, text) in i.Typed ?? new Dictionary<string, string>())
@@ -665,6 +672,7 @@ internal static class FormulaBatchRunner
         // dice or error text in its verdict, before Apply or when the live Apply stops on it.
         var draws = FormulaMasking.DrawsInChain(f);
         var evaluated = false;
+        var masking = new AggregateVisibility.Cache(full, pack, s.Model);   // B11: one aggregate verdict cache for the batch's masking
 
         for (var k = 0; k < intents.Count; k++)
         {
@@ -672,7 +680,10 @@ internal static class FormulaBatchRunner
             // A counter an earlier row removed: checked as a single run on the live state (so nothing is said about a counter the sender
             // cannot see), then skipped.
             var removed = i.PieceId != null && full.Pieces.ContainsKey(i.PieceId) && !at.Pieces.ContainsKey(i.PieceId);
-            var (prepared, why) = FormulaIntentRunner.Prepare(s, c, sides, i, guest, full, removed ? full : at);
+            // B11 final review I1: after the first row of a formula that changes pieces, the chain may have moved, placed or rewritten what
+            // an aggregate counts, so the row's aggregates are masked by the static rule (the guest's grid decides the same).
+            var (prepared, why) = FormulaIntentRunner.Prepare(s, c, sides, i, guest, full, removed ? full : at, masking,
+                FormulaMasking.StaticAggregatesInChain(f, evaluated));
             if (prepared == null) return Refuse(k, why!);
             var occurrence = occurrences[i.PieceId ?? ""] = occurrences.GetValueOrDefault(i.PieceId ?? "") + 1;
             if (removed)
@@ -743,7 +754,6 @@ internal static class FormulaBatchRunner
                 var pid = row.Intent.PieceId;
                 if (row.Removed || (pid != null && !g.State.Pieces.ContainsKey(pid))) continue;   // removed by an earlier row
                 var (_, model, _, _) = row.Prepared!;
-                var hidden = new HashSet<string>(model.Hidden, StringComparer.Ordinal);   // the chain's masking (B9 #55) included
                 model.SharedRolls = f.GroupRoll && group.Count > 0 ? new Dictionary<string, IReadOnlyList<int>>(group, StringComparer.Ordinal) : null;
                 var trace = model.Run(g.State);
                 var dv = model.View(trace);
@@ -754,7 +764,11 @@ internal static class FormulaBatchRunner
                     // which the chain leaves out (another pool, k, a row whose counter a draw removed). The rows applied stay (one undo step).
                     // The guest is told how many earlier rows stay applied (counts only, as the local grid says it).
                     message = FormulaWindowRules.StoppedText(applied, k + 1);
-                    verdicts[k] = new FormulaVerdict(false, verdicts[k].Boxes,
+                    // Masked with the verdict of the state this row was run on (the rows applied before it included), not the prepare
+                    // loop's: the guest sees that state next. The chain's masking (B9 #55) is rebuilt on it.
+                    var hidden = LiveHidden(s, sides, model, g.State);
+                    var boxes = verdicts[k].Boxes.Select(b => hidden.Contains(b.Var) ? b with { State = FormulaBox.Hidden } : b).ToList();
+                    verdicts[k] = new FormulaVerdict(false, boxes,
                         dv.CanApply ? FormulaDialogModel.ApplyRefusal(dv) : FormulaIntentRunner.SafeStatus(dv, hidden));
                     break;
                 }
@@ -769,6 +783,19 @@ internal static class FormulaBatchRunner
         foreach (var (pieceKey, n) in consumed) pins?.Shift(who ?? "", f.Id, pieceKey.Length == 0 ? null : pieceKey, n);
         if (message == null && groupScope != null) pins?.Remove(groupKey);
         return new FormulaBatchVerdict(message == null && applied > 0, verdicts, message);
+    }
+
+    /// <summary>
+    /// A row's hidden set on the state it is applied to (B11, T2 review I2): the aggregate verdict depends on the state (a captive, the run
+    /// piece's hex or chart), which earlier rows of the live apply, or anything applied since the prepare loop, may have changed. The same
+    /// masking as <see cref="FormulaIntentRunner.Prepare"/> (the guest's dialog on its resynced view agrees), with the chain's masking
+    /// (B9 #55) rebuilt on it when the row is chain-masked.
+    /// </summary>
+    internal static HashSet<string> LiveHidden(ModuleSession s, IReadOnlySet<string>? sides, FormulaDialogModel model, GameState state)
+    {
+        if (s.Rules is not { } pack) return new HashSet<string>(model.Hidden, StringComparer.Ordinal);
+        var fresh = FormulaMasking.HiddenVariables(pack, s.Model, state, model.Formula, model.PieceId, sides, staticAggregates: model.StaticAggregates);
+        return model.ChainMasked ? FormulaMasking.ChainHidden(model.Formula, fresh) : fresh;
     }
 
     private static List<FormulaBox> Boxes(DialogView dv, HashSet<string> hidden) =>

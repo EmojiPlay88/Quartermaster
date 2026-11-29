@@ -45,6 +45,9 @@ public sealed class MenuBatchModel : IBatchRows
     private Link[]? _chain;
     private object? _chainKey;
     private object? _maskedFor;
+    /// <summary>B11 (T2 review I2): the state the row models were masked on, as (object, <see cref="GameState.ChangeCount"/>); null after
+    /// <see cref="Invalidate"/>. An aggregate's verdict follows the state, so a state change masks every row again.</summary>
+    private (GameState State, long Change)? _maskedOn;
     private FormulaRunner? _runner;
 
     /// <param name="apply">Applies one row's run (<see cref="PhaseController.ApplyFormula"/> or the port's <see cref="IActionPort.ApplyTrace"/>).</param>
@@ -200,10 +203,11 @@ public sealed class MenuBatchModel : IBatchRows
         {
             // The rules pack changed: keep what was typed, run the new runner and formula.
             _runner = runner;
+            var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
             foreach (var x in _rows.Where(x => x.Model != null))
             {
                 x.Model!.Rebind(runner, runner.Pack.ById<FormulaDef>(f.Id) ?? f);
-                FormulaMasking.Configure(x.Model, s);
+                FormulaMasking.Configure(x.Model, s, cache);
                 x.Pushed.Clear();
             }
             _chain = null;
@@ -231,20 +235,30 @@ public sealed class MenuBatchModel : IBatchRows
     private void CheckViewer()
     {
         var viewer = (object?)FormulaMasking.ViewerSides(s);
-        if (ReferenceEquals(viewer, _maskedFor)) return;
+        var st = s.Game?.State;
+        var on = st == null ? ((GameState, long)?)null : (st, st.ChangeCount);
+        var newViewer = !ReferenceEquals(viewer, _maskedFor);
+        if (!newViewer && _maskedOn != null && Equals(_maskedOn, on)) return;
         _maskedFor = viewer;
+        _maskedOn = on;
+        var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
         foreach (var x in _rows.Where(x => x.Model != null))
         {
-            FormulaMasking.Configure(x.Model!, s);
+            FormulaMasking.Configure(x.Model!, s, cache);
             x.Pushed.Clear();
         }
         _chain = null;
-        _choices.Clear();
+        if (newViewer) _choices.Clear();   // the lists are keyed on the state and the viewer's sides already
     }
 
-    /// <summary>Drops the chain (typed values are kept). The dropdown lists stay: they depend only on the state and the viewer, which their
-    /// cache key holds, so a cell edit never rebuilds a player's view for them.</summary>
-    public void Invalidate() => _chain = null;
+    /// <summary>Drops the chain (typed values are kept, except in a box that is now hidden) and masks every row again on the current state at
+    /// the next read (B11: an aggregate's verdict follows the state). The dropdown lists stay: they depend only on the state and the viewer,
+    /// which their cache key holds, so a cell edit never rebuilds a player's view for them.</summary>
+    public void Invalidate()
+    {
+        _chain = null;
+        _maskedOn = null;
+    }
 
     // ---- the preview chain ----
 
@@ -280,6 +294,15 @@ public sealed class MenuBatchModel : IBatchRows
             var m = Model(i);
             // B9 #55: a row after one that draws runs on a state that may carry its split: masked before Apply (B7 one rule).
             if (m.ChainMasked != (draws && evaluated)) { m.ChainMasked = draws && evaluated; _rows[i].Pushed.Clear(); }
+            // B11 final review I1: a row after the first of a formula that changes pieces runs on the chain: its aggregates by the static
+            // rule (the host's Prepare decides the same).
+            var staticAggregates = FormulaMasking.StaticAggregatesInChain(f, evaluated);
+            if (m.StaticAggregates != staticAggregates)
+            {
+                m.StaticAggregates = staticAggregates;
+                FormulaMasking.Configure(m, s);
+                _rows[i].Pushed.Clear();
+            }
             evaluated = true;
             Sync(i, m);
             m.SharedRolls = f.GroupRoll && group.Count > 0 ? new Dictionary<string, IReadOnlyList<int>>(group, StringComparer.Ordinal) : null;
@@ -489,7 +512,7 @@ internal static class BatchChain
             };
         foreach (var cmd in runner.Commands(t, null)) state.Apply(cmd);
         if (t.Outputs.Count == 0 && (t.Effects?.Count ?? 0) == 0 && !string.IsNullOrWhiteSpace(t.Working))
-            state.Apply(new AddLogLine(LogKind.Calc, t.Working, t.PieceId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id });
+            state.Apply(new AddLogLine(LogKind.Calc, t.Working, t.PieceId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, SeenBy = t.AggregateSeenBy });
     }
 
     /// <summary>Adds the keys a run rolled itself (not those it took from the group) to the group's dice; per key the first wins.</summary>

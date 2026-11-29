@@ -237,8 +237,36 @@ public static class FormulaVariables
     public static bool AggregateCallHidden(RulesPack pack, string function, string? property, string? filter, bool piecesMayHide)
     {
         if (piecesMayHide || ExprFacts.IsCountAggregate(function)) return true;
-        if (property == null || !PropertyFacts.IsPublic(pack, pack.PropertyByName(property))) return true;
+        if (property == null || pack.PropertyByName(property) is not { } def || !PropertyFacts.IsPublic(pack, def)) return true;
+        // B11 review: a computed property applies only where its applies-to matches, so the sum reveals what that applies-to read
+        if (PropertyFacts.IsComputed(def) && PropertyFacts.AppliesToReadsHidden(pack, def)) return true;
         return FilterMayHide(pack, filter);
+    }
+
+    /// <summary>
+    /// B11: the reasons an aggregate call stays hidden whatever the data (spec "B. Kept static"). Pack only. True for: a call that needs a
+    /// property but names none, an unknown, Holders-only or keyed property, or one computed from hidden data (<see cref="ComputedFromHidden"/>);
+    /// a filter that does not parse, calls holder(), another aggregate or keyed(), looks up a table a non-Public property overrides
+    /// (<see cref="LookupHidden"/>), or names a property computed from hidden data; any side's unit filter that may read hidden data
+    /// (<see cref="FilterMayHide"/>: then side() on a player's view may differ from the host's). Each of these is also hidden by
+    /// <see cref="AggregateCallHidden"/>, so "today and data" stays hidden.
+    /// </summary>
+    public static bool AggregateCallStaticHidden(RulesPack pack, string function, string? property, string? filter)
+    {
+        if (!ExprFacts.IsCountAggregate(function))
+        {
+            if (property == null || pack.PropertyByName(property) is not { } def) return true;
+            if (def.Scope == PropertyScope.Holders || (def.KeyedBy != null && KeyedFacts.IsKeyed(def)) || ComputedFromHidden(pack, def)) return true;
+        }
+        foreach (var side in pack.Sides ?? new List<SideDef>())
+            if (side != null && FilterMayHide(pack, side.UnitFilter)) return true;
+        if (string.IsNullOrWhiteSpace(filter)) return false;
+        Quartermaster.Rules.Expr.Expr e;
+        try { e = Parser.Parse(filter); }
+        catch (ParseError) { return true; }   // fail closed
+        return ExprFacts.HolderReads(e).Count > 0 || ExprFacts.AggregateReads(e).Count > 0 || ExprFacts.KeyedReads(e).Count > 0
+            || ExprFacts.LookupTables(e).Any(t => LookupHidden(pack, t))
+            || Parser.Variables(e).Any(v => ComputedFromHidden(pack, pack.PropertyByName(v)));
     }
 
     /// <summary>
@@ -255,7 +283,9 @@ public static class FormulaVariables
         try { e = Parser.Parse(filter); }
         catch (ParseError) { return true; }   // fail closed
         return ExprFacts.HolderReads(e).Count > 0 || ExprFacts.AggregateReads(e).Count > 0
-            || Parser.Variables(e).Any(v => pack.PropertyByName(v) is { } p && !PropertyFacts.IsPublic(pack, p))
+            // B11 review: a Public property whose applies-to reads hidden data reveals it (an unset value reads the Default only where it
+            // applies; PropertyFacts.AppliesToReadsHidden)
+            || Parser.Variables(e).Any(v => pack.PropertyByName(v) is { } p && (!PropertyFacts.IsPublic(pack, p) || PropertyFacts.AppliesToReadsHidden(pack, p)))
             || ExprFacts.LookupTables(e).Any(t => LookupHidden(pack, t))
             // B6: keyed(Property, key[, Holder]) reads its property by name, not as a variable
             || ExprFacts.KeyedReads(e).Any(k => k.Holder != null || !PropertyFacts.IsPublic(pack, pack.PropertyByName(k.Property)));

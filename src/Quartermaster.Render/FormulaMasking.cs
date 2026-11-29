@@ -12,8 +12,9 @@ namespace Quartermaster.Render;
 /// <para>A formula reads another side's data through its bindings: a Unit binding reads the subject piece, a Holder binding a holder's
 /// value (Global is public, tables are pack data); and through holder(H, P) in its text, auto values and table row/column expressions,
 /// marked by <see cref="HolderCallInput"/>; and through a piece aggregate (sum, countof, hexsum...) that reads every piece, marked by
-/// <see cref="AggregateCallInput"/> when it counts or reads a property that is not Public (itself or in its filter), or whatever it reads once
-/// the viewer's view may lack pieces or values (<see cref="PieceAccess.PiecesMayHide"/>: from the pack and module, so host and guest agree);
+/// <see cref="AggregateCallInput"/> when the one aggregate verdict, <see cref="AggregateVisibility.Hidden"/> (B11), says the call may count a
+/// counter the viewer cannot see or read a value it cannot see, on this state with the run piece as the call's own piece (it gives the same
+/// answer on the host's full state and on the guest's view, so host and guest agree, and follows the state on each recalc);
 /// and through a table read (a Table binding, or lookup() in its expressions, marked by <see cref="TableCallInput"/>) of a table a non-Public
 /// property overrides, which reads that property on the run piece and so hides exactly when a Private Unit binding would. Whether a value is
 /// hidden is decided by the one visibility rule, <see cref="HiddenValues"/> (B7): a viewer who sees everything (solo, every side held, a game
@@ -47,8 +48,9 @@ public static class FormulaMasking
     public const string HolderCallInput = "holder()";
 
     /// <summary>
-    /// The entry <see cref="HiddenVariables"/> adds when the formula's own expressions use a piece aggregate that may read hidden data (see
-    /// <see cref="FormulaVariables.AggregateReadsHidden"/>): like <see cref="HolderCallInput"/>, it hides no box but masks the formula.
+    /// The entry <see cref="HiddenVariables"/> adds when the formula's own expressions use a piece aggregate that may read hidden data (B11:
+    /// <see cref="AggregateVisibility.Hidden"/> for any of <see cref="FormulaVariables.AggregateReads"/>): like <see cref="HolderCallInput"/>,
+    /// it hides no box but masks the formula.
     /// </summary>
     public const string AggregateCallInput = "aggregate()";
 
@@ -159,16 +161,43 @@ public static class FormulaMasking
     /// </summary>
     public static IReadOnlySet<string>? PickSides(ModuleSession s) => s.IsGuest ? null : s.ViewSides;
 
-    /// <summary>The hidden inputs of a formula for the current viewer of <paramref name="s"/> (empty in solo).</summary>
-    public static HashSet<string> HiddenFor(ModuleSession s, FormulaDef f, string? pieceId) =>
+    /// <summary>The hidden inputs of a formula for the current viewer of <paramref name="s"/> (empty in solo). <paramref name="cache"/>: an
+    /// aggregate verdict cache shared by the rows of one refresh (<see cref="NewCache"/>); one of another state is ignored.</summary>
+    public static HashSet<string> HiddenFor(ModuleSession s, FormulaDef f, string? pieceId, AggregateVisibility.Cache? cache = null,
+        bool staticAggregates = false) =>
         s.Rules is { } pack && s.Game?.State is { } st
-            ? HiddenVariables(pack, s.Model, st, f, pieceId, ViewerSides(s))
+            ? HiddenVariables(pack, s.Model, st, f, pieceId, ViewerSides(s), cache, staticAggregates)
             : new HashSet<string>(StringComparer.Ordinal);
 
-    /// <summary>Masks a dialog model for the current viewer of <paramref name="s"/>: its hidden inputs, and whether the host calculates them (guest).</summary>
-    public static void Configure(FormulaDialogModel m, ModuleSession s)
+    /// <summary>
+    /// B11 final review I1: true when the formula's outputs may change what a piece aggregate counts or reads: a Place or Remove output, or
+    /// an output that writes a counter (Target Unit, Piece or Placed: a property write, SetLayer or SetMask; Reveal writes nothing). A batch
+    /// row after the first of such a formula runs on the chain (the earlier rows' commands applied) but is masked on the state before the
+    /// batch, so its aggregates are masked by the static rule instead (<see cref="FormulaDialogModel.StaticAggregates"/>): host and guest
+    /// decide it from the pack and module alone.
+    /// </summary>
+    public static bool ChangesPieces(FormulaDef f) =>
+        (f?.Outputs ?? new List<FormulaOutput>()).Any(o => o != null
+            && (o.Action is OutputAction.Place or OutputAction.Remove
+                || (o.Target is OutputTarget.Unit or OutputTarget.Piece or OutputTarget.Placed && o.Action != OutputAction.Reveal)));
+
+    /// <summary>B11 final review I1: whether a batch row's aggregates are masked by the static rule: the formula changes pieces
+    /// (<see cref="ChangesPieces"/>) and an earlier row of the chain was evaluated.</summary>
+    public static bool StaticAggregatesInChain(FormulaDef f, bool earlierRowEvaluated) => earlierRowEvaluated && ChangesPieces(f);
+
+    /// <summary>B11: one aggregate verdict cache for a refresh of many rows on the session's current state (null without a game).</summary>
+    public static AggregateVisibility.Cache? NewCache(ModuleSession s) =>
+        s.Rules is { } pack && s.Game?.State is { } st ? new AggregateVisibility.Cache(st, pack, s.Model) : null;
+
+    /// <summary>Masks a dialog model for the current viewer of <paramref name="s"/> on its current state: its hidden inputs, and whether the
+    /// host calculates them (guest). The B11 aggregate verdict depends on the state, so every caller runs it again when the state may have
+    /// changed: the single dialogs (FormulaWindow, the App's FormulaDialog, FormulaPreview) on each recalc, the batch grids
+    /// (<see cref="BatchModel"/>, <see cref="MenuBatchModel"/>) on a viewer change, a state change (its object or
+    /// <see cref="GameState.ChangeCount"/>) or an Invalidate, with one <see cref="NewCache"/> per refresh. The host masks a guest's intent
+    /// afresh in <c>FormulaIntentRunner.Prepare</c> and a batch row again on the state it is applied to (<c>FormulaBatchRunner.LiveHidden</c>).</summary>
+    public static void Configure(FormulaDialogModel m, ModuleSession s, AggregateVisibility.Cache? cache = null)
     {
-        m.Hidden = HiddenFor(s, m.Formula, m.PieceId);
+        m.Hidden = HiddenFor(s, m.Formula, m.PieceId, cache, m.StaticAggregates);
         m.HostCalculates = s.IsGuest;
         m.PickSides = PickSides(s);
         var sides = ViewerSides(s);
@@ -179,10 +208,14 @@ public static class FormulaMasking
     /// The variables of <paramref name="f"/> whose value comes from data a viewer holding <paramref name="sides"/> may not see. Works on a
     /// full state and on a filtered one alike. Empty when the viewer sees everything (<see cref="HiddenValues.SeesEverything"/>: solo, every
     /// side held, or the game is over). Fails closed: a subject piece that is
-    /// not in the state, or that the viewer cannot see, hides every Unit input.
+    /// not in the state, or that the viewer cannot see, hides every Unit input. B11: a piece aggregate is hidden as
+    /// <see cref="AggregateVisibility.Hidden"/> decides it for <paramref name="sides"/> on <paramref name="state"/>, with the run piece as
+    /// its own piece (no run piece: a hex or attached call is hidden); <paramref name="cache"/> is an optional verdict cache of that state
+    /// shared by a refresh or an intent. <paramref name="staticAggregates"/> (B11 final review I1: a batch row after the first of a formula
+    /// that changes pieces): an aggregate is hidden by the static pre-B11 rule (<see cref="FormulaVariables.AggregateReadsHidden"/>) instead.
     /// </summary>
     public static HashSet<string> HiddenVariables(RulesPack pack, ModuleModel? model, GameState state, FormulaDef f, string? pieceId,
-        IReadOnlySet<string>? sides)
+        IReadOnlySet<string>? sides, AggregateVisibility.Cache? cache = null, bool staticAggregates = false)
     {
         var hidden = new HashSet<string>(StringComparer.Ordinal);
         if (pack == null || f == null || HiddenValues.SeesEverything(state, pack, sides)) return hidden;   // as PlayerView.For
@@ -225,9 +258,16 @@ public static class FormulaMasking
         if (FormulaVariables.HolderReads(f).Any(r => r.Holder == null || pack.HolderByName(r.Holder) is not { } h
                 || HolderHidden(h.Id, r.Property == null ? null : pack.PropertyByName(r.Property))))
             hidden.Add(HolderCallInput);
-        // Aggregates read every piece, hidden or not: a count, a non-public property or a filter over one reads data this viewer may not see,
-        // and so does any aggregate once the viewer's view may lack pieces or values (a map it cannot see, a Hideable or Obscurable trait).
-        if (FormulaVariables.AggregateReadsHidden(pack, f, PieceAccess.PiecesMayHide(pack, model, sides))) hidden.Add(AggregateCallInput);
+        // Aggregates read every piece, hidden or not (B11): hidden when the one verdict says a call may count a counter this viewer cannot
+        // see or read a value it cannot see (only from what the viewer sees and pack facts, so a guest's view gives the host's answer).
+        // A batch row after the first of a formula that changes pieces runs on a state this one is not: the static rule (I1).
+        var self = pieceId != null && state.Pieces.TryGetValue(pieceId, out var runPiece) ? runPiece : null;
+        var mayHide = PieceAccess.PiecesMayHide(pack, model, sides);
+        if (staticAggregates
+                ? FormulaVariables.AggregateReadsHidden(pack, f, mayHide)
+                : FormulaVariables.AggregateReads(f).Any(r =>
+                    AggregateVisibility.Hidden(state, pack, model, sides, r.Function, r.Property, r.Filter, self, cache)))
+            hidden.Add(AggregateCallInput);
         // lookup() of a table a non-Public property overrides reads the run piece's value, as a Table binding does.
         // Cheapest first: a pack with no hidden override (most packs) never parses the formula's expressions for lookup() calls.
         if (Quartermaster.Rules.Tables.CellOverrideFacts.AnyHidden(pack) && RunPieceHidden()
@@ -241,7 +281,6 @@ public static class FormulaMasking
         hidden.UnionWith(FormulaVariables.ComputedHiddenVariables(pack, f));
         // A picked piece's non-Public property: the pick is the viewer's own, its value is the host's (the cheapest safe rule).
         // A masked pick (any property) once the viewer's view may lack pieces or values: the same static rule as the aggregates.
-        var mayHide = PieceAccess.PiecesMayHide(pack, model, sides);
         hidden.UnionWith(FormulaVariables.PieceBindingsHidden(pack, f, mayHide));
         // B9 #55: a draw over a pool the viewer may not fully see masks its Draw box (k follows the hidden weights) and the formula.
         foreach (var v in FormulaVariables.DrawBindingsHidden(pack, f, mayHide)) { hidden.Add(v); hidden.Add(DrawInput); }

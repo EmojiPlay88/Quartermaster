@@ -361,4 +361,123 @@ public class AggregateTests
         Assert.True(FormulaVariables.AggregateCallHidden(MaskPack(), fn, property, filter, piecesMayHide: false));
         Assert.True(FormulaVariables.AggregateCallHidden(MaskPack(), fn, property, filter, piecesMayHide: true));
     }
+
+    /// <summary>B11: the Riverland-style pack of the static reasons (invented): Trucks Public, Reserve Private, Stores a holder property,
+    /// Lifted Public but computed from Reserve, Keyed keyed by hex, table Costs overridden by the Private Secret.</summary>
+    private static RulesPack StaticPack(string? unitFilter = null) => new()
+    {
+        Sides = new()
+        {
+            new SideDef { Id = "north", Name = "Northern League", UnitFilter = unitFilter ?? "startsWith(name(), \"NL\")" },
+            new SideDef { Id = "south", Name = "Southern Compact", UnitFilter = "startsWith(name(), \"SC\")" },
+        },
+        Properties = new()
+        {
+            new PropertyDef { Id = "trucks", Name = "Trucks", Scope = PropertyScope.Pieces, Visibility = Visibility.Public },
+            new PropertyDef { Id = "reserve", Name = "Reserve", Scope = PropertyScope.Pieces, Visibility = Visibility.Private },
+            new PropertyDef { Id = "stores", Name = "Stores", Scope = PropertyScope.Holders, Visibility = Visibility.Private },
+            new PropertyDef { Id = "lifted", Name = "Lifted", Scope = PropertyScope.Pieces, Visibility = Visibility.Public, Expr = "Reserve * 2" },
+            new PropertyDef { Id = "secret", Name = "Secret", Scope = PropertyScope.Pieces, Visibility = Visibility.Private, OverridesTable = "costs" },
+        },
+        Holders = new() { new HolderDef { Id = "depot", Name = "Depot", SideId = "north" } },
+        Tables = new() { new TableDef { Id = "costs", Name = "Costs", Kind = TableKind.OneD, RowKeys = { "Raft A" }, ColumnKeys = { "Cost" }, Cells = { new() { "5" } } } },
+    };
+
+    [Theory]
+    [InlineData("sum", "Trucks", "holder(Depot, Stores) > 0")]
+    [InlineData("countof", null, "sum(Trucks, \"\") > 0")]
+    [InlineData("countof", null, "keyed(Trucks, hex()) > 0")]
+    [InlineData("sum", "Trucks", "lookup(Costs, name()) > 3")]
+    [InlineData("sum", "Trucks", "side() == ")]
+    [InlineData("sum", "Lifted", "side() == \"Northern League\"")]
+    [InlineData("countof", null, "Lifted > 0")]
+    [InlineData("sum", "Stores", "")]
+    [InlineData("sum", "Nope", "")]
+    [InlineData("sum", null, "")]
+    public void Static_hidden_reasons(string fn, string? property, string filter) =>
+        Assert.True(FormulaVariables.AggregateCallStaticHidden(StaticPack(), fn, property, filter));
+
+    [Fact]
+    public void Static_hidden_not_for_side_first_private_read()
+    {
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "countof", null, "side() == \"Northern League\" and Reserve > 4"));
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "sum", "Reserve", "side() == \"Northern League\""));
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "hexsum", "Trucks", null));
+        Assert.False(FormulaVariables.AggregateCallStaticHidden(StaticPack(), "countof", null, ""));
+        // a side's unit filter reading hidden data: side() on a view may differ from the host's
+        Assert.True(FormulaVariables.AggregateCallStaticHidden(StaticPack("Reserve > 2"), "countof", null, "side() == \"Northern League\""));
+    }
+
+    [Fact]
+    public void Applies_to_reading_hidden_makes_a_public_filter_read_hidden()
+    {
+        var pack = StaticPack();
+        pack.Properties[0] = pack.Properties[0] with { AppliesTo = "Reserve > 4" };   // Trucks Public, applies where the Private Reserve > 4
+        Assert.True(PropertyFacts.AppliesToReadsHidden(pack, pack.PropertyByName("Trucks")));
+        Assert.True(FormulaVariables.FilterMayHide(pack, "Trucks == 0"));
+        Assert.True(FormulaVariables.AggregateCallHidden(pack, "sum", "Trucks", "Trucks == 0", piecesMayHide: false));
+        Assert.False(FormulaVariables.AggregateCallHidden(pack, "sum", "Trucks", "", piecesMayHide: false));   // a stored value ignores applies-to
+        // nested: Cargo is Public and applies where Reserve > 4; Trucks applies through Cargo
+        var nested = StaticPack();
+        nested.Properties[0] = nested.Properties[0] with { AppliesTo = "Cargo >= 0" };
+        nested.Properties.Add(new PropertyDef { Id = "cargo", Name = "Cargo", Scope = PropertyScope.Pieces, Visibility = Visibility.Public, AppliesTo = "Reserve > 4" });
+        Assert.True(PropertyFacts.AppliesToReadsHidden(nested, nested.PropertyByName("Trucks")));
+        // a cycle and an unknown name fail closed; a global or a public applies-to is fine
+        var cyc = StaticPack();
+        cyc.Properties[0] = cyc.Properties[0] with { AppliesTo = "Trucks > 0" };
+        Assert.True(PropertyFacts.AppliesToReadsHidden(cyc, cyc.PropertyByName("Trucks")));
+        var unknown = StaticPack();
+        unknown.Properties[0] = unknown.Properties[0] with { AppliesTo = "Nope > 0" };
+        Assert.True(PropertyFacts.AppliesToReadsHidden(unknown, unknown.PropertyByName("Trucks")));
+        var fine = StaticPack();
+        fine.Properties[0] = fine.Properties[0] with { AppliesTo = "startsWith(name(), \"NL\") and Stores >= 0" };
+        Assert.False(PropertyFacts.AppliesToReadsHidden(fine, fine.PropertyByName("Trucks")));
+        Assert.False(PropertyFacts.AppliesToReadsHidden(StaticPack(), StaticPack().PropertyByName("Trucks")));
+    }
+    // ---- B11: warning for a Private read before side() ----
+
+    private static RulesPack WarnPack(bool twoSides = true) => new()
+    {
+        Properties = new()
+        {
+            new PropertyDef { Id = "trucks", Name = "Trucks", Scope = PropertyScope.Pieces, Visibility = Visibility.Public },
+            new PropertyDef { Id = "reserve", Name = "Reserve", Scope = PropertyScope.Pieces, Visibility = Visibility.Private },
+            new PropertyDef { Id = "tally", Name = "Tally", Scope = PropertyScope.Pieces, Visibility = Visibility.Private },
+        },
+        Sides = twoSides
+            ? new() { new SideDef { Id = "north", Name = "Northern League" }, new SideDef { Id = "south", Name = "Southern Compact" } }
+            : new() { new SideDef { Id = "north", Name = "Northern League" } },
+    };
+
+    private static List<RulesIssue> WarnsFor(string filter, bool twoSides = true) =>
+        RulesValidator.Validate(WarnPack(twoSides) with { Formulas = new() { new FormulaDef { Id = "f1", Name = "Pact", Text = $"countof(\"{filter.Replace("\"", "\\\"")}\")" } } })
+            .Where(i => i.Message.Contains("before its side() test")).ToList();
+
+    [Fact]
+    public void Private_read_before_side_warns()
+    {
+        var w = Assert.Single(WarnsFor("Reserve > 4 and side() == \"Northern League\""));
+        Assert.Equal(RulesIssueSeverity.Warning, w.Severity);
+        Assert.Equal("Formula \"Pact\": countof() filter reads Private property \"Reserve\" before its side() test, so players who do not hold every side see the result as hidden", w.Message);
+    }
+
+    [Fact] public void Side_first_no_warning() => Assert.Empty(WarnsFor("side() == \"Northern League\" and Reserve > 4"));
+    [Fact] public void No_side_call_no_warning() => Assert.Empty(WarnsFor("Reserve > 4"));
+    [Fact] public void One_side_pack_no_warning() => Assert.Empty(WarnsFor("Reserve > 4 and side() == \"Northern League\"", twoSides: false));
+
+    [Fact]
+    public void Or_left_private_read_warns()
+    {
+        var w = Assert.Single(WarnsFor("Tally > 0 or side() == \"Northern League\""));
+        Assert.Contains("\"Tally\"", w.Message);
+    }
+
+    [Fact]
+    public void Warning_not_an_error()
+    {
+        var issues = RulesValidator.Validate(WarnPack() with { Formulas = new() { new FormulaDef { Id = "f1", Name = "Pact", Text = "countof(\"Reserve > 4 and side() == 1\")" } } });
+        Assert.DoesNotContain(issues, i => i.Severity == RulesIssueSeverity.Error);
+        Assert.Contains(issues, i => i.Severity == RulesIssueSeverity.Warning && i.Message.Contains("before its side() test"));
+        Assert.Null(ExprFacts.PrivateReadBeforeSide(WarnPack(), Parser.Parse("Trucks > 1 and side() == 1")));
+    }
 }

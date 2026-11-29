@@ -137,6 +137,34 @@ public static class ExprFacts
         }
     }
 
+    /// <summary>B11: the first non-Public Units property (PropertyFacts.IsPublic false; computed counts) the filter reads, in evaluation
+    /// order (left to right through and/or/not, comparisons and calls), before its first side() call; null when it has no side() call or
+    /// reads none before it.</summary>
+    public static string? PrivateReadBeforeSide(RulesPack pack, AstExpr filter)
+    {
+        string? first = null;
+        bool sawSide = false;
+        Walk(filter);
+        return sawSide ? first : null;
+
+        void Walk(AstExpr x)
+        {
+            if (sawSide) return;
+            switch (x)
+            {
+                case VarRef v:
+                    if (first == null && pack.PropertyByName(v.Name) is { } p && p.Scope != PropertyScope.Holders && !PropertyFacts.IsPublic(pack, p)) first = p.Name;
+                    break;
+                case Unary u: Walk(u.Operand); break;
+                case Binary b: Walk(b.Left); Walk(b.Right); break;
+                case Call c:
+                    if (c.Function == "side") { sawSide = true; break; }
+                    foreach (var a in c.Args) Walk(a);
+                    break;
+            }
+        }
+    }
+
     /// <summary>True for the aggregates that count pieces (countof, hexcount, attachedcount) rather than read a property.</summary>
     public static bool IsCountAggregate(string function) => function is "countof" or "hexcount" or "attachedcount";
 

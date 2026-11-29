@@ -65,10 +65,20 @@ public sealed class PieceAccess
     {
         held ??= new HashSet<string>();
         if ((pack.Sides ?? new List<SideDef>()).All(x => x == null || held.Contains(x.Id))) return false;   // as PlayerView.For
+        return MapsMayHide(pack, held) || model == null || ModuleMayHide(model);
+    }
+
+    /// <summary>B11: true when the pack gives a map to an existing side not in <paramref name="held"/> (the map term of <see cref="PiecesMayHide"/>).</summary>
+    internal static bool MapsMayHide(RulesPack pack, IReadOnlySet<string> held)
+    {
         foreach (var o in pack.MapOwners ?? new List<MapOwner>())
             if (o?.MapId != null && Ownership.SideOfMap(o.MapId, pack) is { } side && !held.Contains(side)) return true;
-        return model == null || HasHideOrMask.GetValue(model, m => new StrongBox<bool>(ScanForHideOrMask(m))).Value;
+        return false;
     }
+
+    /// <summary>B11: true when a piece type of the module has a Hideable or Obscurable trait (the module term of <see cref="PiecesMayHide"/>; cached per model).</summary>
+    internal static bool ModuleMayHide(ModuleModel model) =>
+        HasHideOrMask.GetValue(model, m => new StrongBox<bool>(ScanForHideOrMask(m))).Value;
 
     private static readonly ConditionalWeakTable<ModuleModel, StrongBox<bool>> HasHideOrMask = new();
 

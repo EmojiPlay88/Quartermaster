@@ -87,6 +87,12 @@ public sealed record FormulaTrace(FormulaDef Formula, IReadOnlyList<VariableStat
 
     /// <summary>B9 #55: what each Draw binding of the run drew (binding order). Empty for a run with none.</summary>
     public IReadOnlyList<DrawPreview> Draws { get; init; } = Array.Empty<DrawPreview>();
+
+    /// <summary>B11: the sides (pack order) whose alliance sees every piece aggregate of the formula on the run's state
+    /// (<see cref="AggregateVisibility.SeenBy"/>), worked out at the end of a run with a result on a full state. Null on a player view, for
+    /// a run that failed or waits, and when no side qualifies or none needs it (no aggregate hidden today, solo, every player sees
+    /// everything). <see cref="FormulaRunner.Commands"/> copies it as <c>SeenBy</c> onto the run's own ledger lines and its working line.</summary>
+    public IReadOnlyList<string>? AggregateSeenBy { get; init; }
 }
 
 /// <param name="Dice">Rolls a key's dice when no matching pin is in <paramref name="FixedRolls"/> (key, count, sides); null = the runner's
@@ -277,7 +283,23 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
         if (sides.Count > 0) t = t with { RollSides = new Dictionary<string, int>(sides, StringComparer.Ordinal) };
         if (drawn.Count > 0) t = t with { DrawRolls = new Dictionary<string, IReadOnlyList<int>>(drawn, StringComparer.Ordinal) };
+        if (!s.IsPlayerView && t.Result != null && t.Error == null && SeenBy(s, formula, t.PieceId) is { } seenBy) t = t with { AggregateSeenBy = seenBy };
         return shared.Count == 0 ? t : t with { SharedRollKeys = shared.ToArray() };
+    }
+
+    /// <summary>B11: <see cref="FormulaTrace.AggregateSeenBy"/> of a run on a full state, one verdict cache per run (sharing a pass's
+    /// indexes, <see cref="BeginPass"/>). Fails closed: any error gives null (the working stays hidden as before B11).</summary>
+    private IReadOnlyList<string>? SeenBy(GameState s, FormulaDef formula, string? pieceId)
+    {
+        try
+        {
+            if (s.Players is not { Count: > 0 }) return null;   // solo: nothing is hidden, no aggregate is parsed
+            if (FormulaVariables.AggregateReads(formula).Count == 0) return null;   // no aggregate: no cache is built (T2 review M3)
+            var self = pieceId != null && s.Pieces.TryGetValue(pieceId, out var p) ? p : null;
+            var cache = PassFor(s) is { } pass ? new AggregateVisibility.Cache(pass.Filters) : null;
+            return AggregateVisibility.SeenBy(s, _pack, _model, formula, self, cache);
+        }
+        catch (Exception) { return null; }
     }
 
     private static FormulaTrace Fail(FormulaDef f, string error, IReadOnlyDictionary<string, IReadOnlyList<int>>? produced = null) =>
@@ -850,6 +872,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
     /// System line (output order); one System line per reveal with a known value (output order, B7 #47; a window is drawn now with the
     /// runner's roller, no dice line); the working line when no own write carries it; then removals and moves (output order), so every line
     /// before a removal is logged against a piece that still exists. The caller seeds the placed piece right after its AddPiece executes.
+    /// B11: the own writes and the working line carry <see cref="FormulaTrace.AggregateSeenBy"/> as <c>SeenBy</c> (Piece and Placed target
+    /// lines, draw, effect and reveal lines do not: they show no aggregate's working).
     /// </summary>
     public IReadOnlyList<GameCommand> Commands(FormulaTrace t, string? note, string? tag = null, string? subject = null, string? sideId = null)
     {
@@ -877,7 +901,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         {
             // The first own line records the applied run (runs(), spec #71): exactly one stamped line per run.
             list.Add(new LedgerDelta(o.Key, o.PropertyId, o.Before, o.After, "formula", t.Formula.Id, t.Formula.RuleRefId, note, working, Tag: tag,
-                Subject: subject, PieceId: t.PieceId, SideId: sideId) { AppliedRun = first ? t.Formula.Id : null, ValueKey = o.ValueKey });
+                Subject: subject, PieceId: t.PieceId, SideId: sideId) { AppliedRun = first ? t.Formula.Id : null, ValueKey = o.ValueKey, SeenBy = t.AggregateSeenBy });
             first = false;
         }
         // A Piece (or Placed) write is the target's line: keyed on it, stamped with its side, subject its real name, working "{formula}: {part}".
@@ -910,7 +934,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         // With no own line, the run's working (and its run stamp) goes on a line of its own, on the run piece, for the acting side.
         if (own.Count == 0 && (onPieces.Count + onPlaced.Count > 0 || effects.Count > 0))
             list.Add(new AddLogLine(LogKind.Calc, $"{subject ?? t.Formula.Name}: {working}" + (tag == null ? "" : $" ({tag})"), t.PieceId,
-                SideId: sideId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id });
+                SideId: sideId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, SeenBy = t.AggregateSeenBy });
         // Removals last: a delete line is stamped with the removed piece's side (its owner keeps it, other sides drop it).
         foreach (var e in effects.Where(e => e.Kind == PieceEffectKind.Remove))
             list.Add(e.ToMapId == null
