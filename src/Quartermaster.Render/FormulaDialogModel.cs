@@ -94,6 +94,14 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
     private bool _chainMasked;
 
     /// <summary>
+    /// B11 final review I1: a batch row after the first of a formula that changes pieces (<see cref="FormulaMasking.ChangesPieces"/>): it is
+    /// evaluated on the chain but masked on the state before the batch, so <see cref="FormulaMasking.Configure"/> (and the host's Prepare and
+    /// LiveHidden) mask its aggregates by the static pre-B11 rule. Set by the batch chains; false for a single run. Takes effect at the next
+    /// masking.
+    /// </summary>
+    public bool StaticAggregates { get; set; }
+
+    /// <summary>
     /// B9 #55: a batch row after a row of the same chain that draws (<see cref="FormulaMasking.ChainHidden"/>): it runs on a state that may
     /// carry the earlier row's split, so before Apply it is masked as the B7 one rule masks (no k, values, result, "(negative)" mark, error
     /// text or dice). <see cref="Hidden"/> then holds the masking set's entries plus <see cref="FormulaMasking.DrawInput"/>, every Draw

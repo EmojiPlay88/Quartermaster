@@ -29,9 +29,17 @@ public static class AggregateVisibility
         string fn, string? property, string? filter, PieceInstance? self, Cache? cache = null)
     {
         if (held == null) return false;
-        if (cache == null || !ReferenceEquals(cache.State, state) || !ReferenceEquals(cache.Pack, pack) || !ReferenceEquals(cache.Model, model))
-            cache = new Cache(state, pack, model);
-        try { return cache.Verdict(held, fn, property, filter, self); }
+        try
+        {
+            if (cache == null || !ReferenceEquals(cache.State, state) || !ReferenceEquals(cache.Pack, pack) || !ReferenceEquals(cache.Model, model))
+            {
+                // Not hidden Today (or every side held): visible whatever the state, so no cache is built (B11 final review M5).
+                if (AllHeld(pack, held) || !FormulaVariables.AggregateCallHidden(pack, fn, property, filter, PieceAccess.PiecesMayHide(pack, model, held)))
+                    return false;
+                cache = new Cache(state, pack, model);
+            }
+            return cache.Verdict(held, fn, property, filter, self);
+        }
         catch (Exception) { return true; }   // fail closed
     }
 

@@ -100,6 +100,50 @@ public class AggregateMaskingOnlineTests : AggregateMaskingSessionBase
             FormulaBatchRunner.LiveHidden(host, NorthHeld, prepared.Model, host.Game.State).OrderBy(h => h));
     }
 
+    /// <summary>B11 final review I1: a guest's batch preview whose first row moves NL 7 beside SC 9 never returns the second row's E (it
+    /// would carry SC 9's Private Reserve): rows after the first of a formula that changes pieces are masked by the pre-B11 static rule, the
+    /// same on the host's Prepare and on the guest's grid.</summary>
+    [Fact]
+    public void Guest_batch_preview_row_after_piece_change_hidden()
+    {
+        var (host, x, guest) = Online(Variant.NoHide);
+        AddLander(host, Variant.NoHide);
+        Resync(host, guest);
+        var rows = new[] { "nl7", "nl7" }.Select(p => new FormulaBatchRow(p, None, null)).ToList();
+        var r = x.Execute("p1", NorthHeld, new FormulaBatchIntent("drift", rows, true, true));
+        var v = r.BatchVerdict!;
+        Assert.True(v.Rows.Count == 2, r.Message ?? v.Message);
+        Assert.Equal("3", v.Rows[0].Values!["E"]);
+        Assert.False(v.Rows[1].Values?.ContainsKey("E") ?? false, "row 2 E = " + v.Rows[1].Values?.GetValueOrDefault("E"));
+        Assert.DoesNotContain(v.Rows[1].Values?.Values ?? Enumerable.Empty<string>(), t => t.Contains('9') || t.Contains("12"));
+        Assert.True(v.Rows[1].Message == null || !v.Rows[1].Message!.Contains('9'), v.Rows[1].Message);
+        // host and guest hide the same boxes
+        var grid = new MenuBatchModel(guest, (_, _, _, _) => false, "drift", new[] { "nl7", "nl7" });
+        Assert.Equal(v.Rows[1].Boxes.Where(b => grid.ModelFor(1).Hidden.Contains(b.Var)).Select(b => b.Var).OrderBy(h => h),
+            v.Rows[1].Boxes.Where(b => b.State == FormulaBox.Hidden).Select(b => b.Var).OrderBy(h => h));
+        Assert.Contains("E", grid.ModelFor(1).Hidden);
+        Assert.Contains(v.Rows[1].Boxes, b => b.Var == "E" && b.State == FormulaBox.Hidden);
+        Assert.DoesNotContain("E", grid.ModelFor(0).Hidden);
+        // the host's Prepare of row 2 builds the guest's set
+        var full = host.Game!.State;
+        var (prepared, why) = FormulaIntentRunner.Prepare(host, Controller(host), NorthHeld,
+            new FormulaIntent("drift", "nl7", null, None, false, Preview: true), true, full, full, staticAggregates: true);
+        Assert.True(prepared != null, why);
+        Assert.Equal(grid.ModelFor(1).Hidden.OrderBy(h => h), prepared!.Hidden.OrderBy(h => h));
+    }
+
+    /// <summary>B11 final review I1: a guest batch of a formula that changes no piece keeps the B11 verdict on its later rows.</summary>
+    [Fact]
+    public void Guest_batch_preview_without_piece_change_keeps_b11_verdict()
+    {
+        var (_, x, _) = Online();
+        var rows = new[] { "nl1", "nb1" }.Select(p => new FormulaBatchRow(p, None, null)).ToList();
+        var v = x.Execute("p1", NorthHeld, new FormulaBatchIntent("peek", rows, true, true)).BatchVerdict!;
+        Assert.Equal(2, v.Rows.Count);
+        Assert.All(v.Rows, row => Assert.DoesNotContain(row.Boxes, b => b.State == FormulaBox.Hidden));
+        Assert.All(v.Rows, row => Assert.Equal("11", row.Values!["E"]));   // the pre-B11 rule hid it (a masked counter may exist)
+    }
+
     [Fact]
     public void Guest_preview_values_equal_host_apply()
     {

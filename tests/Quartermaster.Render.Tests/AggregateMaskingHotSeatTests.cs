@@ -100,10 +100,31 @@ public abstract class AggregateMaskingSessionBase : IDisposable
             Formula("pact-tally", "Pact tally", "sum(Trucks, \"" + Esc(P) + "\")", output: false),
             Formula("own-count", "Own count", "countof(\"side() == \\\"Northern League\\\"\")"),
             Formula("all-trucks", "All trucks", "sum(Trucks, \"\")"),
+            // B11 final review I1: E reads every Reserve of the run piece's hex or chart, then the piece moves to Riverland's centre.
+            new FormulaDef
+            {
+                Id = "drift", Name = "Drift", Text = "E",
+                Bindings = new() { new VariableBinding { Variable = "E", Kind = BindingKind.Input, AutoValue = "hexsum(Reserve, \"\")" } },
+                Outputs = new() { new FormulaOutput { Target = OutputTarget.Unit, Action = OutputAction.Remove, ToMapId = "Riverland" } },
+            },
+            new FormulaDef
+            {
+                Id = "peek", Name = "Peek", Text = "E",
+                Bindings = new()
+                {
+                    new VariableBinding { Variable = "T", Kind = BindingKind.Unit, Property = "trucks" },   // a unit formula that writes nothing
+                    new VariableBinding { Variable = "E", Kind = BindingKind.Input, AutoValue = "sum(Trucks, \"" + Esc(P) + "\")" },
+                },
+            },
+            new FormulaDef
+            {
+                Id = "peek-sum", Name = "Peek sum", Text = "sum(Trucks, \"" + Esc(P) + "\")",
+                Bindings = new() { new VariableBinding { Variable = "T", Kind = BindingKind.Unit, Property = "trucks" } },
+            },
         }.Concat(extra).ToList(),
     };
 
-    private static void Add(GameState s, string id, string name, string map, string? hex, double? trucks, double? reserve, string[] traits, string[] states)
+    protected static void Add(GameState s, string id, string name, string map, string? hex, double? trucks, double? reserve, string[] traits, string[] states)
     {
         var layers = traits.Concat(new[] { Unit + name }).ToArray();
         s.Pieces[id] = new PieceInstance
@@ -151,6 +172,18 @@ public abstract class AggregateMaskingSessionBase : IDisposable
         if (players != null) state.Players = players.ToList();
         s.Game!.ReplaceWithSnapshot(state);
         return s;
+    }
+
+    /// <summary>B11 final review I1: the variant's state plus NL 7 (Reserve 3) alone in C1 and SC 9 (Reserve 9, Private) at the centre of
+    /// Riverland's board, where a Remove to Riverland puts a counter.</summary>
+    protected static void AddLander(ModuleSession s, Variant v)
+    {
+        var st = State(v);
+        Add(st, "nl7", "NL 7", "Riverland", "C1", 1, 3, Array.Empty<string>(), Array.Empty<string>());
+        Add(st, "sc9", "SC 9", "Riverland", null, 1, 9, Array.Empty<string>(), Array.Empty<string>());
+        var board = s.Model!.Maps.First(m => m.Id == "Riverland" || m.Name == "Riverland").Boards[0];
+        st.Pieces["sc9"].Pos = new PointD(board.Offset.X + board.Width / 2.0, board.Offset.Y + board.Height / 2.0);
+        s.Game!.ReplaceWithSnapshot(st);
     }
 
     /// <summary>A guest session of the variant (guest mode, the host's pack loaded); its snapshot is applied by the test.</summary>
@@ -292,7 +325,7 @@ public class AggregateMaskingHotSeatTests : AggregateMaskingSessionBase
     {
         var s = Session();
         s.SetViewSides(North);
-        var b = new MenuBatchModel(s, Controller(s), "pact", new[] { "nl1", "nb1" });
+        var b = new MenuBatchModel(s, Controller(s), "peek-sum", new[] { "nl1", "nb1" });   // writes no piece (B11 final review I1)
         Assert.Equal("11", b.Row(0).Result);
         Assert.Equal("11", b.Row(1).Result);
 
@@ -307,6 +340,42 @@ public class AggregateMaskingHotSeatTests : AggregateMaskingSessionBase
         Assert.Empty(b.ModelFor(1).Hidden);
         Assert.Equal("11", b.Row(0).Result);
         Assert.Equal("11", b.Row(1).Result);
+    }
+
+    /// <summary>B11 final review I1: in a batch whose formula moves its counter, the second row runs on the chain (NL 7 now beside SC 9 at
+    /// Riverland's centre) and is masked by the pre-B11 static rule, so the enemy's Private Reserve never shows; the first row keeps the B11 verdict.</summary>
+    [Fact]
+    public void Menu_batch_row_after_piece_change_hidden()
+    {
+        var s = Session(Variant.NoHide);
+        AddLander(s, Variant.NoHide);
+        s.SetViewSides(North);
+        var b = new MenuBatchModel(s, Controller(s), "drift", new[] { "nl7", "nl7" });
+        b.CalculateAll();
+        var e = b.Variables.ToList().IndexOf("E");
+        Assert.DoesNotContain("E", b.ModelFor(0).Hidden);
+        Assert.Equal("3", b.Row(0).Cells[e]);   // NL 7 alone in C1
+        Assert.Contains(FormulaMasking.AggregateCallInput, b.ModelFor(1).Hidden);
+        Assert.Contains("E", b.ModelFor(1).Hidden);
+        Assert.DoesNotContain("12", b.Row(1).Cells[e]);   // NL 7's 3 and SC 9's 9
+        Assert.Equal(FormulaMasking.HiddenText, b.Row(1).Result);
+    }
+
+    /// <summary>B11 final review I1: a batch of a formula that changes no piece keeps the B11 verdict on every row (Full variant: the pre-B11
+    /// rule hid every aggregate once a masked counter may exist); one whose formula writes a piece property hides the later rows.</summary>
+    [Fact]
+    public void Menu_batch_without_piece_change_keeps_b11_verdict()
+    {
+        var s = Session();
+        s.SetViewSides(North);
+        var b = new MenuBatchModel(s, Controller(s), "peek-sum", new[] { "nl1", "nb1" });
+        Assert.Empty(b.ModelFor(1).Hidden);
+        Assert.Equal("11", b.Row(0).Result);
+        Assert.Equal("11", b.Row(1).Result);
+        var w = new MenuBatchModel(s, Controller(s), "pact", new[] { "nl1", "nb1" });
+        Assert.Equal("11", w.Row(0).Result);
+        Assert.Contains(FormulaMasking.AggregateCallInput, w.ModelFor(1).Hidden);
+        Assert.Equal(FormulaMasking.HiddenText, w.Row(1).Result);
     }
 
     [Fact]

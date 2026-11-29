@@ -294,6 +294,15 @@ public sealed class MenuBatchModel : IBatchRows
             var m = Model(i);
             // B9 #55: a row after one that draws runs on a state that may carry its split: masked before Apply (B7 one rule).
             if (m.ChainMasked != (draws && evaluated)) { m.ChainMasked = draws && evaluated; _rows[i].Pushed.Clear(); }
+            // B11 final review I1: a row after the first of a formula that changes pieces runs on the chain: its aggregates by the static
+            // rule (the host's Prepare decides the same).
+            var staticAggregates = FormulaMasking.StaticAggregatesInChain(f, evaluated);
+            if (m.StaticAggregates != staticAggregates)
+            {
+                m.StaticAggregates = staticAggregates;
+                FormulaMasking.Configure(m, s);
+                _rows[i].Pushed.Clear();
+            }
             evaluated = true;
             Sync(i, m);
             m.SharedRolls = f.GroupRoll && group.Count > 0 ? new Dictionary<string, IReadOnlyList<int>>(group, StringComparer.Ordinal) : null;
