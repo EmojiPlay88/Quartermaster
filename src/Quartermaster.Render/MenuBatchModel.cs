@@ -45,6 +45,9 @@ public sealed class MenuBatchModel : IBatchRows
     private Link[]? _chain;
     private object? _chainKey;
     private object? _maskedFor;
+    /// <summary>B11 (T2 review I2): the state the row models were masked on, as (object, <see cref="GameState.ChangeCount"/>); null after
+    /// <see cref="Invalidate"/>. An aggregate's verdict follows the state, so a state change masks every row again.</summary>
+    private (GameState State, long Change)? _maskedOn;
     private FormulaRunner? _runner;
 
     /// <param name="apply">Applies one row's run (<see cref="PhaseController.ApplyFormula"/> or the port's <see cref="IActionPort.ApplyTrace"/>).</param>
@@ -232,8 +235,12 @@ public sealed class MenuBatchModel : IBatchRows
     private void CheckViewer()
     {
         var viewer = (object?)FormulaMasking.ViewerSides(s);
-        if (ReferenceEquals(viewer, _maskedFor)) return;
+        var st = s.Game?.State;
+        var on = st == null ? ((GameState, long)?)null : (st, st.ChangeCount);
+        var newViewer = !ReferenceEquals(viewer, _maskedFor);
+        if (!newViewer && _maskedOn != null && Equals(_maskedOn, on)) return;
         _maskedFor = viewer;
+        _maskedOn = on;
         var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
         foreach (var x in _rows.Where(x => x.Model != null))
         {
@@ -241,12 +248,17 @@ public sealed class MenuBatchModel : IBatchRows
             x.Pushed.Clear();
         }
         _chain = null;
-        _choices.Clear();
+        if (newViewer) _choices.Clear();   // the lists are keyed on the state and the viewer's sides already
     }
 
-    /// <summary>Drops the chain (typed values are kept). The dropdown lists stay: they depend only on the state and the viewer, which their
-    /// cache key holds, so a cell edit never rebuilds a player's view for them.</summary>
-    public void Invalidate() => _chain = null;
+    /// <summary>Drops the chain (typed values are kept, except in a box that is now hidden) and masks every row again on the current state at
+    /// the next read (B11: an aggregate's verdict follows the state). The dropdown lists stay: they depend only on the state and the viewer,
+    /// which their cache key holds, so a cell edit never rebuilds a player's view for them.</summary>
+    public void Invalidate()
+    {
+        _chain = null;
+        _maskedOn = null;
+    }
 
     // ---- the preview chain ----
 

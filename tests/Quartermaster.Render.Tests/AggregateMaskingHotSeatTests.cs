@@ -260,6 +260,55 @@ public class AggregateMaskingHotSeatTests : AggregateMaskingSessionBase
         Assert.Equal("11", m.Evaluate(s.Game.State).ResultText);
     }
 
+    private static void MoveNl2(ModuleSession s, bool toSouthChart) =>
+        s.Game!.Execute(toSouthChart ? new MovePieces(new[] { "nl2" }, "South Chart", new PointD(60, 60), null)   // a captive (W8)
+            : new MovePieces(new[] { "nl2" }, "Riverland", At("B2"), null));
+
+    /// <summary>T2 review I2: the waiting-run grid masks its rows again after the state changed (a captive, then its way back).</summary>
+    [Fact]
+    public void Batch_grid_row_follows_captive_move()
+    {
+        var s = Session();
+        s.SetViewSides(North);
+        var c = Controller(s);
+        s.Game!.Execute(new QueueRuns(new[] { new PendingRun("r", "pact", "Pact trucks", "start", new List<PendingUnit> { new("nl1", "NL 1", 0, false) }, false) }));
+        var b = new BatchModel(s, c, "r");
+        Assert.Equal("11", b.Row(0).Result);
+
+        MoveNl2(s, toSouthChart: true);
+        b.Invalidate();
+        Assert.Contains(FormulaMasking.AggregateCallInput, b.ModelFor(0).Hidden);
+        Assert.Equal(FormulaMasking.HiddenText, b.Row(0).Result);
+
+        MoveNl2(s, toSouthChart: false);
+        b.Invalidate();
+        Assert.Empty(b.ModelFor(0).Hidden);
+        Assert.Equal("11", b.Row(0).Result);
+    }
+
+    /// <summary>T2 review I2: the menu batch grid too.</summary>
+    [Fact]
+    public void Menu_batch_grid_row_follows_captive_move()
+    {
+        var s = Session();
+        s.SetViewSides(North);
+        var b = new MenuBatchModel(s, Controller(s), "pact", new[] { "nl1", "nb1" });
+        Assert.Equal("11", b.Row(0).Result);
+        Assert.Equal("11", b.Row(1).Result);
+
+        MoveNl2(s, toSouthChart: true);
+        b.Invalidate();
+        Assert.Contains(FormulaMasking.AggregateCallInput, b.ModelFor(0).Hidden);
+        Assert.Equal(FormulaMasking.HiddenText, b.Row(0).Result);
+        Assert.Equal(FormulaMasking.HiddenText, b.Row(1).Result);
+
+        MoveNl2(s, toSouthChart: false);
+        b.Invalidate();
+        Assert.Empty(b.ModelFor(1).Hidden);
+        Assert.Equal("11", b.Row(0).Result);
+        Assert.Equal("11", b.Row(1).Result);
+    }
+
     [Fact]
     public void Applied_own_sum_log_visible_to_north_hidden_to_south()
     {

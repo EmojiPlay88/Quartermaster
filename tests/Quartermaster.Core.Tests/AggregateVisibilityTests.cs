@@ -53,7 +53,9 @@ public class AggregateVisibilityTests(ITestOutputHelper output)
     private static bool Verdict(GameState s, Variant v, IReadOnlySet<string> held, string expr, string? self, AggregateVisibility.Cache? cache = null)
     {
         var (fn, p, f) = Call(expr);
-        return AggregateVisibility.Hidden(s, Pack(v), Model(v), held, fn, p, f, self == null ? null : s.Pieces[self], cache);
+        // the cache's own pack (Pack(v) is a new object each call, for which a cache is never used)
+        var pack = cache != null && ReferenceEquals(cache.State, s) ? cache.Pack : Pack(v);
+        return AggregateVisibility.Hidden(s, pack, Model(v), held, fn, p, f, self == null ? null : s.Pieces[self], cache);
     }
 
     private static GameState ViewOf(GameState full, Variant v, IReadOnlySet<string> held) => PlayerView.For(full, Pack(v), Model(v), held);
@@ -384,6 +386,43 @@ public class AggregateVisibilityTests(ITestOutputHelper output)
         Assert.False(Verdict(full, Variant.Full, North, R("W1").Expr, null, cache));
         // a cache for another state is not used
         Assert.True(Verdict(State(Variant.Captive), Variant.Full, North, R("W1").Expr, null, cache));
+    }
+
+    /// <summary>T2 review I3: a trait change keeps every count, so only <see cref="GameState.ChangeCount"/> tells the cache. Owned-only
+    /// (the module never hides or masks, so a hex has no phantoms): H5, north's hex sum of SC Reserve in NL 1's hex, is hidden while north
+    /// sees SC 1 (its Reserve is Private) and shown once SC 1 is hidden or masked by its own trait (no counter of the filter is seen).</summary>
+    [Fact]
+    public void Cache_follows_trait_and_turn_changes_through_change_count()
+    {
+        const string hide = "hide;I;Hide it;;;0.3;;false";
+        var full = State(Variant.OwnedOnly);
+        Add(full, "sc1", "SC 1", "Riverland", "A1", 6, 9, new[] { hide, ObsTrait }, new[] { "null", "null" });
+        var cache = new AggregateVisibility.Cache(full, Pack(Variant.OwnedOnly), Model(Variant.OwnedOnly));
+        bool Hex() => Verdict(full, Variant.OwnedOnly, North, R("H5").Expr, "nl1", cache);
+        Assert.True(Hex());
+
+        var n = full.ChangeCount;
+        full.Apply(new SetTraitState("sc1", 0, "p2"));   // hidden
+        Assert.Equal(n + 1, full.ChangeCount);
+        Assert.False(Hex());
+        full.Apply(new SetTraitState("sc1", 0, "null"));
+        Assert.True(Hex());
+        full.Apply(new SetTraitState("sc1", 1, "p2;"));   // masked
+        Assert.False(Hex());
+        full.Apply(new SetTraitState("sc1", 1, "null"));
+        Assert.True(Hex());
+
+        // A direct edit that keeps every count is not seen; any applied command, DropPastTurns included, makes the cache look again.
+        full.Pieces["sc1"].TraitStates[0] = "p2";
+        Assert.True(Hex());
+        n = full.ChangeCount;
+        full.Apply(new DropPastTurns(Array.Empty<string>(), 1));
+        Assert.Equal(n + 1, full.ChangeCount);
+        Assert.False(Hex());
+        full.Pieces["sc1"].TraitStates[0] = "null";
+        Assert.False(Hex());
+        full.Apply(new DropPastTurns(Array.Empty<string>(), 1));
+        Assert.True(Hex());
     }
 
     // ---- performance ----

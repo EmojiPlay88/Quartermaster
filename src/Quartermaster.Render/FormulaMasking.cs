@@ -172,8 +172,12 @@ public static class FormulaMasking
     public static AggregateVisibility.Cache? NewCache(ModuleSession s) =>
         s.Rules is { } pack && s.Game?.State is { } st ? new AggregateVisibility.Cache(st, pack, s.Model) : null;
 
-    /// <summary>Masks a dialog model for the current viewer of <paramref name="s"/>: its hidden inputs, and whether the host calculates them
-    /// (guest). Called again on each recalc, so a B11 aggregate verdict follows the state while the dialog is open.</summary>
+    /// <summary>Masks a dialog model for the current viewer of <paramref name="s"/> on its current state: its hidden inputs, and whether the
+    /// host calculates them (guest). The B11 aggregate verdict depends on the state, so every caller runs it again when the state may have
+    /// changed: the single dialogs (FormulaWindow, the App's FormulaDialog, FormulaPreview) on each recalc, the batch grids
+    /// (<see cref="BatchModel"/>, <see cref="MenuBatchModel"/>) on a viewer change, a state change (its object or
+    /// <see cref="GameState.ChangeCount"/>) or an Invalidate, with one <see cref="NewCache"/> per refresh. The host masks a guest's intent
+    /// afresh in <c>FormulaIntentRunner.Prepare</c> and a batch row again on the state it is applied to (<c>FormulaBatchRunner.LiveHidden</c>).</summary>
     public static void Configure(FormulaDialogModel m, ModuleSession s, AggregateVisibility.Cache? cache = null)
     {
         m.Hidden = HiddenFor(s, m.Formula, m.PieceId, cache);

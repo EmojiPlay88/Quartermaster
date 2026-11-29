@@ -1,6 +1,7 @@
 using Quartermaster.Core;
 using Quartermaster.Render;
 using Quartermaster.Rules;
+using Quartermaster.Vassal;
 
 namespace Quartermaster.Render.Tests;
 
@@ -26,6 +27,17 @@ public class AggregateMaskingOnlineTests : AggregateMaskingSessionBase
     private static HashSet<string> HostHidden(ModuleSession host, string formulaId, string? pieceId) =>
         FormulaMasking.HiddenVariables(host.Rules!, host.Model, host.Game!.State, F(host, formulaId), pieceId, NorthHeld);
 
+    /// <summary>The hidden set the host's Prepare itself builds for the guest's intent (T2 review M1), checked against its model's.</summary>
+    private static HashSet<string> PrepareHidden(ModuleSession host, string formulaId, string? pieceId)
+    {
+        var full = host.Game!.State;
+        var (prepared, why) = FormulaIntentRunner.Prepare(host, Controller(host), NorthHeld,
+            new FormulaIntent(formulaId, pieceId, null, None, true, Preview: true), true, full, full);
+        Assert.True(prepared != null, why);
+        Assert.Equal(prepared!.Hidden.OrderBy(h => h), prepared.Model.Hidden.OrderBy(h => h));
+        return prepared.Hidden;
+    }
+
     [Fact]
     public void Guest_dialog_shows_own_pact_sum()
     {
@@ -48,7 +60,7 @@ public class AggregateMaskingOnlineTests : AggregateMaskingSessionBase
     {
         var (host, x, guest) = Online();
         var (m, _) = Dialog(guest, formulaId, pieceId);
-        Assert.Equal(HostHidden(host, formulaId, pieceId).OrderBy(h => h), m.Hidden.OrderBy(h => h));
+        Assert.Equal(PrepareHidden(host, formulaId, pieceId).OrderBy(h => h), m.Hidden.OrderBy(h => h));
         // the host answers the guest's preview (masked with that set)
         var r = x.Execute("p1", NorthHeld, new FormulaIntent(formulaId, pieceId, null, None, true, Preview: true));
         Assert.NotNull(r.Verdict);
@@ -59,8 +71,33 @@ public class AggregateMaskingOnlineTests : AggregateMaskingSessionBase
     {
         var (host, _, guest) = Online(Variant.Captive);
         var (m, _) = Dialog(guest, "pact", "nl1");
-        Assert.Equal(HostHidden(host, "pact", "nl1").OrderBy(h => h), m.Hidden.OrderBy(h => h));
+        Assert.Equal(PrepareHidden(host, "pact", "nl1").OrderBy(h => h), m.Hidden.OrderBy(h => h));
         Assert.Contains(FormulaMasking.AggregateCallInput, m.Hidden);
+    }
+
+    /// <summary>T2 review I2: the host's batch apply masks a row with the verdict of the state at apply, not the one its prepare loop saw
+    /// (an earlier row, or anything applied since, may have moved a captive); the guest, resynced to that state, agrees.</summary>
+    [Fact]
+    public void Host_batch_apply_uses_verdict_of_state_at_apply()
+    {
+        var (host, _, guest) = Online();
+        var full = host.Game!.State;
+        var (prepared, why) = FormulaIntentRunner.Prepare(host, Controller(host), NorthHeld, new FormulaIntent("pact", "nl1", null, None, true), true, full, full);
+        Assert.True(prepared != null, why);
+        Assert.Empty(prepared!.Model.Hidden);
+        Assert.Empty(FormulaBatchRunner.LiveHidden(host, NorthHeld, prepared.Model, host.Game.State));
+
+        host.Game.Execute(new MovePieces(new[] { "nl2" }, "South Chart", new PointD(60, 60), null));   // a captive (W8)
+        var live = FormulaBatchRunner.LiveHidden(host, NorthHeld, prepared.Model, host.Game.State);
+        Assert.Contains(FormulaMasking.AggregateCallInput, live);
+        Assert.Empty(prepared.Model.Hidden);   // the prepare-time set did not follow
+        Resync(host, guest);
+        var (m, _) = Dialog(guest, "pact", "nl1");
+        Assert.Equal(live.OrderBy(h => h), m.Hidden.OrderBy(h => h));
+        // and the chain's masking (B9 #55) is rebuilt on the live set
+        prepared.Model.ChainMasked = true;
+        Assert.Equal(FormulaMasking.ChainHidden(prepared.Model.Formula, live).OrderBy(h => h),
+            FormulaBatchRunner.LiveHidden(host, NorthHeld, prepared.Model, host.Game.State).OrderBy(h => h));
     }
 
     [Fact]

@@ -191,12 +191,13 @@ public class AggregateSeenByTests(ITestOutputHelper output)
             Bindings = new() { new VariableBinding { Variable = "S", Kind = BindingKind.Holder, HolderId = "cache", Property = "stores" } },
             Outputs = new() { new FormulaOutput { Target = OutputTarget.Unit, Property = "tally", Op = OutputOp.Set } },
         };
-        // and one reading an enemy run piece's Private Reserve through a Unit binding
+        // and one reading an enemy run piece's Private Reserve through a Unit binding, written to north's own Depot (an entry north keeps,
+        // so only the precedence of the other hidden reason keeps its working out)
         var withUnit = new FormulaDef
         {
             Id = "pact-unit", Name = "Pact and reserve", Text = "sum(Trucks, \"" + Esc(P) + "\") + R",
             Bindings = new() { new VariableBinding { Variable = "R", Kind = BindingKind.Unit, Property = "reserve" } },
-            Outputs = new() { new FormulaOutput { Target = OutputTarget.Unit, Property = "tally", Op = OutputOp.Set } },
+            Outputs = new() { new FormulaOutput { Target = OutputTarget.Holder, HolderId = "depot", Property = "stores", Op = OutputOp.Set } },
         };
         var pack = WithFormulas(basePack, withHolder, withUnit) with
         {
@@ -213,7 +214,7 @@ public class AggregateSeenByTests(ITestOutputHelper output)
         Assert.Contains("north", b.AggregateSeenBy!);
         var north = PlayerView.For(g.State, pack, Model(Variant.Full), North);
         Assert.Null(north.LedgerHistory.Single(e => e.FormulaId == "pact-cache").Working);
-        Assert.DoesNotContain(north.LedgerHistory, e => e.FormulaId == "pact-unit" && e.Working != null);
+        Assert.Null(north.LedgerHistory.Single(e => e.FormulaId == "pact-unit").Working);
         Assert.DoesNotContain(north.Log, l => l.Text.Contains(a.Working, StringComparison.Ordinal) || l.Text.Contains(b.Working, StringComparison.Ordinal));
     }
 
