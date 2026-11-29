@@ -1,0 +1,131 @@
+# Aggregate masking by what is counted (batch B11) — design (short)
+
+Date: 2026-11-29. Branch `b11-aggregate-masking` (from master `b8e2e91`, B10 merged). Requirement approved by the user on 2026-11-29.
+Items the requirement left open are marked "decided".
+
+## Intent
+
+Since #17/#67 every piece aggregate (`sum`/`countof`/`maxof`/`minof`, the `hex*` and `attached*` ones) counts as reading hidden data for
+a viewer who does not hold every side as soon as the pack has owned maps or the module a Hideable/Obscurable trait
+(`PieceAccess.PiecesMayHide`). A two-player game therefore shows `calculated (inputs hidden)` and `hidden — the host calculates` even
+for a sum over the viewer's own counters. B11 decides per evaluation, on the data: an aggregate is hidden from a viewer only when a
+counter it may count, or a value it reads, is not fully visible to that viewer.
+
+## Principles (decided)
+
+1. **Packs without hide features are unchanged.** When `PiecesMayHide(pack, model, held)` is false the rule is today's exact static
+   `FormulaVariables.AggregateCallHidden(pack, fn, property, filter, false)` (a count stays hidden, a Private property stays hidden), no
+   data pass runs (`AggregateVisibility.Passes == 0`), no command or entry gains a member, pack bytes and SHA-256 unchanged,
+   `CurrentFormat` 4, save bytes unchanged.
+2. **Never more hidden, never a leak.** In a pack with hide features today hides every aggregate; B11 only un-hides. The verdict
+   itself must not tell the viewer anything its view lacks, so it is computed **only from what the viewer can see** (its seen counters
+   and their visible values) **plus pack/module facts** — never from whether an unseen counter exists or matches (see "Why phantoms").
+3. **One verdict function, the same on the host and on a guest.** `AggregateVisibility.Hidden` gives the same answer on the full state
+   for a held set and on that held set's own `PlayerView` (the FormulaMasking invariant: the boxes the host reports hidden are exactly
+   the boxes the guest's dialog masks). Every caller (`AggregateFilters.HiddenInView`, `FormulaMasking.HiddenVariables`, the runner's
+   `SeenBy`, hence PlayerView) goes through it; no other code reads `PiecesMayHide` for aggregates.
+
+## The rule (decided)
+
+For viewer held set H (B8 closure; null or `HiddenValues.SeesEverything` → nothing hidden) and one call (fn, property, filter, self):
+
+**A. Gate.** `!PiecesMayHide(pack, model, H)` → today's static rule (principle 1). Otherwise:
+
+**B. Kept static (hidden whatever the data)** — `FormulaVariables.AggregateCallStaticHidden(pack, fn, property, filter)`: unknown,
+Holders-only or keyed property; the property, or a property the filter names, is computed from hidden data (`ComputedFromHidden`); the
+filter does not parse, calls `holder()`, another aggregate, `keyed()`, or `lookup()` of a table a non-Public property overrides; any
+side's unit filter may read hidden data (`FilterMayHide(pack, side.UnitFilter)`: then `side()` on a view can differ from the host's,
+fail closed); no module model. Also hidden: a hex/attached call whose `self` is not seen by H, has no hex/chart, or whose chart map is
+owned by a side not in H.
+
+**C. Seen counters, on the data.** The scope is every piece (whole game), the pieces in self's hex, or the pieces on self's chart (as
+today). A piece is **seen** by H when it is in H's view as itself: on the full state `PieceAccess.CanSee` and not masked for H (the
+test `PlayerView.Filter` uses); on a view, present and not `PlayerView.IsPlaceholder`. The filter is evaluated on each seen piece of the
+scope with a tracking context: reading a property whose value `HiddenValues.PieceValueHidden(pack, def, side, H.Contains)` hides (a
+non-Public property of a piece of a side not in H; `has()` counts as a read) → hidden, **matched or not** (the filter's outcome leaks the
+value). A matched seen piece whose aggregated property value is hidden the same way → hidden. Counts of seen pieces are fine. `name()`,
+`marker()`, `side()`, `map()`, `hex()`, `layer()`, `runs()` of a seen piece are visible facts. `and`/`or` short-circuit, so
+`side() == "Northern League" and Reserve > 4` never reads an enemy's Reserve; `Reserve > 4 and side() == ...` does (documented).
+
+**D. Unseen counters, by phantoms (never by their data).** The counters H might not see in the scope are classes, from the pack and
+module only:
+- *trait class*: the module has a Hideable or Obscurable trait (`ScanForHideOrMask`): one phantom per side not in H;
+- *map class* (whole-game scope only; a hex or chart scope is on a map H sees): some map is owned by a side not in H: one phantom per
+  side not in H, one with no side, and one per side s in H **listed in the view's `ViewHeldOnHiddenMaps`** (s has a counter on a map
+  H cannot see; on the full state worked out the same way).
+A phantom is evaluated with `PhantomContext`: `side()` gives its side's name ("" for none), non-piece reads (globals, turn, stage,
+segment, phaseside) are read as usual, **every other piece read is unknown**. A phantom the filter rejects using only `side()` is safe;
+true, an unknown read, or any error → hidden. An empty filter matches every phantom → hidden. Results are cached per (filter, side name).
+
+Hidden = A-static or B or any C hit or any unsafe D phantom; otherwise visible.
+
+**Why phantoms (decided).** Deciding on the real unseen counters ("hidden only if a hidden counter was actually counted") makes the
+verdict itself a leak: `hexsum(Trucks)` would read `hidden` exactly when a masked enemy stands in the hex. Phantoms make the verdict
+depend only on whether the filter *could* count an unseen counter, which the viewer can work out itself. The price: a filter must rule
+out other sides by `side()` first.
+
+**`ViewHeldOnHiddenMaps` (decided).** Counters of the viewer's own sides on a map it cannot see (a captive on the enemy's chart) are
+removed from its view. Without telling the view that some exist, a guest would have to assume they may (then every whole-game own-side
+sum in a pack with owned maps stays hidden for guests while hot-seat shows it, and host and guest disagree on boxes). `PlayerView.For`
+sets `GameState.ViewHeldOnHiddenMaps` (held side ids with such a counter, ordinal order, null when none; `JsonIgnore` when null; only
+ever on a view, so saves never carry it). It tells a player only that its own side has a counter out of its sight. Monotone: holding
+more sides never hides more.
+
+**Monotone in H (required for `SeenBy`).** More held sides → more seen counters, more readable values, fewer phantom classes; the held
+phantoms appear only for listed sides, and every side not held had that phantom unconditionally. So Hidden(H') ⊆ Hidden(H) for H' ⊇ H.
+
+## Where it is decided
+
+| Place | B11 |
+|---|---|
+| `PieceAggregates.Evaluate` on a view (warnings, alerts, Ledger filters, a guest's dialog) via `AggregateFilters.HiddenInView(fn, property, filter, self)` | Data verdict for `ViewSides`, cached per call key and self's hex/chart. When visible, placeholders are skipped (phantoms guarantee their real counters do not match), and filters read a held piece's unset Private value as its Default (as the host does) — only under the data rule, so packs without hide features are unchanged |
+| `FormulaMasking.HiddenVariables` (hot-seat, host screen, host masking a guest's intent, guest dialog) | `AggregateCallInput` added when any `AggregateReads(f)` call is hidden for (state, sides, self = run piece); `Configure` already runs on each recalc, so the verdict follows the state. Optional `AggregateVisibility.Cache` shared per batch refresh |
+| PlayerView working lines (log and ledger history) | Per entry (below) |
+| Piece bindings, Draw pools, Piece outputs (`PieceBindingsHidden`/`DrawBindingsHidden`/`PieceOutputInput` with `PiecesMayHide`) | Left (non-goal) |
+| Validator | No message changes (decided): visibility is decided on data at run time; the B7 choices/piece-filter warning (`FilterMayReadHidden`) keeps its static rule |
+
+## The log: `SeenBy` per entry (decided)
+
+A working line was computed on the state at run time; PlayerView builds views later, so it cannot re-decide. The run records it:
+`FormulaTrace.AggregateSeenBy` = the sides s (pack order) for which every aggregate call of the formula is visible to
+`SideFacts.Held(pack, [s])` on the run's state, computed only when a player of the game does not see everything, the formula has
+aggregate reads, and `PiecesMayHide` holds for that s (null otherwise, and when no side qualifies). It is copied as `SeenBy` onto the
+run's `LedgerDelta`s and its working `AddLogLine` (FormulaRunner.Commands, PhaseController calc lines), then to `LedgerEntry.SeenBy` /
+`LogEntry.SeenBy` (all `JsonIgnore` when null; `FormerSides` maps the ids). PlayerView: a formula hidden **only** by its aggregates
+shows its working to a viewer whose held set contains a side of the entry's `SeenBy` (sound by monotonicity: H ∋ s ⇒ H ⊇ Held{s});
+no `SeenBy` (older saves, other formulas) → today's rule. A viewer holding several unallied sides that only together see it stays hidden
+(conservative).
+
+## What each player sees (decided)
+
+- **Hot-seat** (full state, the current player's held set): an own-alliance aggregate shows its result box, working and errors; its log
+  and ledger working show for that player and its allies, `calculated (inputs hidden)` for the other side.
+- **Online host** (own screen): the same as hot-seat for the host's held set.
+- **Online guest** (its snapshot): the same verdict on its view, so its dialog shows the result, Calculate fills boxes locally, and the
+  host masks its intent identically (same boxes, same preview values); after Apply its log working shows. Hidden calls keep today's
+  `hidden — the host calculates`, and the host decides.
+- An aggregate that may count a counter the viewer cannot see, reads a Private value of a side it does not hold (also only in the
+  filter), or rules other sides out after reading their values: hidden, as today.
+
+## Performance (decided)
+
+No hide features: zero passes. With them: one tracked pass over the scope per (held set, call, scope) per evaluation context (the
+existing `AggregateFilters` caches: compiled filters, side map, hex/map indexes), phantoms once per (filter, side). `SeenBy`: one pass
+per side and call per applied run. Budgets in the plan (1200 pieces).
+
+## Tests
+
+Invented Riverland fixture (exact data in the constraints file): alliances `Northern Pact` (`north` Northern League `NL`, `north-boats`
+Northern Boats `NB`) and `Southern Pact` (`south` Southern Compact `SC`, `south-carts` Southern Carts `SK`); maps `Riverland` (public,
+hex grid), `North Chart` (owned by north), `South Chart` (owned by south); `Trucks` Public, `Reserve` Private; a masked `SC` counter
+(Obscurable). Core verdict tests, view/host agreement, no-hide pins, perf; Render hot-seat and online (host + guest) dialog and log.
+
+## Non-goals
+
+Piece bindings, Draw pools and Piece outputs (still the static `PiecesMayHide` rule); keyed()/holder()/lookup() inside filters; a
+"may see" hint in the Workbench; re-deciding old log entries; reordering filters for the author.
+
+## Anti-goals
+
+The verdict revealing that an unseen counter is in a hex; a guest preview that differs from the host's Apply; packs without hide
+features changing; old saves showing more working.
