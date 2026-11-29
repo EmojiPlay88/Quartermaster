@@ -471,7 +471,7 @@ internal static class FormulaIntentRunner
     /// Returns the refusal text instead when a check fails. The caller has checked <see cref="BadSize"/>.
     /// </summary>
     internal static (Prepared? Run, string? Refusal) Prepare(ModuleSession s, PhaseController c, IReadOnlySet<string>? sides, FormulaIntent i,
-        bool guest, GameState full, GameState at)
+        bool guest, GameState full, GameState at, AggregateVisibility.Cache? cache = null)
     {
         if (s.Runner is not { } runner || s.Rules is not { } pack) return (null, IntentExecutor.NoGameText);
         if (pack.ById<FormulaDef>(i.FormulaId) is not { } f) return (null, "That formula no longer exists.");
@@ -506,7 +506,8 @@ internal static class FormulaIntentRunner
         if (i.RunId == null && !FormulaPhases.Allowed(pack, full, f, out var phaseReason)) return (null, FormulaPhases.Refusal(f, phaseReason!));
 
         // The same masking as the sender's own dialog: hidden boxes are filled by the engine and never typed (FormulaMasking).
-        var hidden = FormulaMasking.HiddenVariables(pack, s.Model, full, f, i.PieceId, sides);
+        // B11: one aggregate verdict cache per intent (a batch shares one over its rows: they are all masked on the full state).
+        var hidden = FormulaMasking.HiddenVariables(pack, s.Model, full, f, i.PieceId, sides, cache ?? new AggregateVisibility.Cache(full, pack, s.Model));
         // A Piece binding's label is resolved among the candidates the sender sees (its sides' view of the full state).
         var model = new FormulaDialogModel(runner, f, i.PieceId)
             { Checked = full.Difficulty != Difficulty.FullyAuto, Moved = moved, Hidden = hidden, PickSides = sides, AskSideId = askSide };
@@ -665,6 +666,7 @@ internal static class FormulaBatchRunner
         // dice or error text in its verdict, before Apply or when the live Apply stops on it.
         var draws = FormulaMasking.DrawsInChain(f);
         var evaluated = false;
+        var masking = new AggregateVisibility.Cache(full, pack, s.Model);   // B11: one aggregate verdict cache for the batch's masking
 
         for (var k = 0; k < intents.Count; k++)
         {
@@ -672,7 +674,7 @@ internal static class FormulaBatchRunner
             // A counter an earlier row removed: checked as a single run on the live state (so nothing is said about a counter the sender
             // cannot see), then skipped.
             var removed = i.PieceId != null && full.Pieces.ContainsKey(i.PieceId) && !at.Pieces.ContainsKey(i.PieceId);
-            var (prepared, why) = FormulaIntentRunner.Prepare(s, c, sides, i, guest, full, removed ? full : at);
+            var (prepared, why) = FormulaIntentRunner.Prepare(s, c, sides, i, guest, full, removed ? full : at, masking);
             if (prepared == null) return Refuse(k, why!);
             var occurrence = occurrences[i.PieceId ?? ""] = occurrences.GetValueOrDefault(i.PieceId ?? "") + 1;
             if (removed)

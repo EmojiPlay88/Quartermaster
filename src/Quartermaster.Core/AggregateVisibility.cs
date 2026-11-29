@@ -70,8 +70,10 @@ public static class AggregateVisibility
     /// <summary>Per state: compiled filters, side map, phantom results per (filter, side name), verdicts per (held key, fn, property,
     /// filter, scope key); per held set (by reference, then by its sorted ids) PiecesMayHide and Today's verdict of each call text, and per
     /// call text the static reasons, which depend on the pack and module only and so survive state changes. The state-dependent memos are
-    /// dropped when the state's fingerprint (its piece, ledger and log collections and their counts; every command applied to a state
-    /// moves it) changes. Not thread-safe.</summary>
+    /// dropped when the state changed: its <see cref="GameState.ChangeCount"/> (bumped by every applied command, SetTraitState and
+    /// DropPastTurns included) moved, or, for direct edits that bypass Apply (tests, builders), one of its piece, ledger or log collections
+    /// was replaced or changed count. A direct edit that keeps every count (setting a trait state by hand) is not seen: apply a command,
+    /// or make a new cache. A rewound or cloned state is another object, for which a cache is never used. Not thread-safe.</summary>
     public sealed class Cache
     {
         internal GameState State { get; }
@@ -88,7 +90,7 @@ public static class AggregateVisibility
         private readonly Dictionary<IReadOnlySet<string>, Viewer> _viewersByRef = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<(string Fn, string? Property, string? Filter), bool> _static = new();
         private readonly Dictionary<PropertyDef, bool> _appliesHidden = new(ReferenceEqualityComparer.Instance);
-        private (object?, int, object?, int, object?, int, int, object?) _fingerprint;
+        private (long, object?, int, object?, int, object?, int, int, object?) _fingerprint;
 
         public Cache(GameState state, RulesPack pack, ModuleModel? model) : this(new AggregateFilters(state, pack, model), owns: true) { }
 
@@ -103,8 +105,8 @@ public static class AggregateVisibility
             _fingerprint = Fingerprint();
         }
 
-        private (object?, int, object?, int, object?, int, int, object?) Fingerprint() =>
-            (State.Pieces, State.Pieces?.Count ?? 0, State.Ledgers, State.Ledgers?.Count ?? 0, State.Log, State.Log?.Count ?? 0,
+        private (long, object?, int, object?, int, object?, int, int, object?) Fingerprint() =>
+            (State.ChangeCount, State.Pieces, State.Pieces?.Count ?? 0, State.Ledgers, State.Ledgers?.Count ?? 0, State.Log, State.Log?.Count ?? 0,
                 State.LedgerHistory?.Count ?? 0, State.Keyed);
 
         /// <summary>Drops every memo that depends on the state when it changed since they were made.</summary>

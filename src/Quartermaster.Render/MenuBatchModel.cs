@@ -200,10 +200,11 @@ public sealed class MenuBatchModel : IBatchRows
         {
             // The rules pack changed: keep what was typed, run the new runner and formula.
             _runner = runner;
+            var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
             foreach (var x in _rows.Where(x => x.Model != null))
             {
                 x.Model!.Rebind(runner, runner.Pack.ById<FormulaDef>(f.Id) ?? f);
-                FormulaMasking.Configure(x.Model, s);
+                FormulaMasking.Configure(x.Model, s, cache);
                 x.Pushed.Clear();
             }
             _chain = null;
@@ -233,9 +234,10 @@ public sealed class MenuBatchModel : IBatchRows
         var viewer = (object?)FormulaMasking.ViewerSides(s);
         if (ReferenceEquals(viewer, _maskedFor)) return;
         _maskedFor = viewer;
+        var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
         foreach (var x in _rows.Where(x => x.Model != null))
         {
-            FormulaMasking.Configure(x.Model!, s);
+            FormulaMasking.Configure(x.Model!, s, cache);
             x.Pushed.Clear();
         }
         _chain = null;
@@ -489,7 +491,7 @@ internal static class BatchChain
             };
         foreach (var cmd in runner.Commands(t, null)) state.Apply(cmd);
         if (t.Outputs.Count == 0 && (t.Effects?.Count ?? 0) == 0 && !string.IsNullOrWhiteSpace(t.Working))
-            state.Apply(new AddLogLine(LogKind.Calc, t.Working, t.PieceId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id });
+            state.Apply(new AddLogLine(LogKind.Calc, t.Working, t.PieceId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, SeenBy = t.AggregateSeenBy });
     }
 
     /// <summary>Adds the keys a run rolled itself (not those it took from the group) to the group's dice; per key the first wins.</summary>

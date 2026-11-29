@@ -4,7 +4,7 @@ namespace Quartermaster.Core;
 /// B8 #8: translates the side ids a game holds from a rules pack's former side ids to its current ones (the map is
 /// <c>SideFacts.FormerMap</c>: former id → listing side id, ordinal). Translated: every member that holds a side id in a state
 /// (<see cref="GameState.Players"/> sides, <see cref="PendingRun.AskSideId"/>, <see cref="LogEntry.SideId"/>,
-/// <see cref="GameOverState.Winners"/>, a viewer copy's <see cref="GameState.ViewSides"/> and <see cref="GameState.ViewHeldOnHiddenMaps"/>) and in a command (see <see cref="MappedMembers"/>),
+/// <see cref="GameOverState.Winners"/>, the B11 <c>SeenBy</c> lists of log lines and ledger entries, a viewer copy's <see cref="GameState.ViewSides"/> and <see cref="GameState.ViewHeldOnHiddenMaps"/>) and in a command (see <see cref="MappedMembers"/>),
 /// so a loaded game's ownership, visibility and asking rules see the pack's current sides. Side lists are deduplicated in order once
 /// translated (two former ids of one side give it once). Log text is never rewritten: it is what was shown at the time, a player's record
 /// of the game, and a side id inside it is prose, not a reference; a replay regenerates only lines a command writes
@@ -19,6 +19,7 @@ public static class FormerSides
         "GameState.ViewSides", "GameState.ViewHeldOnHiddenMaps", "PlayerDef.Sides", "PendingRun.AskSideId", "LogEntry.SideId", "GameOverState.Winners",
         "RemovePiece.SideId", "LedgerDelta.SideId", "RollDice.SideId", "AddLogLine.SideId", "EndGame.Winners",
         "TickChecklist.SideId", "AcknowledgeWarning.SideId",
+        "LogEntry.SeenBy", "LedgerEntry.SeenBy", "LedgerDelta.SeenBy", "AddLogLine.SeenBy",
     ];
 
     /// <summary>True when <paramref name="s"/> holds a side id the map translates. The state is not changed.</summary>
@@ -37,9 +38,13 @@ public static class FormerSides
         switch (c)
         {
             case RemovePiece r when Id(r.SideId, map) is var x && x != r.SideId: return r with { SideId = x };
-            case LedgerDelta d when Id(d.SideId, map) is var x && x != d.SideId: return d with { SideId = x };
+            case LedgerDelta d when Id(d.SideId, map) is var x && List(d.SeenBy, map, sort: false) is var sb
+                    && (x != d.SideId || !ReferenceEquals(sb, d.SeenBy)):
+                return d with { SideId = x, SeenBy = sb };
             case RollDice d when Id(d.SideId, map) is var x && x != d.SideId: return d with { SideId = x };
-            case AddLogLine l when Id(l.SideId, map) is var x && x != l.SideId: return l with { SideId = x };
+            case AddLogLine l when Id(l.SideId, map) is var x && List(l.SeenBy, map, sort: false) is var sb
+                    && (x != l.SideId || !ReferenceEquals(sb, l.SeenBy)):
+                return l with { SideId = x, SeenBy = sb };
             case TickChecklist t when Id(t.SideId, map) is var x && x != t.SideId: return t with { SideId = x };
             case AcknowledgeWarning a when Id(a.SideId, map) is var x && x != a.SideId: return a with { SideId = x };
             case EndGame e when List(e.Winners, map, sort: false) is var w && !ReferenceEquals(w, e.Winners): return e with { Winners = w };
@@ -67,9 +72,23 @@ public static class FormerSides
             for (int i = 0; i < s.Log.Count; i++)
             {
                 var e = s.Log[i];
-                if (e == null || Id(e.SideId, map) is not { } x || x == e.SideId) continue;
+                if (e == null) continue;
+                var x = Id(e.SideId, map);
+                var sb = List(e.SeenBy, map, sort: false);
+                if (x == e.SideId && ReferenceEquals(sb, e.SeenBy)) continue;
                 if (!write) return true;
-                s.Log[i] = e with { SideId = x };
+                s.Log[i] = e with { SideId = x, SeenBy = sb };
+                changed = true;
+            }
+        if (s.LedgerHistory != null)
+            for (int i = 0; i < s.LedgerHistory.Count; i++)
+            {
+                var e = s.LedgerHistory[i];
+                if (e?.SeenBy == null) continue;
+                var sb = List(e.SeenBy, map, sort: false);
+                if (ReferenceEquals(sb, e.SeenBy)) continue;
+                if (!write) return true;
+                s.LedgerHistory[i] = e with { SeenBy = sb };
                 changed = true;
             }
         if (s.GameOver is { } over && List(over.Winners, map, sort: false) is var w && !ReferenceEquals(w, over.Winners))

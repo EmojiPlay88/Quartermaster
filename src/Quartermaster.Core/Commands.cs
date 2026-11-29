@@ -65,6 +65,11 @@ public sealed record LedgerDelta(string Key, string PropertyId, double Before, d
     /// <see cref="GameState.Keyed"/> instead of <see cref="GameState.Ledgers"/>. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ValueKey { get; init; }
+
+    /// <summary>B11: the sides (pack order) whose alliance saw every piece aggregate of the run when it was applied
+    /// (<see cref="FormulaTrace.AggregateSeenBy"/>), so <see cref="PlayerView"/> shows them the working. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? SeenBy { get; init; }
 }
 public sealed record LedgerSeed(string Key, string PropertyId, double Value);
 /// <summary>CloneOf: set when the seeds copy a cloned piece's values from this source piece; such a seed is its own undoable step (never folding). Omitted when null.</summary>
@@ -124,6 +129,11 @@ public sealed record AddLogLine(string Kind, string Text, string? PieceId = null
     /// <summary>The formula id when this line records an applied run that has no outputs (its working line; spec #71). Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AppliedRun { get; init; }
+
+    /// <summary>B11: on a run's working line, the sides (pack order) whose alliance saw every piece aggregate of the run
+    /// (<see cref="FormulaTrace.AggregateSeenBy"/>), so <see cref="PlayerView"/> shows them the working. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? SeenBy { get; init; }
 }
 
 /// <summary>Log line recorded after stepping back to a checkpoint. Folding: never an undoable action of its own.</summary>

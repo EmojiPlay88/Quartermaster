@@ -143,7 +143,7 @@ public class FormerSidesTests
                 }
                 else if (typeof(IEnumerable<string>).IsAssignableFrom(pt))
                 {
-                    if (p.Name is "Sides" or "Winners" or "ViewSides" or "ViewHeldOnHiddenMaps" || p.Name.EndsWith("SideIds", StringComparison.Ordinal))
+                    if (p.Name is "Sides" or "Winners" or "ViewSides" or "ViewHeldOnHiddenMaps" or "SeenBy" || p.Name.EndsWith("SideIds", StringComparison.Ordinal))
                         found.Add(t.Name + "." + p.Name);
                 }
                 else if (pt != typeof(object) && !pt.IsPrimitive) Visit(pt);

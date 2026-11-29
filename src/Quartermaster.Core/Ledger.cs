@@ -11,6 +11,11 @@ public sealed record LedgerEntry(long Seq, string Key, string PropertyId, double
     /// <summary>The value key of a keyed property's change (B6, <see cref="LedgerDelta.ValueKey"/>); null for an unkeyed value. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ValueKey { get; init; }
+
+    /// <summary>B11: the sides whose alliance saw every piece aggregate of the run (<see cref="LedgerDelta.SeenBy"/>); null for an entry
+    /// made before B11 or of a formula without such aggregates. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? SeenBy { get; init; }
 }
 
 public sealed record DiceEntry(long Seq, string Purpose, int Count, int Sides, IReadOnlyList<int> Results)

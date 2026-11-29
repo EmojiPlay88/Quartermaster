@@ -157,10 +157,11 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
         {
             // The rules pack changed: keep what was typed, run the new runner and formula.
             _runner = s.Runner;
+            var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
             foreach (var m in _models.Values)
             {
                 m.Rebind(s.Runner, s.Runner.Pack.ById<FormulaDef>(f.Id) ?? f);
-                FormulaMasking.Configure(m, s);
+                FormulaMasking.Configure(m, s, cache);
             }
             _views.Clear();
             _warningsByPiece = null;
@@ -221,7 +222,8 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
         var viewer = (object?)FormulaMasking.ViewerSides(s);
         if (ReferenceEquals(viewer, _maskedFor)) return;
         _maskedFor = viewer;
-        foreach (var m in _models.Values) FormulaMasking.Configure(m, s);
+        var cache = FormulaMasking.NewCache(s);   // B11: one aggregate verdict cache for the whole refresh
+        foreach (var m in _models.Values) FormulaMasking.Configure(m, s, cache);
         _views.Clear();
         _appliedSnapshots.Clear();
     }

@@ -20,6 +20,11 @@ public sealed record LogEntry(long Seq, string Kind, string Text, string? Who, s
     /// <summary>The stage (<see cref="PhasePosition.Repeat"/>) the run was applied in; set only with <see cref="AppliedRun"/>. Omitted when null.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? Stage { get; init; }
+
+    /// <summary>B11: on a run's working line, the sides whose alliance saw every piece aggregate of the run (<see cref="LedgerDelta.SeenBy"/>,
+    /// <see cref="AddLogLine.SeenBy"/>); null for a line made before B11 or of a formula without such aggregates. Omitted when null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? SeenBy { get; init; }
 }
 
 public static class LogKind
@@ -93,7 +98,8 @@ static class LogBuilder
         if (!string.IsNullOrEmpty(d.Tag)) text += $" ({d.Tag})";
         var kind = d.Tag != null ? LogKind.Calc : d.Source == "formula" ? LogKind.Formula : LogKind.Ledger;
         string? pieceId = LedgerKey.TryParse(d.Key, out var isPiece, out var id) && isPiece ? id : d.PieceId;
-        return Stamp(s, Make(s, kind, text, d.Who, d.At, pieceId, sideId: d.SideId), d.AppliedRun);
+        var e = Stamp(s, Make(s, kind, text, d.Who, d.At, pieceId, sideId: d.SideId), d.AppliedRun);
+        return d.SeenBy == null ? e : e with { SeenBy = d.SeenBy.ToList() };
     }
 
     public static LogEntry Line(GameState s, string kind, string text, string? who, DateTimeOffset? at, string? pieceId = null, string? sideId = null,

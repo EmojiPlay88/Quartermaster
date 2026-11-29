@@ -48,6 +48,9 @@ namespace Quartermaster.Core;
 /// (<see cref="GameState.IsPlayerView"/> false, <see cref="GameState.ViewSides"/> null), as a player holding every side and a state
 /// without a pack do (<see cref="HiddenValues.SeesEverything"/>). Only information is lifted, never a right to act; undoing the end of
 /// the game hides again.</item>
+/// <item>B11: a formula whose working is hidden only by its piece aggregates shows it on a log line or ledger entry whose <c>SeenBy</c> (the
+/// sides whose alliance saw every aggregate when the run was applied) names a held side; without it (older saves) it stays hidden. The view
+/// drops every <c>SeenBy</c> once decided.</item>
 /// <item>B11: the view lists the held sides that have a counter on a map it cannot see (<see cref="GameState.ViewHeldOnHiddenMaps"/>; null
 /// when none), so the aggregate verdict (<see cref="AggregateVisibility"/>) on the view equals the host's.</item>
 /// <item>If filtering fails, the view is emptied (fail closed) and its log holds one System line, <see cref="FilterErrorText"/>.</item>
@@ -166,6 +169,14 @@ public static class PlayerView
         /// property they read (<see cref="FormulaVariables.PieceBindingsHidden"/>): their working (which shows that value) is never shown.
         /// </summary>
         private readonly HashSet<string> _hiddenInputFormulas = new(StringComparer.Ordinal);
+        /// <summary>
+        /// B11: formulas whose working is hidden from this viewer only because of their piece aggregates
+        /// (<see cref="FormulaVariables.AggregateReadsHidden"/> with the viewer's <see cref="PieceAccess.PiecesMayHide"/>; every other reason
+        /// of <see cref="_hiddenInputFormulas"/> false). Their working shows on an entry whose <c>SeenBy</c> (written by the run, the sides
+        /// whose alliance saw every aggregate at that moment) contains a held side: sound because holding more sides never hides more
+        /// (H ∋ s ⇒ H ⊇ the alliance of s). An entry without <c>SeenBy</c> (older saves) stays hidden.
+        /// </summary>
+        private readonly HashSet<string> _aggregateOnlyFormulas = new(StringComparer.Ordinal);
         /// <summary>Place properties (keyed by hex) that are not Public: only a full view has their values (B6).</summary>
         private readonly HashSet<string> _privatePlaces = new(StringComparer.Ordinal);
         private readonly Regex? _names;
@@ -197,16 +208,20 @@ public static class PlayerView
             var hasKeyed = (pack.Properties ?? new()).Any(p => p?.KeyedBy != null && KeyedFacts.IsKeyed(p));   // packs without keyed values pay nothing
             var piecesMayHide = PieceAccess.PiecesMayHide(pack, model, held);   // this view may lack pieces or values (removed, on a hidden map, masked)
             foreach (var f in pack.Formulas ?? new())
-                if (f?.Id != null && ((f.Bindings ?? new()).Any(b => b is { Kind: BindingKind.Holder }
+            {
+                if (f?.Id == null) continue;
+                if ((f.Bindings ?? new()).Any(b => b is { Kind: BindingKind.Holder }
                         && ValueHidden(LedgerKey.Holder(b.HolderId ?? ""), b.Property, out _))
                     || FormulaVariables.HolderReads(f).Any(r => r.Holder == null || pack.HolderByName(r.Holder) is not { } h
                         || ValueHidden(LedgerKey.Holder(h.Id), pack.PropertyByName(r.Property ?? "")?.Id, out _))
-                    || FormulaVariables.AggregateReadsHidden(pack, f, piecesMayHide)
                     || FormulaVariables.ComputedReadsHidden(pack, f)   // a computed value built from hidden data, even on a held piece or the global holder
                     || FormulaVariables.PieceBindingsHidden(pack, f, piecesMayHide).Any()   // a picked piece's non-Public value, or any once a pick may be masked
                     || (hasKeyed && KeyedReadsOf(f).Any(r => KeyedReadHidden(r.Property, r.Holder)))   // B6: a keyed() read the viewer may not see
-                    || (_privatePlaces.Count > 0 && (f.Outputs ?? new()).Any(o => o?.Property != null && _privatePlaces.Contains(o.Property)))))   // B6: its working names a hidden place value
+                    || (_privatePlaces.Count > 0 && (f.Outputs ?? new()).Any(o => o?.Property != null && _privatePlaces.Contains(o.Property))))   // B6: its working names a hidden place value
                     _hiddenInputFormulas.Add(f.Id);
+                else if (FormulaVariables.AggregateReadsHidden(pack, f, piecesMayHide))
+                    _aggregateOnlyFormulas.Add(f.Id);   // B11: decided per entry by its SeenBy
+            }
 
             foreach (var p in full.Pieces.Values)
             {
@@ -433,7 +448,8 @@ public static class PlayerView
                 var e = history[k];
                 if (e == null || ValueHidden(e.Key, e.PropertyId, out _) || NameHit(e.Note) || NameHit(e.Working)) continue;
                 var shown = lineOfEntry[k] >= 0 && outcomes[lineOfEntry[k]].Outcome == Outcome.Keep;
-                kept.Add(e.Working != null && e.Source == "formula" && (!shown || HidesInput(e)) ? e with { Working = null } : e);
+                var ke = e.Working != null && e.Source == "formula" && (!shown || HidesInput(e)) ? e with { Working = null } : e;
+                kept.Add(ke.SeenBy == null ? ke : ke with { SeenBy = null });   // B11: decided here; the view never carries who saw what
             }
             v.LedgerHistory = kept;
 
@@ -457,12 +473,12 @@ public static class PlayerView
                         };
                     }
                     else if (entryOfLine[i] == null && line.Kind is LogKind.Calc or LogKind.Formula && line.FormulaId != LogKind.NoWorking
-                             && FormulaHidesInput(line.FormulaId))
+                             && FormulaHidesInput(line.FormulaId, line.SeenBy))
                         // An output-less run's working line, or an unpaired formula/calc line (legacy lines without a formula id fail closed).
                         line = line with { Text = HiddenWorkingText(line.FormulaId) };
-                    lines.Add(line);
+                    lines.Add(line.SeenBy == null ? line : line with { SeenBy = null });
                 }
-                else if (o == Outcome.Redact) lines.Add(log[i] with { Text = text!, PieceId = null, Error = false, AppliedRun = null, Stage = null });   // the flag would tell a failure apart
+                else if (o == Outcome.Redact) lines.Add(log[i] with { Text = text!, PieceId = null, Error = false, AppliedRun = null, Stage = null, SeenBy = null });   // the flag would tell a failure apart
             }
             v.Log = lines;
 
@@ -497,16 +513,20 @@ public static class PlayerView
         }
 
         /// <summary>
-        /// True when a working of this formula may show an input the viewer can't see. Fails closed: no id, or a formula no longer in the
+        /// True when a working of this formula, logged with <paramref name="seenBy"/> (the entry's <c>SeenBy</c>), may show an input the viewer
+        /// can't see. A formula hidden only by its piece aggregates (<see cref="_aggregateOnlyFormulas"/>) shows its working when
+        /// <paramref name="seenBy"/> names a held side (B11), and hides it without one. Fails closed: no id, or a formula no longer in the
         /// pack (its bindings are unknown), counts as hiding.
         /// </summary>
-        private bool FormulaHidesInput(string? formulaId) =>
+        private bool FormulaHidesInput(string? formulaId, IReadOnlyList<string>? seenBy) =>
             string.IsNullOrEmpty(formulaId) || _hiddenInputFormulas.Contains(formulaId)
+            || (_aggregateOnlyFormulas.Contains(formulaId) && !(seenBy?.Any(x => x != null && _held.Contains(x)) ?? false))
             || !(_pack.Formulas ?? new()).Any(f => f != null && f.Id == formulaId);
 
         /// <summary>A formula entry whose working may show an input this viewer may not see (the result itself stays visible). A manual
-        /// entry's working only names the value it changed (B6: "{Prop}[{key}] {before} → {after}"), which a kept entry shows anyway.</summary>
-        private bool HidesInput(LedgerEntry e) => e.Working != null && e.Source != "manual" && FormulaHidesInput(e.FormulaId);
+        /// entry's working only names the value it changed (B6: "{Prop}[{key}] {before} → {after}"), which a kept entry shows anyway. B11:
+        /// decided with the entry's own <see cref="LedgerEntry.SeenBy"/> (see <see cref="FormulaHidesInput"/>).</summary>
+        private bool HidesInput(LedgerEntry e) => e.Working != null && e.Source != "manual" && FormulaHidesInput(e.FormulaId, e.SeenBy);
 
         /// <summary>The text shown in place of a calc line's working that may hold a hidden input.</summary>
         private string HiddenWorkingText(string? formulaId) =>
