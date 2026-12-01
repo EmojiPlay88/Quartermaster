@@ -79,18 +79,154 @@ public static class ScheduleDue
     /// may act on (<see cref="PieceAccess.CanAct"/> on <paramref name="s"/>); a row with none is left out, except in solo (null sides),
     /// where it is listed without counters.
     /// </summary>
+    /// <remarks>B12 #113: the same rows as <see cref="Counters"/> row by row, computed once per state change and viewer sides: the list is
+    /// memoised on the state object (its <see cref="GameState.ChangeCount"/>, piece collection, done rows and position), the pack and its
+    /// schedule, the model and the sides' ids, so repeated calls on one state return the same list. Each filter text is parsed once per
+    /// pack; one side map and one set of aggregate indexes serve every row; an Arrive or Return row visits only the pieces on its zone map.
+    /// A direct edit of a piece that bypasses <see cref="GameState.Apply"/> and keeps the piece count is not seen (apply a command).
+    /// Not thread-safe for one state object.</remarks>
     public static IReadOnlyList<DueRow> For(RulesPack pack, GameState s, ModuleModel? model, IReadOnlySet<string>? sides)
     {
         if (s.GameOver != null || s.Position is not { } pos || pack.Schedule is not { Count: > 0 } rows) return Array.Empty<DueRow>();
+        var memo = Memos.GetValue(s, _ => new Memo());
+        var key = new MemoKey(s.ChangeCount, s.Pieces, s.Pieces?.Count ?? 0, s.ScheduleDone, s.ScheduleDone?.Count ?? 0, pos, pack, rows,
+            rows.Count, model, s.IsPlayerView);
+        if (!key.Equals(memo.Key))
+        {
+            memo.Key = key;
+            memo.Lists.Clear();
+        }
+        var sidesKey = sides == null ? "\u0000solo" : string.Join("\n", sides.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal));
+        if (memo.Lists.TryGetValue(sidesKey, out var hit)) return hit;
+        var list = Compute(pack, s, model, sides, pos, rows);
+        memo.Lists[sidesKey] = list;
+        return list;
+    }
+
+    private sealed record MemoKey(long Changes, object? Pieces, int PieceCount, object? Done, int DoneCount, PhasePosition Pos, RulesPack Pack,
+        object Rows, int RowCount, ModuleModel? Model, bool PlayerView);
+
+    private sealed class Memo
+    {
+        public MemoKey? Key;
+        public readonly Dictionary<string, IReadOnlyList<DueRow>> Lists = new(StringComparer.Ordinal);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<GameState, Memo> Memos = new();
+
+    private static IReadOnlyList<DueRow> Compute(RulesPack pack, GameState s, ModuleModel? model, IReadOnlySet<string>? sides, PhasePosition pos,
+        List<ScheduleRow> rows)
+    {
         var access = sides == null ? null : new PieceAccess(s, pack, model, sides);
+        var done = s.ScheduleDone is { Count: > 0 } d ? new HashSet<string>(d.Where(x => x != null), StringComparer.Ordinal) : null;
+        AggregateFilters? filters = null;
+        Pool? pool = null;
         var res = new List<(DueRow Due, int Stage, int Phase)>();
         foreach (var row in rows)
         {
-            if (row == null || s.ScheduleDone?.Contains(row.Id, StringComparer.Ordinal) == true || !Reached(pack, row, pos)) continue;
-            var ids = Counters(pack, s, model, row).Select(p => p.Id).Where(id => access == null || access.CanAct(id)).ToList();
+            if (row == null || (row.Id != null && done?.Contains(row.Id) == true) || !Reached(pack, row, pos)) continue;
+            var ids = new List<string>();
+            if (!string.IsNullOrWhiteSpace(row.Piece))
+            {
+                var zone = string.IsNullOrWhiteSpace(row.ZoneMapId) ? null : ZoneMap(model, row.ZoneMapId)?.Id ?? row.ZoneMapId.Trim();
+                var leave = row.Action == ScheduleAction.Leave;
+                if (zone != null || leave)
+                {
+                    pool ??= new Pool(s);
+                    var e = PieceFilter.ParseCached(pack, row.Piece);
+                    IEnumerable<PieceInstance> found;
+                    if (e != null && NamesOf(e) is { } names)
+                    {
+                        // A filter that only compares name() with texts: the pieces of those names, in the state's order.
+                        found = pool.Named(names).Where(p => leave ? p.MapId != zone : p.MapId == zone);
+                    }
+                    else
+                    {
+                        filters ??= new AggregateFilters(s, pack, model);
+                        var match = PieceFilter.CompileShared(e, s, pack, filters);
+                        IEnumerable<PieceInstance> cand = !leave ? pool.On(zone!) : zone == null ? pool.All : pool.All.Where(p => p.MapId != zone);
+                        found = cand.Where(match);
+                    }
+                    foreach (var p in found)
+                        if (access == null || access.CanAct(p.Id)) ids.Add(p.Id);
+                }
+            }
             if (ids.Count == 0 && sides != null) continue;
             res.Add((new DueRow(row, Label(row), IsNow(pack, row, pos), ids), row.Stage ?? 1, pack.Phases.FindIndex(p => p.Id == row.PhaseId)));
         }
         return res.OrderBy(r => r.Due.Row.Turn).ThenBy(r => r.Stage).ThenBy(r => r.Phase).Select(r => r.Due).ToList();
     }
+
+    /// <summary>The pieces a row may count in one state (not null, not another side's placeholder on a player view), in the state's order
+    /// (the order <see cref="Counters"/> gives), grouped by map and by name (as name() compares: ordinal, ignoring case) on first use.</summary>
+    private sealed class Pool
+    {
+        public readonly List<PieceInstance> All;
+        private Dictionary<string, List<PieceInstance>>? _byMap;
+        private Dictionary<string, List<int>>? _byName;
+
+        public Pool(GameState s) =>
+            All = s.Pieces.Values.Where(p => p != null && !(s.IsPlayerView && PlayerView.IsPlaceholder(p))).ToList();
+
+        public IReadOnlyList<PieceInstance> On(string map)
+        {
+            if (_byMap == null)
+            {
+                _byMap = new Dictionary<string, List<PieceInstance>>(StringComparer.Ordinal);
+                foreach (var p in All)
+                {
+                    if (p.MapId == null) continue;
+                    if (!_byMap.TryGetValue(p.MapId, out var l)) _byMap[p.MapId] = l = new List<PieceInstance>();
+                    l.Add(p);
+                }
+            }
+            return _byMap.TryGetValue(map, out var on) ? on : Array.Empty<PieceInstance>();
+        }
+
+        public IEnumerable<PieceInstance> Named(IReadOnlyCollection<string> names)
+        {
+            if (_byName == null)
+            {
+                _byName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+                for (var i = 0; i < All.Count; i++)
+                {
+                    var n = PieceInfo.Name(All[i]);
+                    if (!_byName.TryGetValue(n, out var l)) _byName[n] = l = new List<int>();
+                    l.Add(i);
+                }
+            }
+            if (names.Count == 1) return _byName.TryGetValue(names.First(), out var one) ? one.Select(i => All[i]) : Enumerable.Empty<PieceInstance>();
+            var at = new SortedSet<int>();
+            foreach (var n in names)
+                if (_byName.TryGetValue(n, out var l)) at.UnionWith(l);
+            return at.Select(i => All[i]);
+        }
+    }
+
+    /// <summary>The texts a filter compares name() with when it is only <c>name() == "text"</c> (either way round) joined by <c>or</c>;
+    /// null for any other filter. Cached per parsed expression.</summary>
+    internal static IReadOnlyCollection<string>? NamesOf(Quartermaster.Rules.Expr.Expr e) => NameSets.GetValue(e, x => new NameSet(Names(x))).Names;
+
+    private sealed record NameSet(IReadOnlyCollection<string>? Names);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Quartermaster.Rules.Expr.Expr, NameSet> NameSets = new();
+
+    private static HashSet<string>? Names(Quartermaster.Rules.Expr.Expr e)
+    {
+        switch (e)
+        {
+            case Quartermaster.Rules.Expr.Binary { Op: "or" } b:
+                if (Names(b.Left) is not { } l || Names(b.Right) is not { } r) return null;
+                l.UnionWith(r);
+                return l;
+            case Quartermaster.Rules.Expr.Binary { Op: "==" } b
+                when (IsName(b.Left) && b.Right is Quartermaster.Rules.Expr.TextLit) || (IsName(b.Right) && b.Left is Quartermaster.Rules.Expr.TextLit):
+                var text = ((b.Left as Quartermaster.Rules.Expr.TextLit) ?? (Quartermaster.Rules.Expr.TextLit)b.Right).Value;
+                return new HashSet<string>(StringComparer.OrdinalIgnoreCase) { text };
+            default:
+                return null;
+        }
+    }
+
+    private static bool IsName(Quartermaster.Rules.Expr.Expr e) => e is Quartermaster.Rules.Expr.Call { Function: "name", Args.Count: 0 };
 }

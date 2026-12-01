@@ -30,6 +30,27 @@ public static class PieceFilter
         };
     }
 
+    /// <summary>B12 #113: a filter parsed once per text (<see cref="ParseCached"/>) evaluated with a caller's shared indexes and side map
+    /// (<paramref name="filters"/>, made for <paramref name="s"/>), as <see cref="Compile"/> does with its own: a null expression (a parse
+    /// error) matches nothing, an evaluation error on a piece is no match.</summary>
+    internal static Func<PieceInstance, bool> CompileShared(Quartermaster.Rules.Expr.Expr? e, GameState s, RulesPack pack, AggregateFilters filters)
+    {
+        if (e == null) return _ => false;
+        var sides = filters.Sides;
+        return p =>
+        {
+            try { return Evaluator.Evaluate(e, new FilterContext(p, s, pack, sides, filters)).IsTruthy; }
+            catch (Exception) { return false; }
+        };
+    }
+
+    /// <summary>B12 #113: the parsed form of a filter text (null on a parse error), cached per pack object for the pack's lifetime.</summary>
+    internal static Quartermaster.Rules.Expr.Expr? ParseCached(RulesPack pack, string text) =>
+        ParsedByPack.GetValue(pack, _ => new()).GetOrAdd(text, t => TryParse(t));
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RulesPack,
+        System.Collections.Concurrent.ConcurrentDictionary<string, Quartermaster.Rules.Expr.Expr?>> ParsedByPack = new();
+
     /// <summary>
     /// The filter of an aggregate call (sum(P, "filter") ...): like <see cref="Compile"/>, but a parse error (here) or an evaluation error on a piece
     /// (when matching) is thrown, so the aggregate fails instead of skipping pieces. A missing value (<see cref="EvalError.MissingValue"/>: a
