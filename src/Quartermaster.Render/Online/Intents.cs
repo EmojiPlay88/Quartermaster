@@ -21,6 +21,7 @@ namespace Quartermaster.Render;
 [JsonDerivedType(typeof(ChatIntent), "chat")]
 [JsonDerivedType(typeof(KeyedEditIntent), "keyedEdit")]
 [JsonDerivedType(typeof(ScheduleIntent), "schedule")]
+[JsonDerivedType(typeof(EndAnswerIntent), "endAnswer")]
 public abstract record GameIntent;
 
 /// <summary>One move gesture (any number of groups); the host fires the phase's OnMove formulas.</summary>
@@ -89,6 +90,10 @@ public sealed record NextPhaseIntent : GameIntent
 /// counters the sender may act on are touched, and an unknown, unreached or done row, or one without such a counter, gets one neutral
 /// refusal.</summary>
 public sealed record ScheduleIntent(string RowId) : GameIntent;
+
+/// <summary>B12 #114: the sender's answer to the confirm before a game end: <paramref name="End"/> true ends the game, false cancels the end
+/// (the host undoes the step that proposed it). Refused for a sender holding no side.</summary>
+public sealed record EndAnswerIntent(bool End) : GameIntent;
 
 /// <summary>Host only (spec 8a.5): refused when a guest sends it.</summary>
 public sealed record HideAlertIntent(string AlertId, string? Name) : GameIntent;

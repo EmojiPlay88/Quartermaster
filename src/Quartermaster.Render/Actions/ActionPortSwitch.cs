@@ -35,6 +35,7 @@ public sealed class ActionPortSwitch(IActionPort inner) : IActionPort
     public string? NextPhase() => _inner.NextPhase();
     public string? NextPhase(bool repeat) => _inner.NextPhase(repeat);
     public string? ActOnSchedule(string rowId) => _inner.ActOnSchedule(rowId);
+    public string? AnswerEnd(bool end) => _inner.AnswerEnd(end);
     public void HideAlert(string alertId, string? name) => _inner.HideAlert(alertId, name);
     public void Chat(string text) => _inner.Chat(text);
     public void SetTurn(int turn, string? phase) => _inner.SetTurn(turn, phase);

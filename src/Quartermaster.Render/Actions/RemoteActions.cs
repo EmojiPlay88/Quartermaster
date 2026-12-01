@@ -158,6 +158,13 @@ public sealed class RemoteActions(GuestSession g) : IActionPort
         return null;
     }
 
+    /// <summary>B12 #114: sent to the host; its refusal comes back as a notice, so this always returns null.</summary>
+    public string? AnswerEnd(bool end)
+    {
+        Send(new EndAnswerIntent(end));
+        return null;
+    }
+
     public void HideAlert(string alertId, string? name) => Refuse(IntentExecutor.HostOnlyText);
 
     public void Chat(string text)

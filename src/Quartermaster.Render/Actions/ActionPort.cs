@@ -75,6 +75,13 @@ public interface IActionPort
     /// </summary>
     string? ActOnSchedule(string rowId) => IntentExecutor.NotUnderstoodText;
 
+    /// <summary>
+    /// B12 #114: answers the confirm before a game end: <paramref name="end"/> true ends the game with the pending result (the reveal), false
+    /// cancels it (undoes the step that proposed it). Null when done (a remote port: when sent; the host's refusal comes as a notice), else
+    /// the refusal. The default (a port written before B12) refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.
+    /// </summary>
+    string? AnswerEnd(bool end) => IntentExecutor.NotUnderstoodText;
+
     /// <summary>Host only.</summary>
     void HideAlert(string alertId, string? name);
 

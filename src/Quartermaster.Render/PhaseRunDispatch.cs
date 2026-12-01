@@ -39,6 +39,13 @@ public interface IPhaseUi
     /// Continue, null = Cancel (nothing happens). The default (a UI written before B5) continues.
     /// </summary>
     Task<bool?> AskRepeat(RepeatAsk ask) => Task.FromResult<bool?>(false);
+
+    /// <summary>
+    /// B12 #114, the confirm before a game end (<see cref="EndAsk.Message"/>): true = End the game (everything is revealed), false = Cancel
+    /// (undo the step that ended it), null = Later (the end stays pending; Next Phase asks again). The default (a UI written before B12)
+    /// ends the game, as before.
+    /// </summary>
+    Task<bool?> AskEnd(EndAsk ask) => Task.FromResult<bool?>(true);
 }
 
 /// <summary>
@@ -101,6 +108,7 @@ public sealed class PhaseRunDispatch(ModuleSession s, PhaseController c, History
             var v = c.View();
             if (v.NoPhases) return;
             if (v.GameOverText != null) { ui.Status(PhaseController.GameOverText); return; }
+            if (v.EndAsk is { } pending) { await AnswerEnd(pending); return; }   // B12: any player at the screen answers the confirm
             if (v.PlayingText is { } playing) { ui.Status(playing); return; }   // hot-seat: another side's phase
             if (v.BeforeStart)
             {
@@ -117,8 +125,43 @@ public sealed class PhaseRunDispatch(ModuleSession s, PhaseController c, History
             }
             if (port().NextPhase(repeat) is { } pass) ui.Status(pass);
             Advanced?.Invoke();
+            if (c.View().EndAsk is { } proposed) await AnswerEnd(proposed);   // the press proposed the end: ask at once
         }
         finally { _nextRunning = false; }
+    }
+
+    // ---------- the confirm before a game end (B12 #114) ----------
+
+    private bool _endAsking;
+    private (string, string?, PhasePosition?)? _endOffered;
+
+    /// <summary>
+    /// Offers the confirm once per pending end (call after a view refresh: an online guest learns of the end from a snapshot, a hot-seat
+    /// player after a handover). A pending end already offered (answered Later) is not offered again; Next Phase asks again.
+    /// </summary>
+    public async Task OfferEnd()
+    {
+        if (s.Game?.State.EndPending is not { } p || s.Game.State.GameOver != null || s.Rules is not { } pack) { _endOffered = null; return; }
+        var key = (p.Text, p.VictoryId, p.At);
+        if (_endOffered == key || _nextRunning) return;
+        _endOffered = key;
+        await AnswerEnd(PhaseController.EndAskOf(pack, p));
+    }
+
+    /// <summary>Asks <see cref="IPhaseUi.AskEnd"/> and sends the answer through the port (a refusal goes to the status line).</summary>
+    private async Task AnswerEnd(EndAsk ask)
+    {
+        if (_endAsking) return;
+        _endAsking = true;
+        try
+        {
+            if (s.Game?.State.EndPending is { } p) _endOffered = (p.Text, p.VictoryId, p.At);
+            if (await ui.AskEnd(ask) is not { } end) { ui.Status(PhaseController.EndPendingNotice(ask.Text)); return; }   // Later
+            if (s.Game?.State.EndPending == null) return;   // answered meanwhile (another player, a guest's snapshot)
+            if (port().AnswerEnd(end) is { } refused) ui.Status(refused);
+            Advanced?.Invoke();
+        }
+        finally { _endAsking = false; }
     }
 
     /// <summary>Takes the user to an open decision: a pending run opens, a checklist item is shown in the phase panel, else the unit is centred.</summary>
