@@ -136,10 +136,16 @@ public static class ScheduleDue
                     pool ??= new Pool(s);
                     var e = PieceFilter.ParseCached(pack, row.Piece);
                     IEnumerable<PieceInstance> found;
-                    if (e != null && NamesOf(e) is { } names)
+                    if (e != null && NameKeyOf(e) is { } key)
                     {
-                        // A filter that only compares name() with texts: the pieces of those names, in the state's order.
-                        found = pool.Named(names).Where(p => leave ? zone == null || p.MapId != zone : p.MapId == zone);
+                        // B12: a filter that only compares name() with texts: the pieces of those names, in the state's order. B13 #115: a
+                        // name list joined by "and" with a guard: the whole filter evaluated on those pieces only (no other piece can match).
+                        found = pool.Named(key.Names).Where(p => leave ? zone == null || p.MapId != zone : p.MapId == zone);
+                        if (key.Guard)
+                        {
+                            filters ??= new AggregateFilters(s, pack, model);
+                            found = found.Where(PieceFilter.CompileShared(e, s, pack, filters));
+                        }
                     }
                     else
                     {
@@ -206,13 +212,40 @@ public static class ScheduleDue
         }
     }
 
-    /// <summary>The texts a filter compares name() with when it is only <c>name() == "text"</c> (either way round) joined by <c>or</c>;
-    /// null for any other filter. Cached per parsed expression.</summary>
-    internal static IReadOnlyCollection<string>? NamesOf(Quartermaster.Rules.Expr.Expr e) => NameSets.GetValue(e, x => new NameSet(Names(x))).Names;
+    /// <summary>The texts a filter compares name() with when it is only <c>name() == "text"</c> (either way round) joined by <c>or</c>
+    /// (<c>Guard</c> false: no evaluation needed); or, B13 #115, when it is a chain of <c>and</c> conjuncts at least one of which is such a
+    /// name list (<c>Guard</c> true: the texts of every name-list conjunct intersected, the whole filter still evaluated on those pieces).
+    /// Null for any other filter. Cached per parsed expression.</summary>
+    /// <remarks>Exact because <c>and</c> is true only when every conjunct is truthy and a name list is false for any other name: a piece
+    /// outside the texts never matches (false, or an evaluation error, which is no match).</remarks>
+    internal static (IReadOnlyCollection<string> Names, bool Guard)? NameKeyOf(Quartermaster.Rules.Expr.Expr e) => NameKeys.GetValue(e, KeyOf).Key;
 
-    private sealed record NameSet(IReadOnlyCollection<string>? Names);
+    private sealed record NameKey((IReadOnlyCollection<string> Names, bool Guard)? Key);
 
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Quartermaster.Rules.Expr.Expr, NameSet> NameSets = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Quartermaster.Rules.Expr.Expr, NameKey> NameKeys = new();
+
+    private static NameKey KeyOf(Quartermaster.Rules.Expr.Expr e)
+    {
+        if (Names(e) is { } only) return new NameKey((only, false));
+        HashSet<string>? names = null;
+        foreach (var c in Conjuncts(e))
+            if (Names(c) is { } n)
+            {
+                if (names == null) names = n;
+                else names.IntersectWith(n);
+            }
+        return new NameKey(names == null ? null : (names, true));
+    }
+
+    private static IEnumerable<Quartermaster.Rules.Expr.Expr> Conjuncts(Quartermaster.Rules.Expr.Expr e)
+    {
+        if (e is Quartermaster.Rules.Expr.Binary { Op: "and" } b)
+        {
+            foreach (var x in Conjuncts(b.Left)) yield return x;
+            foreach (var x in Conjuncts(b.Right)) yield return x;
+        }
+        else yield return e;
+    }
 
     private static HashSet<string>? Names(Quartermaster.Rules.Expr.Expr e)
     {
