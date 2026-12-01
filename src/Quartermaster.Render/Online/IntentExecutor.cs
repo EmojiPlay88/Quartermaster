@@ -58,6 +58,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
                 NextPhaseIntent n => NextPhase(held, who, n.Repeat),
                 ChatIntent ch => Chat(g, who, ch.Text, name),
                 ScheduleIntent si => Schedule(held, who, si.RowId),
+                EndAnswerIntent ea => EndAnswer(sides, held, who, ea.End),
                 HideAlertIntent => IntentResult.Refused(HostOnlyText),
                 _ => IntentResult.Refused(HostOnlyText),
             };
@@ -336,6 +337,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
     {
         if (s.Rules is not { Phases.Count: > 0 } pack) return IntentResult.Refused("This game has no phases; only the host can change the turn.");
         if (s.Game?.State is { GameOver: not null }) return IntentResult.Refused(PhaseController.GameOverText);
+        if (s.Game?.State is { EndPending: not null }) return IntentResult.Refused(PhaseController.EndPendingText);
         if (PhaseGate(sides) is { } why) return IntentResult.Refused(why);
         // The host checks every guest intent: another side's open answer holds the press (the text names the side, never what it answers).
         if (s.Game!.State is { } st && PhaseController.OpenAskFor(st, sides) is { } open && Sequencer.Current(pack, st) is { } cur
@@ -363,6 +365,23 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
         if (BadId(rowId)) return IntentResult.Refused(NotUnderstoodText);
         string? why;
         using (c.ActingFor(sides, who, _own)) why = c.ActOnSchedule(rowId!);
+        return why == null ? IntentResult.Done() : IntentResult.Refused(why);
+    }
+
+    // ---- the confirm before a game end (B12 #114) ----
+
+    /// <summary>The host's history: a guest's Cancel undoes through it (as the host's own Undo), so the log and every guest see an ordinary
+    /// undo. Unset: a guest's Cancel is refused with <see cref="PhaseController.EndCancelBlockedText"/>.</summary>
+    public HistoryController? History { get; set; }
+
+    /// <summary>A guest's answer to the confirm before a game end: any sender holding a side may end the game or cancel the end (the
+    /// confirm is a table decision, as in hot-seat); a sender with no side is refused.</summary>
+    private IntentResult EndAnswer(IReadOnlySet<string>? sides, IReadOnlySet<string> held, string who, bool end)
+    {
+        if (sides == null || sides.Count == 0) return IntentResult.Refused(PhaseController.EndSpectatorText);
+        string? why;
+        using (c.ActingFor(held, who, _own))
+            why = end ? c.ConfirmEnd() : History is { } h ? c.CancelEnd(() => h.CanUndo, h.Undo) : PhaseController.EndCancelBlockedText;
         return why == null ? IntentResult.Done() : IntentResult.Refused(why);
     }
 

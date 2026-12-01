@@ -226,6 +226,15 @@ public class TurnStructureModelTests
     }
 
     [Fact]
+    public void ConfirmEnd_round_trips_and_is_omitted_when_false()
+    {
+        Assert.DoesNotContain("confirmEnd", PackJsonOf(Base()));
+        var pack = Base() with { ConfirmEnd = true };
+        Assert.Contains("\"confirmEnd\": true", PackJsonOf(pack));
+        Assert.True(RoundTrip(pack).ConfirmEnd);
+    }
+
+    [Fact]
     public void Arrive_action_omitted()
     {
         var pack = Base() with { Schedule = new() { new ScheduleRow { Id = "sched-1", Turn = 1, PhaseId = "ph1", Piece = "true" } } };

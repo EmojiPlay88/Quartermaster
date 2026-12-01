@@ -27,6 +27,12 @@ public sealed class EndOfGameTab : UserControl
     readonly CheckBox _lastTurnCheck = new() { Content = "The game ends after turn" };
     readonly NumericUpDown _lastTurn = new() { Minimum = 1, Maximum = GameEndEdit.MaxTurn, Value = 1, Increment = 1, FormatString = "0", Width = 100 };
     readonly CheckBox _lastStageCheck = new() { Content = "Last stage" };
+    /// <summary>B12 #114: the game ends only after a player confirms it.</summary>
+    readonly CheckBox _confirmEnd = new()
+    {
+        Content = "Confirm before the game ends",
+        [ToolTip.TipProperty] = "A met victory condition or the last turn asks a player to end the game or cancel (undo) before anything hidden is shown.",
+    };
     readonly NumericUpDown _lastStage = new() { Minimum = 1, Maximum = GameEndEdit.MaxTurn, Value = 1, Increment = 1, FormatString = "0", Width = 100 };
     readonly ListBox _list = new();
     readonly Control _right;
@@ -61,6 +67,7 @@ public sealed class EndOfGameTab : UserControl
         var top = new StackPanel { Spacing = 4, Margin = new Thickness(4) };
         top.Children.Add(turnRow);
         top.Children.Add(stageRow);
+        top.Children.Add(_confirmEnd);
 
         // ----- left: the victory conditions -----
         var btns = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
@@ -99,6 +106,7 @@ public sealed class EndOfGameTab : UserControl
         _lastTurn.ValueChanged += (_, _) => Run(OnLastTurn);
         _lastStageCheck.IsCheckedChanged += (_, _) => Run(OnLastStage);
         _lastStage.ValueChanged += (_, _) => Run(OnLastStage);
+        _confirmEnd.IsCheckedChanged += (_, _) => Run(OnConfirmEnd);
         _bAdd.Click += (_, _) => Run(AddVictory);
         _bDel.Click += (_, _) => Run(RemoveVictory);
         _bUp.Click += (_, _) => Run(() => Structural(p => GameEndEdit.MoveVictory(p, SelectedIndex, -1)));
@@ -243,7 +251,8 @@ public sealed class EndOfGameTab : UserControl
             _lastStageCheck.IsChecked = hasStage;
             _lastStage.IsEnabled = hasStage;
             _lastStage.Value = pack?.LastStage ?? 1;
-            _lastTurnCheck.IsEnabled = _lastStageCheck.IsEnabled = pack != null;
+            _lastTurnCheck.IsEnabled = _lastStageCheck.IsEnabled = _confirmEnd.IsEnabled = pack != null;
+            _confirmEnd.IsChecked = pack?.ConfirmEnd == true;
         }
         finally { _loading = prev; }
         RefreshList();
@@ -349,6 +358,14 @@ public sealed class EndOfGameTab : UserControl
         ShowIssues();
     }
 
+    void OnConfirmEnd()
+    {
+        if (_loading) return;
+        var on = _confirmEnd.IsChecked == true;
+        if (_s.Rules is not { } pack || pack.ConfirmEnd == on) return;
+        CommitPack(p => GameEndEdit.WithConfirmEnd(p, on));
+    }
+
     void OnLastStage()
     {
         if (_loading) return;
@@ -437,6 +454,7 @@ public sealed class EndOfGameTab : UserControl
     internal CheckBox LastTurnCheck => _lastTurnCheck;
     internal NumericUpDown LastTurnBox => _lastTurn;
     internal CheckBox LastStageCheck => _lastStageCheck;
+    internal CheckBox ConfirmEndCheck => _confirmEnd;
     internal NumericUpDown LastStageBox => _lastStage;
     internal ListBox VictoryList => _list;
     internal IReadOnlyList<VictoryRow> Rows => ((IEnumerable<VictoryRow>?)_list.ItemsSource)?.ToList() ?? new List<VictoryRow>();

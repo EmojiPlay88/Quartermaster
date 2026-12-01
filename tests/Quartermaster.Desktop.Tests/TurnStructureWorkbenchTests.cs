@@ -207,6 +207,21 @@ public sealed class TurnStructureWorkbenchTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void EndOfGame_confirm_end_commits()
+    {
+        var s = Session();
+        var tab = EndFor(s);
+        Assert.Equal("Confirm before the game ends", tab.ConfirmEndCheck.Content);
+        Assert.False(tab.ConfirmEndCheck.IsChecked);
+        tab.ConfirmEndCheck.IsChecked = true;
+        Pump();
+        Assert.True(s.Rules!.ConfirmEnd);
+        tab.ConfirmEndCheck.IsChecked = false;
+        Pump();
+        Assert.False(s.Rules.ConfirmEnd);
+    }
+
+    [AvaloniaFact]
     public void EndOfGame_victory_fields_commit()
     {
         var s = Session();

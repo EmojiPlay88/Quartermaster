@@ -15,6 +15,9 @@ public static class GameEndEdit
 
     public static RulesPack WithLastStage(RulesPack pack, int? stage) => pack with { LastStage = Clamp(stage) };
 
+    /// <summary>B12 #114: whether the game ends only after a player confirms it.</summary>
+    public static RulesPack WithConfirmEnd(RulesPack pack, bool confirm) => pack with { ConfirmEnd = confirm };
+
     /// <summary>Appends an empty condition with the first unused id <c>victory-{n}</c>.</summary>
     public static RulesPack AddVictory(RulesPack pack)
     {

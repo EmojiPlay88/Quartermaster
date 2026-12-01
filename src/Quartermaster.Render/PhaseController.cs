@@ -26,6 +26,19 @@ public sealed record PhaseView(bool NoPhases, bool BeforeStart, int Turn, string
 
     /// <summary>B5 #73: <c>Game over: {text}</c> once the game has ended; null while it goes on.</summary>
     public string? GameOverText { get; init; }
+
+    /// <summary>B12 #114: set while a game end waits for a player's confirm (<see cref="GameState.EndPending"/>); null otherwise.</summary>
+    public EndAsk? EndAsk { get; init; }
+}
+
+/// <summary>B12 #114: the confirm before a game end: the result text it would record, the victory condition met (null: the last turn has
+/// been played) and that condition's expression (null without one).</summary>
+public sealed record EndAsk(string Text, string? VictoryId, string? Condition)
+{
+    /// <summary>The question: names the condition met and the result, and says the end reveals everything.</summary>
+    public string Message => (VictoryId == null ? "The last turn has been played"
+            : $"Victory condition {VictoryId}{(string.IsNullOrWhiteSpace(Condition) ? "" : $" ({Condition.Trim()})")} is met")
+        + $": {Text}. End the game now? Every hidden value is then shown to every player. Cancel undoes the step that ended it.";
 }
 
 /// <summary>The Next Phase question at the end of a pass of a block that repeats until a player stops: the block's label (blank reads
@@ -201,7 +214,12 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         var cur = pack.Phases[pos.PhaseIndex];
         var over = st.GameOver is { } go ? "Game over: " + go.Text : null;
         var reactors = ReactorNames(pack, cur);
-        PhaseView Finish(PhaseView v) => v with { Reactors = reactors, GameOverText = over };
+        var endAsk = st.GameOver == null && st.EndPending is { } pend ? EndAskOf(pack, pend) : null;
+        PhaseView Finish(PhaseView v) => v with
+        {
+            Reactors = reactors, GameOverText = over, EndAsk = endAsk,
+            Notice = v.Notice ?? (endAsk == null ? null : EndPendingNotice(endAsk.Text)),
+        };
         var next = PhaseConditions.Next(pack, st, pos, s.Model);
         var skippedBefore = SkippedBefore(pack, st, pos);
         var willSkip = WillSkip(pack, st, s.Model, next, pos.Turn);
@@ -441,6 +459,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     {
         if (!HasPhases) return null;
         if (s.Game!.State.GameOver != null) { SetNotice(GameOverText); return null; }
+        if (s.Game.State.EndPending != null) { SetNotice(EndPendingText); return null; }
         if (s.Game.State.Position == null) { Start(); return null; }
         var pack = s.Rules!;
         string? pass = null;
@@ -492,7 +511,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                     var toSide = Sequencer.ActingSide(pack, to);
                     pass = toSide != null && toSide.Id != Sequencer.ActingSide(pack, from)?.Id ? $"Pass to {toSide.Name} player" : null;
                     queued = EnterPhase(to);
-                    if (s.Game.State.GameOver != null) pass = null;   // won on entry: nobody plays the phase
+                    if (s.Game.State.GameOver != null || s.Game.State.EndPending != null) pass = null;   // won on entry (or the end waits): nobody plays the phase
                     SetNotice(Join(relocated, SkippedText(step), step.Notice, pass));
                 }
             }
@@ -578,6 +597,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     {
         if (s.Game is not { } g || s.Rules is not { } pack) return ScheduleRefusedText;
         if (g.State.GameOver != null) return GameOverText;
+        if (g.State.EndPending != null) return EndPendingText;
         var phase = CurrentPhase();
         if (phase != null && !Sequencer.MayAct(pack, phase, ActorSides)) return ScheduleOtherPhaseText;
         if (phase == null || string.IsNullOrWhiteSpace(rowId)) return ScheduleRefusedText;
@@ -854,8 +874,71 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
 
     /// <summary>Ends the game with <paramref name="won"/>'s result (null: the last turn was played, no winner); an alliance wins together
     /// (<see cref="GameEnd.Winners"/>, B10).</summary>
-    private void EndGameBy(RulesPack pack, VictoryCondition? won) =>
-        Exec(new EndGame(GameEnd.ResultText(pack, won), GameEnd.Winners(pack, won), won?.Id));
+    private void EndGameBy(RulesPack pack, VictoryCondition? won)
+    {
+        // B12 #114: a pack that asks for a confirm records the end as pending (nothing revealed) until a player confirms it.
+        if (pack.ConfirmEnd) Exec(new ProposeEnd(GameEnd.ResultText(pack, won), GameEnd.Winners(pack, won), won?.Id));
+        else Exec(new EndGame(GameEnd.ResultText(pack, won), GameEnd.Winners(pack, won), won?.Id));
+    }
+
+    // ---- the confirm before a game end (B12 #114) ----
+
+    /// <summary>The refusal of Next Phase and schedule rows while a game end waits for its confirm.</summary>
+    public const string EndPendingText = "The game end is waiting: end the game or cancel it first.";
+
+    /// <summary>The refusal of a confirm or cancel when no game end is waiting.</summary>
+    public const string NoEndPendingText = "No game end is waiting.";
+
+    /// <summary>The refusal of a cancel that undo cannot reach (a turn already sent, or no history).</summary>
+    public const string EndCancelBlockedText = "The game end can't be cancelled: the step that ended it can no longer be undone.";
+
+    /// <summary>The refusal of a confirm or cancel from an online viewer that holds no side.</summary>
+    public const string EndSpectatorText = "Only a player can end the game or cancel the end.";
+
+    /// <summary>The phase strip notice while a game end waits: <c>Game end pending: {text}</c>.</summary>
+    public static string EndPendingNotice(string text) => "Game end pending: " + text;
+
+    /// <summary>The confirm of a pending end (<see cref="GameState.EndPending"/>): its condition named from the pack.</summary>
+    public static EndAsk EndAskOf(RulesPack pack, GameOverState pending) =>
+        new(pending.Text, pending.VictoryId,
+            pending.VictoryId == null ? null : pack.Victory?.FirstOrDefault(v => v != null && v.Id == pending.VictoryId)?.Condition);
+
+    /// <summary>
+    /// Ends the game with the pending result (one action, <c>End the game</c>; the reveal happens now), then raises <see cref="PhaseBoundary"/>
+    /// (the final autosave). Host, solo or hot-seat only (a guest's answer reaches the host as an intent).
+    /// </summary>
+    /// <returns>Null when ended; else <see cref="NoEndPendingText"/> or <see cref="ModuleSession.GuestUndoText"/>-like refusals.</returns>
+    public string? ConfirmEnd()
+    {
+        if (s.Game is not { } g || g.State.EndPending is not { } p || g.State.GameOver != null) return NoEndPendingText;
+        if (!Decides) return IntentExecutor.HostOnlyText;
+        using (g.BeginAction("End the game"))
+            Exec(new EndGame(p.Text, p.Winners, p.VictoryId));
+        SetNotice(null);
+        PhaseBoundary?.Invoke();
+        return null;
+    }
+
+    /// <summary>
+    /// Cancels a pending end by undoing actions until it is gone (normally one: the press that proposed it); the record that met the
+    /// condition stays (Undo takes it back). <paramref name="canUndo"/> and <paramref name="undo"/> are the history's (the host's
+    /// <see cref="HistoryController"/>), so the log and guests see an ordinary undo.
+    /// </summary>
+    /// <returns>Null when cancelled; else <see cref="NoEndPendingText"/> or <see cref="EndCancelBlockedText"/>.</returns>
+    public string? CancelEnd(Func<bool> canUndo, Action undo)
+    {
+        if (s.Game is not { State: { EndPending: not null, GameOver: null } } g) return NoEndPendingText;
+        if (!Decides) return IntentExecutor.HostOnlyText;
+        // Only the action that proposed the end is undone: with later steps on top (the end answered Later), refuse rather than throw
+        // away a player's work or dice.
+        if (g.Actions.Count == 0 || !g.Log.Skip(g.Actions[^1].Start).Any(x => x is ProposeEnd)) return EndCancelLaterStepsText;
+        if (!canUndo()) return EndCancelBlockedText;
+        undo();
+        return g.State.EndPending == null ? null : EndCancelBlockedText;
+    }
+
+    /// <summary>The refusal of a Cancel when steps were made after the end was proposed.</summary>
+    public const string EndCancelLaterStepsText = "Steps were made after the game end was proposed: undo them first, then cancel the end.";
 
     private static readonly System.Text.RegularExpressions.Regex VictoryNumber = new(@"^Victory condition (\d+) ");
 

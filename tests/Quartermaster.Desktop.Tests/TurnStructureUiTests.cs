@@ -103,6 +103,30 @@ public sealed class TurnStructureUiTests : IDisposable
 
     static string PhaseId(MainWindow w) => w.Session!.Game!.State.Position!.PhaseId;
 
+    // ---------- the confirm before a game end (B12 #114) ----------
+
+    [AvaloniaFact]
+    public void End_confirm_dialog_cancel_then_end()
+    {
+        var w = Game(p => GameEndEdit.WithConfirmEnd(p with { LastTurn = 1 }, true));
+        Press(w);
+        for (var i = 0; i < 20 && PhaseId(w) != "ph-end"; i++) Press(w);
+        Assert.Equal("ph-end", PhaseId(w));
+        _dialogs.ContinueAnyway = true;
+        _dialogs.ChooseAnswer = 1;   // Cancel (undo)
+        CtrlRight(w);
+        var (message, buttons) = Assert.Single(_dialogs.ChooseCalls);
+        Assert.StartsWith("The last turn has been played: the last turn has been played. End the game now?", message);
+        Assert.Equal(new[] { "End the game", "Cancel (undo)", "Later" }, buttons);
+        var st = w.Session!.Game!.State;
+        Assert.Null(st.EndPending);
+        Assert.Null(st.GameOver);
+        Assert.Equal("ph-end", PhaseId(w));
+        _dialogs.ChooseAnswer = 0;   // End the game
+        CtrlRight(w);
+        Assert.Equal(GameEnd.LastTurnText, w.Session.Game.State.GameOver!.Text);
+    }
+
     // ---------- the question ----------
 
     [AvaloniaFact]

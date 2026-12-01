@@ -272,6 +272,12 @@ public partial class MainWindow
         if (shown) _phasePanel!.Reload();
     }
 
+    /// <summary>B12 #114: an online guest holding a side learns of a pending game end from a snapshot; it is offered the confirm once.</summary>
+    void OfferEndToGuest()
+    {
+        if (_session is { IsGuest: true, GuestSides.Count: > 0, Game.State.EndPending: not null } && _dispatch is { } d) RunAsync(d.OfferEnd);
+    }
+
     /// <summary>Start game, or advance one phase. Open decisions only warn: the dialog lists them and the user may continue anyway.</summary>
     void NextPhaseFromUi()
     {

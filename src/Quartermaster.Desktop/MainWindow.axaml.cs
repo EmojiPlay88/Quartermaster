@@ -1018,6 +1018,7 @@ public partial class MainWindow : Window
         ModuleTreeHost.RefreshVisibility();
         UpdatePlayerButton();
         if (IsOnline) UpdateOnlineUi();
+        OfferEndToGuest();
     }));
 
     void OnRulesChangedAnyThread() => OnUi(() => { UpdateUi(); UpdateTitle(); });

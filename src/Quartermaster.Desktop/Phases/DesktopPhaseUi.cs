@@ -42,6 +42,18 @@ sealed class DesktopPhaseUi(MainWindow host, ModuleSession s, Func<PhaseRunDispa
     public static string RepeatMessage(RepeatAsk ask) => $"End of {ask.Label} {ask.Number}: play another {ask.Label} or continue?";
     public static string RepeatButton(RepeatAsk ask) => $"Another {ask.Label}";
 
+    public const string EndCaption = "End of the game";
+    public const string EndGameText = "End the game";
+    public const string CancelEndText = "Cancel (undo)";
+    public const string LaterText = "Later";
+
+    /// <summary>B12 #114, the confirm before a game end: End the game = true, Cancel (undo) = false, Later (the default) or closing = null.</summary>
+    public async Task<bool?> AskEnd(EndAsk ask)
+    {
+        var answer = await host.Dialogs.ChooseAsync(host, ask.Message, EndCaption, new[] { EndGameText, CancelEndText, LaterText }, 2);
+        return answer switch { 0 => true, 1 => false, _ => null };
+    }
+
     /// <summary>The Next Phase question (B5 #6): Another {label} = true, Continue (the default) = false, Cancel or closing = null.</summary>
     public async Task<bool?> AskRepeat(RepeatAsk ask)
     {

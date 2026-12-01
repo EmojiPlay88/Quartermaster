@@ -169,4 +169,58 @@ public class B7PlayerViewTests
         s.Apply(new EndGame("The Northern League holds the river", new[] { North }, null));
         Assert.False(KeyedValues.HiddenFor(s, pk, SouthOnly, Depot, reserve));
     }
+
+    // ---- B12 #114: a game end waiting for a confirm reveals nothing ----
+
+    [Fact]
+    public void Pending_end_view_stays_masked_and_keeps_the_pending_result()
+    {
+        var pk = Pack();
+        var s = NewState();
+        s.Apply(Delta(Depot, "p-reserve", 0, 4));
+        s.Apply(new ProposeEnd("The Northern League holds the river", new[] { North }, "v1"));
+        Assert.Null(s.GameOver);
+        Assert.Equal("The Northern League holds the river", s.EndPending!.Text);
+        Assert.Equal("v1", s.EndPending.VictoryId);
+        Assert.Equal("Game end pending: The Northern League holds the river", s.Log[^1].Text);
+        var view = PlayerView.For(s, pk, Model, SouthOnly);
+        Assert.True(view.IsPlayerView);
+        Assert.False(view.Ledgers.ContainsKey(Depot));
+        Assert.Equal(new[] { North }, view.EndPending!.Winners);
+        Assert.True(KeyedValues.HiddenFor(s, pk, SouthOnly, Depot, pk.ById<PropertyDef>("p-reserve")!));
+    }
+
+    [Fact]
+    public void EndGame_clears_the_pending_end_and_undo_restores_it()
+    {
+        var g = new GameSession(NewState(), "sha");
+        g.Execute(new ProposeEnd("won", new[] { North }, "v1"));
+        g.Execute(new EndGame("won", new[] { North }, "v1"));
+        Assert.Null(g.State.EndPending);
+        Assert.NotNull(g.State.GameOver);
+        g.Undo();
+        Assert.Null(g.State.GameOver);
+        Assert.NotNull(g.State.EndPending);
+        g.Undo();
+        Assert.Null(g.State.EndPending);
+    }
+
+    [Fact]
+    public void ProposeEnd_ignored_once_over_and_omitted_from_json_when_null()
+    {
+        var s = NewState();
+        Assert.DoesNotContain("endPending", System.Text.Json.JsonSerializer.Serialize(s, QuartermasterJson.Options));
+        s.Apply(new EndGame("draw", null, null));
+        s.Apply(new ProposeEnd("won", new[] { North }, "v1"));
+        Assert.Null(s.EndPending);
+        var t = NewState();
+        t.Apply(new ProposeEnd("won", new[] { North }, "v1"));
+        var back = System.Text.Json.JsonSerializer.Deserialize<GameState>(System.Text.Json.JsonSerializer.Serialize(t, QuartermasterJson.Options),
+            QuartermasterJson.Options)!;
+        Assert.Equal("won", back.EndPending!.Text);
+        GameCommand c = new ProposeEnd("won", new[] { North }, "v1");
+        var json = System.Text.Json.JsonSerializer.Serialize(c, QuartermasterJson.Options);
+        Assert.Contains("proposeEnd", json);
+        Assert.IsType<ProposeEnd>(System.Text.Json.JsonSerializer.Deserialize<GameCommand>(json, QuartermasterJson.Options));
+    }
 }

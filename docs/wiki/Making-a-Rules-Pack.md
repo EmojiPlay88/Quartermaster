@@ -635,6 +635,8 @@ On the **End of game** tab, **The game ends after turn** sets the last turn (Riv
 
 A **victory condition** is a phase condition (see [What a phase condition may read](Formula-Reference#what-a-phase-condition-may-read)). Riverland example: `NorthPorts >= 4` (a global value `NorthPorts`), side Northern League, message `The Northern League holds the river`, checked in North Supply. A condition is checked when the game enters a phase it names (blank = every phase), and at the end of the last turn. The first one that is true ends the game, and the result reads `Game over: The Northern League holds the river`. Without a message the result reads `{side} wins`. A condition that cannot be worked out counts as not met, and the Diagnostics list warns once.
 
+Tick **Confirm before the game ends** (pack field `confirmEnd`) in a game with hidden values: the end then waits until a player presses **End the game**, and **Cancel (undo)** takes back the step that ended it before anything hidden is shown. While it waits, Next Phase and schedule rows say `The game end is waiting: end the game or cancel it first.` See [Phases](Window-Phases#game-over).
+
 After the end, Next Phase does nothing and says `The game is over.`; counters, ledgers, the log, undo and saving still work. Undo takes the game out of game over. In an online game only the host checks victory. See [Phases](Window-Phases#game-over).
 
 ### What the Problems list says for turn structure
@@ -887,6 +889,7 @@ Each holder message begins `Holder "{name}": ` and each formula message `Formula
 | `Advance()` | Presses Next Phase |
 | `Advance(repeat)` | Presses Next Phase with the answer to the repeat question: `true` plays another pass of a block that repeats until a player stops (at its last phase), `false` continues. `Advance()` is `Advance(false)`. When that last phase has end-of-phase entries, `Advance(false)` there first runs them and stays in the phase (so the question can be asked), so leaving the block takes two `Advance()` calls; `Advance(true)` runs them and repeats in one |
 | `GameOver` | How the game ended (`Text`, `Winners`, `VictoryId`, `At`), or null while it goes on. After the end Next Phase does nothing |
+| `EndPending` | A game end waiting for a player's confirm (pack `confirmEnd`), the same fields as `GameOver`; null otherwise. Nothing hidden is shown while it waits |
 | `Value(name, property)` | The value of a property on a holder (`Global` for the global holder) or a unique piece; an unset stored value reads its Default. Errors: `No holder or piece named "{name}"`, `No piece named "{name}"`, `{n} pieces are named "{name}"; use a unique name`, `No property named "{name}"` |
 | `Log` | The full host log, every side's lines |
 | `Phase`, `Pending` | The current phase's name, and the runs waiting for input |

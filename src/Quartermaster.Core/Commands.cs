@@ -31,6 +31,7 @@ namespace Quartermaster.Core;
 [JsonDerivedType(typeof(SetStartCursor), "setStartCursor")]
 [JsonDerivedType(typeof(DropPastTurns), "dropPastTurns")]
 [JsonDerivedType(typeof(EndGame), "endGame")]
+[JsonDerivedType(typeof(ProposeEnd), "proposeEnd")]
 [JsonDerivedType(typeof(MarkScheduled), "markScheduled")]
 [JsonDerivedType(typeof(SealAnswer), "sealAnswer")]
 public abstract record GameCommand;
@@ -167,6 +168,13 @@ public sealed record SetStartCursor(StartCursor? Cursor) : GameCommand;
 /// <param name="Winners">The winning side ids; null = no winner.</param>
 /// <param name="VictoryId">The victory condition that ended the game; null = the last turn was played.</param>
 public sealed record EndGame(string Text, IReadOnlyList<string>? Winners, string? VictoryId, DateTimeOffset? At = null, string? Who = null) : GameCommand;
+
+/// <summary>
+/// B12 #114: a game end waiting for a player's confirm (a pack with <c>ConfirmEnd</c>): sets <see cref="GameState.EndPending"/> (the result
+/// <see cref="EndGame"/> would record, at the current position) and logs a Turn line <c>Game end pending: {Text}</c>. Nothing is revealed:
+/// the game is not over. Ignored when the game is over. <see cref="EndGame"/> clears it; Undo removes it.
+/// </summary>
+public sealed record ProposeEnd(string Text, IReadOnlyList<string>? Winners, string? VictoryId, DateTimeOffset? At = null, string? Who = null) : GameCommand;
 
 /// <summary>
 /// Marks a schedule row done (B5 #62): adds <paramref name="RowId"/> to <see cref="GameState.ScheduleDone"/> once and logs a Turn line

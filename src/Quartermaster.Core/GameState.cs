@@ -93,6 +93,10 @@ public sealed class GameState
     /// when null, so older saves keep their bytes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public GameOverState? GameOver { get; set; }
+    /// <summary>B12 #114: a game end waiting for a player's confirm (<see cref="ProposeEnd"/>); null otherwise and once the game is over.
+    /// Public: a player view keeps it (it reveals nothing hidden: the game is not over). Omitted when null, so older saves keep their bytes.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GameOverState? EndPending { get; set; }
     /// <summary>Ids of the schedule rows a player has acted on (<see cref="MarkScheduled"/>, B5 #62), in the order done; null when none.
     /// Public: a player view keeps it. Omitted when null, so older saves keep their bytes.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -233,7 +237,13 @@ public sealed class GameState
                 Pending = new();
                 StartCursor = null;
                 GameOver = new GameOverState(eg.Text ?? "", eg.Winners?.Where(w => w != null).ToList(), eg.VictoryId, Position);
+                EndPending = null;
                 Log.Add(LogBuilder.Line(this, LogKind.Turn, "Game over: " + GameOver.Text, eg.Who, eg.At));
+                break;
+            case ProposeEnd pe:
+                if (GameOver != null || EndPending != null) break;
+                EndPending = new GameOverState(pe.Text ?? "", pe.Winners?.Where(w => w != null).ToList(), pe.VictoryId, Position);
+                Log.Add(LogBuilder.Line(this, LogKind.Turn, "Game end pending: " + EndPending.Text, pe.Who, pe.At));
                 break;
             case SealAnswer sa:
             {

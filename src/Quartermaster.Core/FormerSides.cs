@@ -17,7 +17,7 @@ public static class FormerSides
     internal static IReadOnlyList<string> MappedMembers { get; } =
     [
         "GameState.ViewSides", "GameState.ViewHeldOnHiddenMaps", "PlayerDef.Sides", "PendingRun.AskSideId", "LogEntry.SideId", "GameOverState.Winners",
-        "RemovePiece.SideId", "LedgerDelta.SideId", "RollDice.SideId", "AddLogLine.SideId", "EndGame.Winners",
+        "RemovePiece.SideId", "LedgerDelta.SideId", "RollDice.SideId", "AddLogLine.SideId", "EndGame.Winners", "ProposeEnd.Winners",
         "TickChecklist.SideId", "AcknowledgeWarning.SideId",
         "LogEntry.SeenBy", "LedgerEntry.SeenBy", "LedgerDelta.SeenBy", "AddLogLine.SeenBy",
     ];
@@ -48,6 +48,7 @@ public static class FormerSides
             case TickChecklist t when Id(t.SideId, map) is var x && x != t.SideId: return t with { SideId = x };
             case AcknowledgeWarning a when Id(a.SideId, map) is var x && x != a.SideId: return a with { SideId = x };
             case EndGame e when List(e.Winners, map, sort: false) is var w && !ReferenceEquals(w, e.Winners): return e with { Winners = w };
+            case ProposeEnd e when List(e.Winners, map, sort: false) is var w && !ReferenceEquals(w, e.Winners): return e with { Winners = w };
             case SetPlayers p when Players(p.Players, map) is { } players: return p with { Players = players };
             case QueueRuns q when Runs(q.Runs, map) is { } runs: return q with { Runs = runs };
             default: return c;
@@ -95,6 +96,11 @@ public static class FormerSides
         {
             changed = true;
             if (write) s.GameOver = over with { Winners = w };
+        }
+        if (s.EndPending is { } pend && List(pend.Winners, map, sort: false) is var pw && !ReferenceEquals(pw, pend.Winners))
+        {
+            changed = true;
+            if (write) s.EndPending = pend with { Winners = pw };
         }
         if (s.ViewSides != null && List(s.ViewSides, map, sort: true) is var v && !ReferenceEquals(v, s.ViewSides))
         {
