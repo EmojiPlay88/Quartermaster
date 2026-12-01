@@ -142,6 +142,10 @@ public sealed record RulesPack
     /// <summary>Conditions that end the game. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<VictoryCondition>? Victory { get; init; }
+    /// <summary>B12 #114: the game ends only after a player confirms it (a victory condition met or the last turn played proposes the end;
+    /// Cancel undoes the proposal), so a mistaken end reveals nothing. Omitted from the pack JSON when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ConfirmEnd { get; init; }
 
     public TableDef? TableByName(string name) => Tables.FirstOrDefault(t => Eq(t.Name, name));
     public PropertyDef? PropertyByName(string name) => Properties.FirstOrDefault(p => Eq(p.Name, name));

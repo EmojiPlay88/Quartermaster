@@ -23,6 +23,7 @@ public class FormerSidesTests
             Pending = [Run("r1", "league"), Run("r2", "south"), Run("r3", null)],
             Log = [Line(1, "league"), Line(2, "south"), Line(3, null)],
             GameOver = new GameOverState("Northern League wins", ["league", "south", "north"], "v1", null),
+            EndPending = new GameOverState("pending", ["league"], "v1", null),
             IsPlayerView = true,
             ViewSides = ["hills", "league", "south"],
         };
@@ -36,6 +37,7 @@ public class FormerSidesTests
         Assert.Equal("line 1", s.Log[0].Text);
         Assert.Equal(["north", "south"], s.GameOver!.Winners!);
         Assert.Equal("Northern League wins", s.GameOver.Text);
+        Assert.Equal(["north"], s.EndPending!.Winners!);
         Assert.Equal(["hills", "north", "south"], s.ViewSides);
         Assert.False(FormerSides.Uses(s, Map));
         Assert.False(FormerSides.Apply(s, Map));
@@ -61,6 +63,7 @@ public class FormerSidesTests
         var qr = (QueueRuns)Map1(new QueueRuns([Run("r1", "league"), Run("r2", "south")], at));
         Assert.Equal(["north", "south"], qr.Runs.Select(r => r.AskSideId));
         Assert.Equal(["north"], ((EndGame)Map1(new EndGame("won", ["league", "north"], "v1"))).Winners!);
+        Assert.Equal(["north"], ((ProposeEnd)Map1(new ProposeEnd("won", ["league", "north"], "v1"))).Winners!);
         Assert.Equal("north", ((TickChecklist)Map1(new TickChecklist(0, true, "Pay toll") { SideId = "league" })).SideId);
         Assert.Equal("north", ((AcknowledgeWarning)Map1(new AcknowledgeWarning(0, "Low supply") { SideId = "league" })).SideId);
         // SealAnswer (B7) carries no side id: its run's side is on the PendingRun; unchanged.
