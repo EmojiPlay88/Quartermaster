@@ -177,4 +177,165 @@ public class ScheduleDuePerfTests(ITestOutputHelper output)
         Assert.Equal(new[] { "x" }, due.Single(d => d.Row.Id == "away").PieceIds);
         Assert.Empty(due.Single(d => d.Row.Id == "bad").PieceIds);
     }
+
+    // ---- B13 #115: a name list joined by "and" with a property guard ----
+
+    private const string Guard = "not (has(Placed) and Placed == 1) and not (has(Gone) and Gone >= 1) and lookup(DueAt, name(), \"Turn\") <= turn()";
+
+    /// <summary>Rows whose filter names one or two counters and guards on properties and a table looked up by name; every counter on one
+    /// big zone map (the arrival track is a region of it), each row's named counters mostly already placed or gone.</summary>
+    private static RulesPack GuardPack(int rows)
+    {
+        var pk = Pack(rows);
+        var names = Enumerable.Range(0, rows).Select(i => $"{(i % 2 == 0 ? "North" : "South")} reserve {i}").ToList();
+        return pk with
+        {
+            Properties = new()
+            {
+                new PropertyDef { Id = "placed", Name = "Placed", Scope = PropertyScope.Pieces, Visibility = Visibility.Public },
+                new PropertyDef { Id = "gone", Name = "Gone", Scope = PropertyScope.Pieces, Visibility = Visibility.Private },
+            },
+            Tables = new()
+            {
+                new TableDef
+                {
+                    Id = "t-due", Name = "DueAt", Kind = TableKind.TwoD, RowKeys = names, ColumnKeys = new() { "Turn" },
+                    Cells = names.Select((_, i) => new List<string> { (1 + i % 60).ToString() }).ToList(),
+                },
+            },
+            Schedule = Enumerable.Range(0, rows).Select(i => new ScheduleRow
+            {
+                Id = "r" + i, Turn = 1 + i % 40, PhaseId = "A",
+                Piece = i % 9 == 8 ? $"{Guard} and (name() == \"{names[i].ToUpperInvariant()}\" or \"{names[(i + 1) % rows]}\" == name())"
+                    : $"(name() == \"{names[i]}\") and {Guard}",
+                Action = i % 25 == 24 ? ScheduleAction.Leave : ScheduleAction.Arrive,
+                ZoneMapId = i % 25 == 24 ? "Elsewhere" : "Main",
+            }).ToList(),
+        };
+    }
+
+    private static void Set(GameState s, string id, string prop, double v)
+    {
+        if (!s.Ledgers.TryGetValue(LedgerKey.Piece(id), out var l)) s.Ledgers[LedgerKey.Piece(id)] = l = new OrderedDictionary<string, double>();
+        l[prop] = v;
+    }
+
+    /// <summary>Four counters per row name on the main map: one waiting, one placed, one gone, one placed and gone; plus others.</summary>
+    private static GameState GuardBoard(int rows)
+    {
+        var s = new GameState { GameId = "g" };
+        s.Apply(new AdvancePhase(null, new PhasePosition(50, 1, "A", 0), "", "Arrivals"));
+        for (var i = 0; i < rows; i++)
+        {
+            var n = $"{(i % 2 == 0 ? "North" : "South")} reserve {i}";
+            for (var k = 0; k < 4; k++)
+            {
+                var id = $"w{i}-{k}";
+                Add(s, id, n, "Main");
+                if (k is 1 or 3) Set(s, id, "placed", 1);
+                if (k is 2 or 3) Set(s, id, "gone", 1);
+            }
+        }
+        for (var i = 0; i < OnMap - 3 * rows; i++) Add(s, "m" + i, $"{(i % 2 == 0 ? "North" : "South")} line {i}", "Main");
+        return s;
+    }
+
+    [Fact]
+    public void Guarded_name_rows_refresh_cheaply()
+    {
+        var pk = GuardPack(Rows);
+        var s = GuardBoard(Rows);
+        var north = new HashSet<string> { "north" };
+        ScheduleDue.For(pk, s, null, north);
+        var best = double.MaxValue;
+        for (var i = 0; i < 5; i++)
+        {
+            s.Apply(new AddLogLine(LogKind.Calc, "tick " + i));
+            best = Math.Min(best, Time(() => ScheduleDue.For(pk, s, null, north)));
+        }
+        var before = Time(() => Reference(pk, s, north));
+        output.WriteLine($"guarded refresh best of 5: {best:F2} ms ({Rows} rows, {s.Pieces.Count} pieces); per-row reference: {before:F1} ms");
+        Assert.True(best < RefreshBudgetMs, $"guarded due list refresh took {best:F1} ms (budget {RefreshBudgetMs} ms)");
+    }
+
+    [Fact]
+    public void Guarded_rows_list_only_the_waiting_counters_and_match_the_reference()
+    {
+        var pk = GuardPack(60);
+        var s = GuardBoard(60);
+        s.Apply(new MarkScheduled("r3", "done"));
+        var due = ScheduleDue.For(pk, s, null, null);
+        Assert.Equal(new[] { "w0-0" }, due.Single(d => d.Row.Id == "r0").PieceIds);
+        Assert.Equal(new[] { "w8-0", "w9-0" }, due.Single(d => d.Row.Id == "r8").PieceIds);
+        foreach (var sides in new IReadOnlySet<string>?[] { null, new HashSet<string> { "north" }, new HashSet<string> { "south" },
+                     new HashSet<string> { "north", "south" } })
+        {
+            Assert.Equal(Reference(pk, s, sides), Flat(ScheduleDue.For(pk, s, null, sides)));
+            if (sides == null) continue;
+            var view = PlayerView.For(s, pk, null!, sides);
+            var vs = new HashSet<string>(view.ViewSides ?? (IEnumerable<string>)sides, StringComparer.Ordinal);
+            Assert.Equal(Reference(pk, view, vs), Flat(ScheduleDue.For(pk, view, null, vs)));
+        }
+        Set(s, "w0-0", "placed", 1);   // a direct ledger edit is not a command: apply one so the memo recomputes
+        s.Apply(new AddLogLine(LogKind.Calc, "placed"));
+        Assert.Empty(ScheduleDue.For(pk, s, null, null).Single(d => d.Row.Id == "r0").PieceIds);
+    }
+
+    /// <summary>Shapes at the edge of the fast path: two name lists intersected, a name list under "or" with a guard (general path), a guard
+    /// that errors (text in "and"), a negated name list (general path), a missing table key, and a Leave row without a zone map.</summary>
+    [Fact]
+    public void Guarded_shapes_match_the_reference()
+    {
+        var pk = GuardPack(0) with
+        {
+            Tables = new()
+            {
+                new TableDef { Id = "t", Name = "DueAt", Kind = TableKind.TwoD, RowKeys = new() { "North a" }, ColumnKeys = new() { "Turn" },
+                    Cells = new() { new() { "1" } } },
+            },
+            Schedule = new()
+            {
+                new ScheduleRow { Id = "both", Turn = 1, PhaseId = "A", ZoneMapId = "Main",
+                    Piece = "(name() == \"North a\" or name() == \"North b\") and not has(Placed) and (name() == \"north B\" or name() == \"North c\")" },
+                new ScheduleRow { Id = "or", Turn = 1, PhaseId = "A", ZoneMapId = "Main", Piece = "name() == \"North a\" or not has(Placed)" },
+                new ScheduleRow { Id = "err", Turn = 1, PhaseId = "A", ZoneMapId = "Main", Piece = "name() == \"North a\" and \"text\"" },
+                new ScheduleRow { Id = "not", Turn = 1, PhaseId = "A", ZoneMapId = "Main", Piece = "not (name() == \"North a\") and not has(Placed)" },
+                new ScheduleRow { Id = "key", Turn = 1, PhaseId = "A", ZoneMapId = "Main",
+                    Piece = "(name() == \"North a\" or name() == \"North b\") and lookup(DueAt, name(), \"Turn\") <= turn()" },
+                new ScheduleRow { Id = "away", Turn = 1, PhaseId = "A", Action = ScheduleAction.Leave,
+                    Piece = "name() == \"North b\" and not has(Placed)" },
+            },
+        };
+        var s = new GameState { GameId = "g" };
+        s.Apply(new AdvancePhase(null, new PhasePosition(2, 1, "A", 0), "", "Arrivals"));
+        Add(s, "a", "North a", "Main");
+        Add(s, "b1", "North b", "Main");
+        Add(s, "b2", "North B", "Other");
+        Add(s, "c", "North c", "Main");
+        Add(s, "b3", "North b", "Main");
+        Set(s, "b3", "placed", 1);
+        s.Apply(new AddLogLine(LogKind.Calc, "set"));
+        foreach (var sides in new IReadOnlySet<string>?[] { null, new HashSet<string> { "north" } })
+            Assert.Equal(Reference(pk, s, sides), Flat(ScheduleDue.For(pk, s, null, sides)));
+        var due = ScheduleDue.For(pk, s, null, null);
+        Assert.Equal(new[] { "b1" }, due.Single(d => d.Row.Id == "both").PieceIds);
+        Assert.Equal(new[] { "a", "b1", "c" }, due.Single(d => d.Row.Id == "or").PieceIds);
+        Assert.Empty(due.Single(d => d.Row.Id == "err").PieceIds);
+        Assert.Equal(new[] { "b1", "c" }, due.Single(d => d.Row.Id == "not").PieceIds);
+        Assert.Equal(new[] { "a" }, due.Single(d => d.Row.Id == "key").PieceIds);
+        Assert.Equal(new[] { "b1", "b2" }, due.Single(d => d.Row.Id == "away").PieceIds);
+    }
+
+    [Fact]
+    public void Name_key_of_filter_shapes()
+    {
+        static (IReadOnlyCollection<string> Names, bool Guard)? Key(string f) => ScheduleDue.NameKeyOf(Quartermaster.Rules.Expr.Parser.Parse(f));
+        Assert.False(Key("name() == \"a\" or \"b\" == name()")!.Value.Guard);
+        Assert.True(Key("name() == \"a\" and has(P)")!.Value.Guard);
+        Assert.Equal(new[] { "b" }, Key("(name() == \"a\" or name() == \"b\") and has(P) and name() == \"B\"")!.Value.Names.Select(x => x.ToLowerInvariant()));
+        Assert.Empty(Key("name() == \"a\" and name() == \"b\"")!.Value.Names);
+        Assert.Null(Key("name() == \"a\" or has(P)"));
+        Assert.Null(Key("not (name() == \"a\") and has(P)"));
+        Assert.Null(Key("has(P) and P == 1"));
+    }
 }
