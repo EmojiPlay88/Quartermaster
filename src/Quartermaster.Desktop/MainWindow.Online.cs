@@ -160,7 +160,7 @@ public partial class MainWindow
             // the room exists, so a failed start leaves the saved game's players untouched.
             if (s.Game is { } live && live.State.Players.Count > 0) live.Execute(CommandLog.Prepare(new SetPlayers(new List<PlayerDef>()), live.State, s));
             _transport = new RelayTransport(client, key);
-            _host = new HostSession(s, new IntentExecutor(s, _phases!), _transport, password, code, draft, PostToUi);
+            _host = new HostSession(s, new IntentExecutor(s, _phases!) { History = _history }, _transport, password, code, draft, PostToUi);
             _host.SeatsChanged += UpdateOnlineUi;
             _host.ConnectionChanged += UpdateOnlineUi;
             _onlineCode = draft.Code;

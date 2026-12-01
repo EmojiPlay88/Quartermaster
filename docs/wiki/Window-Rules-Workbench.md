@@ -136,7 +136,7 @@ A grid of reinforcement and withdrawal rows, with **Add**, **Remove**, **Move Up
 
 There is no screenshot of this tab yet.
 
-At the top, **The game ends after turn** and **Last stage** (each with a number; the box must be ticked for it to apply). On the left, **Victory conditions, in order** with **Add**, **Remove**, **Move Up** and **Move Down**. For the selected condition: **Condition (true ends the game, for example Score >= 10)** with a live result, **Side:**, **Message:**, and **Checked in (phase names, comma-separated; blank = every phase)**. Problems show at the bottom. See [The last turn and victory](Making-a-Rules-Pack#the-last-turn-and-victory).
+At the top, **The game ends after turn** and **Last stage** (each with a number; the box must be ticked for it to apply), and **Confirm before the game ends** (a player confirms or cancels the end before anything hidden is shown). On the left, **Victory conditions, in order** with **Add**, **Remove**, **Move Up** and **Move Down**. For the selected condition: **Condition (true ends the game, for example Score >= 10)** with a live result, **Side:**, **Message:**, and **Checked in (phase names, comma-separated; blank = every phase)**. Problems show at the bottom. See [The last turn and victory](Making-a-Rules-Pack#the-last-turn-and-victory).
 
 ## Alerts tab
 
