@@ -56,7 +56,7 @@
 - [ ] Workbench End-of-game tab check box; wiki `Window-Phases.md`, `Making-a-Rules-Pack.md`, `Playing-With-Others.md`.
 - [ ] Run Desktop tests (headless); commit.
 
-### Task 5: Reviews, PR, CNA suite
+### Task 5: Reviews, PR, private rules-pack suite
 
 - [ ] Per-task review; opus final review (correctness, masking leaks, undo, online/guest); one fix wave; re-review.
 - [ ] Push, PR, CI green on 3 OSes; private pack suite against the worktree.
