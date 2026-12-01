@@ -289,7 +289,7 @@ public static class PlayerView
             if (_pack.PropertyByName(property ?? "") is not { } def) return true;
             if (_privatePlaces.Contains(def.Id)) return true;
             if (holder == null) return false;
-            return _pack.HolderByName(holder) is not { } h || ValueHidden(LedgerKey.Holder(h.Id), def.Id, out _);
+            return _pack.HolderByRef(holder) is not { } h || ValueHidden(LedgerKey.Holder(h.Id), def.Id, out _);
         }
 
         /// <summary>

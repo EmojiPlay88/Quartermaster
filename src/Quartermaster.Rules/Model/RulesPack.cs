@@ -150,6 +150,9 @@ public sealed record RulesPack
     public TableDef? TableByName(string name) => Tables.FirstOrDefault(t => Eq(t.Name, name));
     public PropertyDef? PropertyByName(string name) => Properties.FirstOrDefault(p => Eq(p.Name, name));
     public HolderDef? HolderByName(string name) => Holders.FirstOrDefault(h => Eq(h.Name, name));
+    /// <summary>B14: the holder a keyed() holder argument names: the holder of that display name (any case, as <see cref="HolderByName"/>),
+    /// else the holder of that exact id. Name first, so a pack written for the bare-name form reads what it always read.</summary>
+    public HolderDef? HolderByRef(string nameOrId) => HolderByName(nameOrId) ?? Holders.FirstOrDefault(h => h.Id == nameOrId);
 
     /// <summary>Finds an entity by exact id. Supported: PropertyDef, HolderDef, TableDef, FormulaDef, RuleRef, SideDef, PhaseDef, AlertDef, ScheduleRow, VictoryCondition.</summary>
     public T? ById<T>(string id) where T : class

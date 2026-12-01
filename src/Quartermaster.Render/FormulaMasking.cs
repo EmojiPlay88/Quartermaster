@@ -364,7 +364,7 @@ public static class FormulaMasking
         {
             if (pack.PropertyByName(r.Property ?? "") is not { } def) return true;   // fail closed
             if (PrivatePlace(def)) return true;
-            if (r.Holder != null) return pack.HolderByName(r.Holder) is not { } h || holderHidden(h.Id, def);
+            if (r.Holder != null) return pack.HolderByRef(r.Holder) is not { } h || holderHidden(h.Id, def);
             if (def.Scope == PropertyScope.Pieces || (def.Scope == PropertyScope.Both && pieceId != null)) return unitHidden(def.Id);   // the run piece's value
             return false;   // the Global holder's value of a Public or Private non-place property: public, as a Global binding
         }
