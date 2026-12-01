@@ -381,7 +381,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
         if (sides == null || sides.Count == 0) return IntentResult.Refused(PhaseController.EndSpectatorText);
         string? why;
         using (c.ActingFor(held, who, _own))
-            why = end ? c.ConfirmEnd() : History is { } h ? c.CancelEnd(() => h.CanUndo, h.Undo, h.Redo) : PhaseController.EndCancelBlockedText;
+            why = end ? c.ConfirmEnd() : History is { } h ? c.CancelEnd(() => h.CanUndo, h.Undo) : PhaseController.EndCancelBlockedText;
         return why == null ? IntentResult.Done() : IntentResult.Refused(why);
     }
 

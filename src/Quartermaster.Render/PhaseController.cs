@@ -925,21 +925,16 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     /// <see cref="HistoryController"/>), so the log and guests see an ordinary undo.
     /// </summary>
     /// <returns>Null when cancelled; else <see cref="NoEndPendingText"/> or <see cref="EndCancelBlockedText"/>.</returns>
-    public string? CancelEnd(Func<bool> canUndo, Action undo) => CancelEnd(canUndo, undo, null);
-
-    /// <summary>As <see cref="CancelEnd(Func{bool}, Action)"/>; only the action that proposed the end is undone. When later steps were made
-    /// after it (the end answered Later), the undo is redone with <paramref name="redo"/> and <see cref="EndCancelLaterStepsText"/> is
-    /// returned, so nobody's later work (or dice) is thrown away by a Cancel.</summary>
-    public string? CancelEnd(Func<bool> canUndo, Action undo, Action? redo)
+    public string? CancelEnd(Func<bool> canUndo, Action undo)
     {
-        if (s.Game?.State is not { EndPending: not null, GameOver: null }) return NoEndPendingText;
+        if (s.Game is not { State: { EndPending: not null, GameOver: null } } g) return NoEndPendingText;
         if (!Decides) return IntentExecutor.HostOnlyText;
+        // Only the action that proposed the end is undone: with later steps on top (the end answered Later), refuse rather than throw
+        // away a player's work or dice.
+        if (g.Actions.Count == 0 || !g.Log.Skip(g.Actions[^1].Start).Any(x => x is ProposeEnd)) return EndCancelLaterStepsText;
         if (!canUndo()) return EndCancelBlockedText;
-        var before = s.Game.Actions.Count;
         undo();
-        if (s.Game.State.EndPending == null) return null;
-        if (s.Game.Actions.Count < before) redo?.Invoke();   // the top action was a later step: put it back
-        return redo == null ? EndCancelBlockedText : EndCancelLaterStepsText;
+        return g.State.EndPending == null ? null : EndCancelBlockedText;
     }
 
     /// <summary>The refusal of a Cancel when steps were made after the end was proposed.</summary>
