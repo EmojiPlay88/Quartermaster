@@ -337,6 +337,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
     {
         if (s.Rules is not { Phases.Count: > 0 } pack) return IntentResult.Refused("This game has no phases; only the host can change the turn.");
         if (s.Game?.State is { GameOver: not null }) return IntentResult.Refused(PhaseController.GameOverText);
+        if (s.Game?.State is { EndPending: not null }) return IntentResult.Refused(PhaseController.EndPendingText);
         if (PhaseGate(sides) is { } why) return IntentResult.Refused(why);
         // The host checks every guest intent: another side's open answer holds the press (the text names the side, never what it answers).
         if (s.Game!.State is { } st && PhaseController.OpenAskFor(st, sides) is { } open && Sequencer.Current(pack, st) is { } cur
@@ -380,7 +381,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
         if (sides == null || sides.Count == 0) return IntentResult.Refused(PhaseController.EndSpectatorText);
         string? why;
         using (c.ActingFor(held, who, _own))
-            why = end ? c.ConfirmEnd() : History is { } h ? c.CancelEnd(() => h.CanUndo, h.Undo) : PhaseController.EndCancelBlockedText;
+            why = end ? c.ConfirmEnd() : History is { } h ? c.CancelEnd(() => h.CanUndo, h.Undo, h.Redo) : PhaseController.EndCancelBlockedText;
         return why == null ? IntentResult.Done() : IntentResult.Refused(why);
     }
 

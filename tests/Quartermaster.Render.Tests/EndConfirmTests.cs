@@ -142,14 +142,28 @@ public class EndConfirmTests : IDisposable
     }
 
     [Fact]
-    public void Cancel_undoes_later_actions_too()
+    public void Cancel_refused_after_later_steps_and_keeps_them()
     {
         var t = Make(true, null, RedRiver);
-        var before = ProposeOnEntry(t);
-        t.Port.Chat("hm");   // an action after the proposal
+        ProposeOnEntry(t);
+        t.Port.Chat("hm");   // a step after the proposal (the end answered Later)
+        var actions = t.S.Game!.Actions.Count;
+        Assert.Equal(PhaseController.EndCancelLaterStepsText, t.Port.AnswerEnd(false));
+        Assert.NotNull(t.S.Game.State.EndPending);
+        Assert.Equal(actions, t.S.Game.Actions.Count);
+        Assert.Contains(t.S.Game.State.Log, l => l.Text.Contains("hm"));
+        t.Port.Undo();   // the player undoes the later step, then cancels
         Assert.Null(t.Port.AnswerEnd(false));
-        Assert.Null(t.S.Game!.State.EndPending);
-        Assert.Equal(before, t.S.Game.State.Position);
+        Assert.Null(t.S.Game.State.EndPending);
+    }
+
+    [Fact]
+    public void Guest_next_phase_refused_while_pending()
+    {
+        var t = Make(true, null, RedRiver);
+        ProposeOnEntry(t);
+        var x = new IntentExecutor(t.S, t.C) { History = t.H };
+        Assert.Equal(PhaseController.EndPendingText, x.Execute("p1", new HashSet<string> { "red" }, new NextPhaseIntent()).Message);
     }
 
     [Fact]

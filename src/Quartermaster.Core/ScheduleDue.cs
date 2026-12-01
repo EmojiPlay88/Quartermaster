@@ -84,7 +84,8 @@ public static class ScheduleDue
     /// schedule, the model and the sides' ids, so repeated calls on one state return the same list. Each filter text is parsed once per
     /// pack; one side map and one set of aggregate indexes serve every row; an Arrive or Return row visits only the pieces on its zone map.
     /// A direct edit of a piece that bypasses <see cref="GameState.Apply"/> and keeps the piece count is not seen (apply a command).
-    /// Not thread-safe for one state object.</remarks>
+    /// Edits made in place to a module model or to a view's side lists are not seen either. The list and its rows are shared by every
+    /// caller: never cast and change them. Not thread-safe for one state object.</remarks>
     public static IReadOnlyList<DueRow> For(RulesPack pack, GameState s, ModuleModel? model, IReadOnlySet<string>? sides)
     {
         if (s.GameOver != null || s.Position is not { } pos || pack.Schedule is not { Count: > 0 } rows) return Array.Empty<DueRow>();
@@ -138,7 +139,7 @@ public static class ScheduleDue
                     if (e != null && NamesOf(e) is { } names)
                     {
                         // A filter that only compares name() with texts: the pieces of those names, in the state's order.
-                        found = pool.Named(names).Where(p => leave ? p.MapId != zone : p.MapId == zone);
+                        found = pool.Named(names).Where(p => leave ? zone == null || p.MapId != zone : p.MapId == zone);
                     }
                     else
                     {
@@ -190,7 +191,9 @@ public static class ScheduleDue
                 _byName = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
                 for (var i = 0; i < All.Count; i++)
                 {
-                    var n = PieceInfo.Name(All[i]);
+                    string n;
+                    try { n = PieceInfo.Name(All[i]) ?? ""; }
+                    catch (Exception) { continue; }   // as a filter that fails on a piece: no match
                     if (!_byName.TryGetValue(n, out var l)) _byName[n] = l = new List<int>();
                     l.Add(i);
                 }

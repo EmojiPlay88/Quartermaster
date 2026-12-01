@@ -225,6 +225,15 @@ sealed partial class MainForm
     /// <summary>The WinForms side of <see cref="PhaseRunDispatch"/>: its modal dialogs, formula windows and status line.</summary>
     sealed class PhaseUi(MainForm f) : IPhaseUi
     {
+        /// <summary>B12 #114: Yes = End the game, No = Cancel (undo), Cancel = Later.</summary>
+        public Task<bool?> AskEnd(EndAsk ask)
+        {
+            if (Program.Smoke) return Task.FromResult<bool?>(null);
+            var r = MessageBox.Show(f, ask.Message + " Yes: End the game. No: Cancel (undo). Cancel: Later.", "End of the game",
+                MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button3);
+            return Task.FromResult<bool?>(r switch { DialogResult.Yes => true, DialogResult.No => false, _ => null });
+        }
+
         public Task<bool> ConfirmOpenDecisions(IReadOnlyList<Decision> open)
         {
             if (Program.Smoke)

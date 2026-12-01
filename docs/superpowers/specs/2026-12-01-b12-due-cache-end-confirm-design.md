@@ -61,9 +61,13 @@ stage played), the authority (host, solo, hot-seat) records a **`ProposeEnd`** c
 - Next Phase while pending asks again; `ActOnSchedule` and Next Phase are refused with `EndPendingText`.
 - **End the game** (`IActionPort.AnswerEnd(true)`) executes `EndGame` with the pending result (one action, `End the game`): the reveal
   happens only now. `EndGame` clears `EndPending`.
-- **Cancel** (`AnswerEnd(false)`) undoes actions until `EndPending` is null (normally one: the Next Phase press that proposed the end,
-  which also holds the start entries that did not run). The record that made the condition true stays (it was an earlier action); the
-  player fixes or undoes it with Undo, and the next Next Phase checks again. A plain Undo does the same.
+- **Cancel** (`AnswerEnd(false)`) undoes the one action that proposed the end (the Next Phase press, which also holds the start
+  entries that did not run). If steps were made after it (the end answered Later), the undo is redone and Cancel is refused with
+  `EndCancelLaterStepsText` (review fix: a Cancel never throws away later work or dice); the player undoes those first. The record that
+  made the condition true stays (it was an earlier action); Undo takes it back, and the next Next Phase checks again.
+- The pending result text (`Game end pending: {text}`, the log line and `EndAsk`) is public: it tells every player the condition was
+  met, which is what the confirm must name. Nothing else is revealed.
+- The WinForms app asks with a Yes/No/Cancel message box (End / Cancel / Later).
 - Hot-seat: the player at the screen answers (any seat; the confirm is a table decision, not a side's phase action).
 - Online: a guest's answer is a new `EndAnswerIntent(bool End)`; the host runs it for any guest holding a side (refused for a spectator
   with no side). The host's `IntentExecutor.Undo` hook (wired to its `HistoryController`) performs Cancel; guests are then sent the

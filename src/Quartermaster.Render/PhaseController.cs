@@ -925,19 +925,25 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     /// <see cref="HistoryController"/>), so the log and guests see an ordinary undo.
     /// </summary>
     /// <returns>Null when cancelled; else <see cref="NoEndPendingText"/> or <see cref="EndCancelBlockedText"/>.</returns>
-    public string? CancelEnd(Func<bool> canUndo, Action undo)
+    public string? CancelEnd(Func<bool> canUndo, Action undo) => CancelEnd(canUndo, undo, null);
+
+    /// <summary>As <see cref="CancelEnd(Func{bool}, Action)"/>; only the action that proposed the end is undone. When later steps were made
+    /// after it (the end answered Later), the undo is redone with <paramref name="redo"/> and <see cref="EndCancelLaterStepsText"/> is
+    /// returned, so nobody's later work (or dice) is thrown away by a Cancel.</summary>
+    public string? CancelEnd(Func<bool> canUndo, Action undo, Action? redo)
     {
         if (s.Game?.State is not { EndPending: not null, GameOver: null }) return NoEndPendingText;
         if (!Decides) return IntentExecutor.HostOnlyText;
-        for (var i = 0; i < 1000 && s.Game?.State.EndPending != null; i++)
-        {
-            if (!canUndo()) break;
-            var before = s.Game.Actions.Count;
-            undo();
-            if (s.Game.Actions.Count >= before) break;   // the history refused (busy, a sent turn): stop rather than spin
-        }
-        return s.Game?.State.EndPending == null ? null : EndCancelBlockedText;
+        if (!canUndo()) return EndCancelBlockedText;
+        var before = s.Game.Actions.Count;
+        undo();
+        if (s.Game.State.EndPending == null) return null;
+        if (s.Game.Actions.Count < before) redo?.Invoke();   // the top action was a later step: put it back
+        return redo == null ? EndCancelBlockedText : EndCancelLaterStepsText;
     }
+
+    /// <summary>The refusal of a Cancel when steps were made after the end was proposed.</summary>
+    public const string EndCancelLaterStepsText = "Steps were made after the game end was proposed: undo them first, then cancel the end.";
 
     private static readonly System.Text.RegularExpressions.Regex VictoryNumber = new(@"^Victory condition (\d+) ");
 

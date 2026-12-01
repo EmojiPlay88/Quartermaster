@@ -145,4 +145,36 @@ public class ScheduleDuePerfTests(ITestOutputHelper output)
         }
         return Flat(res.OrderBy(r => r.Due.Row.Turn).ThenBy(r => r.Stage).ThenBy(r => r.Phase).Select(r => r.Due));
     }
+
+    /// <summary>Review cases: two counters of one name, an <c>or</c> of two real names (state order kept), a Leave row without a zone map
+    /// over a counter with no map, and a filter that does not parse (matches nothing).</summary>
+    [Fact]
+    public void Same_rows_as_the_reference_on_edge_cases()
+    {
+        var pk = Pack(0) with
+        {
+            Schedule = new()
+            {
+                new ScheduleRow { Id = "dup", Turn = 1, PhaseId = "A", Piece = "name() == \"North twin\"", ZoneMapId = "Box" },
+                new ScheduleRow { Id = "or", Turn = 1, PhaseId = "A", Piece = "name() == \"North b\" or name() == \"north A\"", ZoneMapId = "Box" },
+                new ScheduleRow { Id = "away", Turn = 1, PhaseId = "A", Piece = "name() == \"North stray\"", Action = ScheduleAction.Leave },
+                new ScheduleRow { Id = "bad", Turn = 1, PhaseId = "A", Piece = "name( ==", ZoneMapId = "Box" },
+            },
+        };
+        var s = new GameState { GameId = "g" };
+        s.Apply(new AdvancePhase(null, new PhasePosition(2, 1, "A", 0), "", "Arrivals"));
+        Add(s, "t1", "North twin", "Box");
+        Add(s, "a", "North A", "Box");
+        Add(s, "t2", "North twin", "Box");
+        Add(s, "b", "North b", "Box");
+        Add(s, "x", "North stray", "Main");
+        s.Pieces["x"].MapId = null!;   // a counter with no map (hand-edited data)
+        foreach (var sides in new IReadOnlySet<string>?[] { null, new HashSet<string> { "north" } })
+            Assert.Equal(Reference(pk, s, sides), Flat(ScheduleDue.For(pk, s, null, sides)));
+        var due = ScheduleDue.For(pk, s, null, null);
+        Assert.Equal(new[] { "t1", "t2" }, due.Single(d => d.Row.Id == "dup").PieceIds);
+        Assert.Equal(new[] { "a", "b" }, due.Single(d => d.Row.Id == "or").PieceIds);
+        Assert.Equal(new[] { "x" }, due.Single(d => d.Row.Id == "away").PieceIds);
+        Assert.Empty(due.Single(d => d.Row.Id == "bad").PieceIds);
+    }
 }

@@ -241,7 +241,7 @@ public sealed class GameState
                 Log.Add(LogBuilder.Line(this, LogKind.Turn, "Game over: " + GameOver.Text, eg.Who, eg.At));
                 break;
             case ProposeEnd pe:
-                if (GameOver != null) break;
+                if (GameOver != null || EndPending != null) break;
                 EndPending = new GameOverState(pe.Text ?? "", pe.Winners?.Where(w => w != null).ToList(), pe.VictoryId, Position);
                 Log.Add(LogBuilder.Line(this, LogKind.Turn, "Game end pending: " + EndPending.Text, pe.Who, pe.At));
                 break;
