@@ -12,6 +12,30 @@ public class PairKeyValuesTests
     private const string Sep = "\u001F";
     private static string K(string a, string b) => a + Sep + b;
 
+    [Fact]
+    public void Typed_pair_key_tries_every_comma()
+    {
+        // B21 fix M2: a row key may hold a comma
+        var pack = Pack();
+        pack = pack with
+        {
+            Tables = pack.Tables.Select(t => t.Id == "t-hulls" ? t with { RowKeys = new() { "Barge, large", "Raft", "Keelboat" } } : t)
+                .Append(new TableDef { Id = "t-a", Name = "A", Kind = TableKind.OneD, RowKeys = new() { "x", "x, y" }, Cells = new() { new() { "1" }, new() { "2" } } })
+                .Append(new TableDef { Id = "t-b", Name = "B", Kind = TableKind.OneD, RowKeys = new() { "y, z", "z" }, Cells = new() { new() { "1" }, new() { "2" } } })
+                .ToList(),
+            Properties = pack.Properties.Append(new PropertyDef { Id = "p-ab", Name = "Ab", Scope = PropertyScope.Holders, KeyedBy = "table:t-a, table:t-b" }).ToList(),
+        };
+        var plan = pack.ById<PropertyDef>("p-plan")!;
+        Assert.Equal(K("3", "Barge, large"), KeyedValues.NormaliseStored(pack, null, plan, "3, barge, large"));
+        Assert.Equal(K("3", "Raft"), KeyedValues.NormaliseStored(pack, null, plan, "3, Raft"));
+        Assert.Equal("second key: no row \"Sloop\" in table \"Hull types\"",
+            Assert.Throws<EvalError>(() => KeyedValues.NormaliseStored(pack, null, plan, "3, Sloop")).Message);
+        // "x, y, z" reads as (x, "y, z") or ("x, y", z): refused, never a guess
+        Assert.Equal("the key \"x, y, z\" can be split more than one way",
+            Assert.Throws<EvalError>(() => KeyedValues.NormaliseStored(pack, null, pack.ById<PropertyDef>("p-ab")!, "x, y, z")).Message);
+        Assert.Equal(K("x, y", "z"), KeyedValues.NormaliseStored(pack, null, pack.ById<PropertyDef>("p-ab")!, K("x, y", "z")));
+    }
+
     private static RulesPack Pack(params FormulaDef[] formulas)
     {
         var p = PlacesKit.Pack(formulas);

@@ -8,7 +8,8 @@ namespace Quartermaster.Core.Tests;
 /// <summary>B21 #96: runs() periods "phase" and "stages:N", and runs counted per run key (invented Riverland data: ferry crossings at fords).</summary>
 public class RunPeriodCoreTests
 {
-    private static RulesPack Pack(bool block = true) => new()
+    /// <summary>A pack whose formulas use the "phase" period (so run lines record their phase), or (<paramref name="phaseStamps"/> false) none.</summary>
+    internal static RulesPack Pack(bool block = true, bool phaseStamps = true) => new()
     {
         Format = 4,
         Sides = new()
@@ -34,13 +35,14 @@ public class RunPeriodCoreTests
                 Outputs = new() { new FormulaOutput { Target = OutputTarget.Unit, Property = "morale", Op = OutputOp.Add } },
             },
             new FormulaDef { Id = "f-look", Name = "Look", Text = "1", RunKey = "marker(\"Ford\")" },
+            new FormulaDef { Id = "f-count", Name = "Count", Text = phaseStamps ? "runs(\"f-raid\", \"Phase\")" : "runs(\"f-raid\", \"turn\")" },
         },
     };
 
     private static readonly string[] PhaseIds = { "ph-dawn", "ph-a", "ph-b", "ph-dusk" };
     private static readonly string[] PhaseNames = { "Dawn", "Ferry A", "Ferry B", "Dusk" };
 
-    private static GameState S()
+    internal static GameState S()
     {
         var s = new GameState { GameId = "g" };
         s.Apply(new SetPlayers(new[] { new PlayerDef("p1", "Ann", new[] { "red" }), new PlayerDef("p2", "Bob", new[] { "blue" }) }));
@@ -51,7 +53,7 @@ public class RunPeriodCoreTests
         return s;
     }
 
-    private static void At(GameState s, int turn, int repeat, int phase, int inner = 0) =>
+    internal static void At(GameState s, int turn, int repeat, int phase, int inner = 0) =>
         s.Apply(new AdvancePhase(s.Position, new PhasePosition(turn, repeat, PhaseIds[phase], phase) { Inner = inner }, PhaseNames[phase], PhaseNames[phase]));
 
     private static void Run(GameState s, RulesPack pack, string formula, string? piece)
@@ -109,6 +111,38 @@ public class RunPeriodCoreTests
         Assert.Equal(0, N(s, pack, "f-raid", "u1", "phase"));
         Run(s, pack, "f-raid", "u1");
         Assert.Equal(1, N(s, pack, "f-raid", "u1", "phase"));
+    }
+
+    [Fact]
+    public void Run_lines_record_no_phase_when_the_pack_reads_none()
+    {
+        // B21 fix I1/M1: a pack without "phase" or "stages:N" keeps the old line shape (old saves replay, turn hashes match older builds)
+        var pack = Pack(phaseStamps: false);
+        var s = S();
+        At(s, 1, 2, 1, inner: 2);
+        Run(s, pack, "f-raid", "u1");
+        var line = s.Log.Single(e => e.AppliedRun != null);
+        Assert.Null(line.RunPhase);
+        Assert.Null(line.Segment);
+        Assert.DoesNotContain("runPhase", System.Text.Json.JsonSerializer.Serialize(s, QuartermasterJson.Options));
+        Assert.False(RunPeriods.UsesPhaseStamps(pack));
+        Assert.True(RunPeriods.UsesPhaseStamps(Pack()));
+        Assert.True(RunPeriods.UsesPhaseStamps(Pack(phaseStamps: false) with { Phases = Pack().Phases.Select((p, i) => i == 1 ? p with { Condition = "runs(\"f-raid\", \"stages:2\") < 1" } : p).ToList() }));
+    }
+
+    [Fact]
+    public void Old_stamp_of_a_phase_name_two_phases_share_counts_by_stage()
+    {
+        // B21 fix M4: a stamp without a phase id is matched by name only when one phase has that name; else by turn and stage
+        var pack = Pack();
+        pack = pack with { Phases = pack.Phases.Select(p => p.Id == "ph-b" ? p with { Name = "Ferry A" } : p).ToList() };
+        var s = S();
+        At(s, 1, 1, 0);
+        s.Log.Add(new LogEntry(s.Log.Count + 1, LogKind.Formula, "Raid", null, "u1", null, DateTimeOffset.UnixEpoch, 1, "Ferry A") { AppliedRun = "f-raid", Stage = 1 });
+        Assert.Equal(1, N(s, pack, "f-raid", "u1", "phase"));   // Dawn: same turn and stage, the name is not unique
+        At(s, 1, 2, 1);
+        Assert.Equal(0, N(s, pack, "f-raid", "u1", "phase"));
+        Assert.Equal(1, N(s, pack, "f-raid", "u1", "stages:2"));   // placed by its stage (1): one run in stages 1-2
     }
 
     [Fact]

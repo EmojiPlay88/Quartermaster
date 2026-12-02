@@ -1510,7 +1510,8 @@ public static class RulesValidator
             return g;
         }
         var pre = ParseGuard(f.Precondition, "precondition");
-        ParseGuard(f.RunKey, "run key");   // B21 #96
+        if (ParseGuard(f.RunKey, "run key") is { } runKeyAst && ExprFacts.CallsFunction(runKeyAst, "dice"))   // B21 #96
+            Err("run key cannot use dice()");   // worked out after the run's dice are drawn: its roll would be shown, pinned and grouped nowhere
         foreach (var b in f.Bindings) ParseGuard(b.When, $"variable \"{b.Variable}\" only-when");
         foreach (var b in f.Bindings.Where(b => b.Kind == BindingKind.Draw)) ParseGuard(b.DrawCount, $"variable \"{b.Variable}\" draw count");
         foreach (var b in f.Bindings.Where(b => b.Kind != BindingKind.Roll && !string.IsNullOrWhiteSpace(b.DiceCountExpr)))

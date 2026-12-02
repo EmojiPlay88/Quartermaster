@@ -72,17 +72,27 @@ public static class KeyedValues
 
     /// <summary>
     /// B21 #89: a stored (or typed) value key normalised for <paramref name="p"/>: a one-part property as <see cref="NormaliseKey"/>; a pair split at
-    /// <see cref="PairSeparator"/>, else at its last comma (as the Ledger shows it, <c>3, Barge</c>), each part normalised.
+    /// <see cref="PairSeparator"/>, else at the one comma that gives two valid parts (as the Ledger shows it, <c>3, Barge</c>; a key that two
+    /// commas both split validly is refused), each part normalised.
     /// </summary>
     public static string NormaliseStored(RulesPack pack, ModuleModel? model, PropertyDef p, string valueKey)
     {
         if (!KeyedFacts.IsPair(p)) return NormaliseKey(pack, model, p, Value.Of(valueKey ?? ""));
         var text = valueKey ?? "";
-        var at = text.IndexOf(PairSeparator, StringComparison.Ordinal);
-        int len = 1;
-        if (at < 0) { at = text.LastIndexOf(','); }
-        if (at < 0) throw new EvalError("the key needs two parts, as \"first, second\"");
-        return NormaliseKeys(pack, model, p, Value.Of(text.Substring(0, at)), Value.Of(text.Substring(at + len)));
+        var sep = text.IndexOf(PairSeparator, StringComparison.Ordinal);
+        if (sep >= 0) return NormaliseKeys(pack, model, p, Value.Of(text.Substring(0, sep)), Value.Of(text.Substring(sep + 1)));
+        // B21 fix M2: a row key may hold a comma: every comma is tried; exactly one reading must work, else the key is refused
+        string? found = null;
+        EvalError? last = null;
+        for (var at = text.IndexOf(','); at >= 0; at = text.IndexOf(',', at + 1))
+        {
+            string k;
+            try { k = NormaliseKeys(pack, model, p, Value.Of(text.Substring(0, at)), Value.Of(text.Substring(at + 1))); }
+            catch (EvalError ex) { last = ex; continue; }
+            if (found != null && found != k) throw new EvalError($"the key \"{text.Trim()}\" can be split more than one way");
+            found = k;
+        }
+        return found ?? throw last ?? new EvalError("the key needs two parts, as \"first, second\"");
     }
 
     /// <summary>B21 #89: a stored value key as people read it: the two parts of a pair joined by ", "; any other key as it is.</summary>

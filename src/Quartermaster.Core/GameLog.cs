@@ -116,21 +116,23 @@ static class LogBuilder
         if (!string.IsNullOrEmpty(d.Tag)) text += $" ({d.Tag})";
         var kind = d.Tag != null ? LogKind.Calc : d.Source == "formula" ? LogKind.Formula : LogKind.Ledger;
         string? pieceId = LedgerKey.TryParse(d.Key, out var isPiece, out var id) && isPiece ? id : d.PieceId;
-        var e = Stamp(s, Make(s, kind, text, d.Who, d.At, pieceId, sideId: d.SideId), d.AppliedRun, d.RunKey);
+        var e = Stamp(s, Make(s, kind, text, d.Who, d.At, pieceId, sideId: d.SideId), d.AppliedRun, d.RunKey, d.StampPhase);
         return d.SeenBy == null ? e : e with { SeenBy = d.SeenBy.ToList() };
     }
 
     public static LogEntry Line(GameState s, string kind, string text, string? who, DateTimeOffset? at, string? pieceId = null, string? sideId = null,
-        string? formulaId = null, bool error = false, string? appliedRun = null, string? runKey = null) =>
-        Stamp(s, Make(s, kind, text, who, at, pieceId, sideId: sideId, formulaId: formulaId, error: error), appliedRun, runKey);
+        string? formulaId = null, bool error = false, string? appliedRun = null, string? runKey = null, bool stampPhase = false) =>
+        Stamp(s, Make(s, kind, text, who, at, pieceId, sideId: sideId, formulaId: formulaId, error: error), appliedRun, runKey, stampPhase);
 
-    /// <summary>The run stamp (<see cref="LogEntry.AppliedRun"/>, with the current stage; B21 #96: phase id, segment and run key) when the
-    /// command carries one.</summary>
-    static LogEntry Stamp(GameState s, LogEntry e, string? appliedRun, string? runKey = null) =>
+    /// <summary>The run stamp (<see cref="LogEntry.AppliedRun"/>, with the current stage; B21 #96: the run key, and the phase id and segment
+    /// when the command asks for them) when the command carries one.</summary>
+    static LogEntry Stamp(GameState s, LogEntry e, string? appliedRun, string? runKey = null, bool stampPhase = false) =>
         string.IsNullOrWhiteSpace(appliedRun) ? e : e with
         {
-            AppliedRun = appliedRun, Stage = s.Position?.Repeat, RunPhase = s.Position?.PhaseId,
-            Segment = s.Position is { Inner: not 0 } p ? p.Inner : null, RunKey = string.IsNullOrWhiteSpace(runKey) ? null : runKey,
+            AppliedRun = appliedRun, Stage = s.Position?.Repeat,
+            RunPhase = stampPhase ? s.Position?.PhaseId : null,
+            Segment = stampPhase && s.Position is { Inner: not 0 } p ? p.Inner : null,
+            RunKey = string.IsNullOrWhiteSpace(runKey) ? null : runKey,
         };
 
     /// <summary>A line stamped with the given turn and phase instead of the game's current ones (a skipped phase's own place).</summary>

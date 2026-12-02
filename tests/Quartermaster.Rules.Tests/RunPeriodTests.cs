@@ -110,6 +110,14 @@ public class RunPeriodTests
     }
 
     [Fact]
+    public void Run_key_cannot_roll()
+    {
+        // B21 fix M3: the run key is worked out after the run's dice are drawn
+        var p = Pack() with { Formulas = new() { new FormulaDef { Id = "f-ford", Name = "Ford", Text = "1", RunKey = "concat(\"k\", dice(1, 6))" } } };
+        Assert.Contains(RulesValidator.Validate(p), i => i.Severity == RulesIssueSeverity.Error && i.Message == "Formula \"Ford\": run key cannot use dice()");
+    }
+
+    [Fact]
     public void Run_key_round_trips_and_is_omitted_when_null()
     {
         var f = new FormulaDef { Id = "f-ford", Name = "Ford", Text = "1", RunKey = "hex()" };

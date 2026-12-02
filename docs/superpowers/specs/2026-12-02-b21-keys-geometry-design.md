@@ -14,7 +14,7 @@ and keep their bytes. Invented test data only (Riverland names as in earlier bat
   "Relation = Key")`: the last text argument names an attachment relation. Arity becomes (1, 3) and (0, 2). Without it the functions are
   unchanged (the organisation chart).
 - **Meaning** (decided): ledger values are numbers, so a relation is two Units properties: `Relation` on the attached counter (for example
-  `Attached to`) holds a number that names its parent, and `Key` on the parent (for example `HQ number`) holds the same number. The call
+  `AttachedTo`) holds a number that names its parent, and `Key` on the parent (for example `HqNumber`) holds the same number. The call
   totals every counter of the game, on any map or off-map, whose filter holds, that **has a stored value** of `Relation` (`has()`; an unset
   value never attaches) and whose value equals the evaluated counter's `Key` (its ledger value, else its Default; computed allowed). The
   key must be a whole number (`{piece}'s {Key} must be a whole number to name its attached counters`). The evaluated counter counts only if
@@ -37,8 +37,8 @@ and keep their bytes. Invented test data only (Riverland names as in earlier bat
 - **Validator** (tails on the aggregate's prefix): `{fn}() relation must read "Relation = Key"`; `{fn}() relation names unknown property
   "{p}"`; `{fn}() relation needs piece properties, not "{p}"`; `{fn}() relation cannot use keyed property "{p}"`; `{fn}() relation
   "{p}" is computed; a counter is attached by a stored value`.
-- **Docs.** Formula-Reference (attached functions), Making-a-Rules-Pack recipe "Units attached to a headquarters" (`Attached to`,
-  `HQ number`, `Ferry company`), the error table.
+- **Docs.** Formula-Reference (attached functions), Making-a-Rules-Pack recipe "Units attached to a headquarters" (`AttachedTo`,
+  `HqNumber`, `Ferry company`), the error table.
 
 ## #89 Keyed properties with a key of two parts (decided)
 

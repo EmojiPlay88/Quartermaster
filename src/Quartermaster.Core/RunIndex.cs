@@ -111,14 +111,29 @@ internal static class RunIndex
         };
     }
 
-    /// <summary>B21 #96: a run in the phase (and segment) of <paramref name="pos"/>; an older stamp has no phase id: its logged phase name is
-    /// compared, and its segment is not known.</summary>
+    /// <summary>B21 #96: a run in the phase (and segment) of <paramref name="pos"/>, matched by phase id. A stamp without one (written before
+    /// B21, or by a pack that did not read phases then) is matched by its logged phase name when exactly one phase of the pack has that name;
+    /// otherwise it counts in every phase of its turn and stage (its segment is not known either).</summary>
     private static bool SamePhase(RulesPack pack, Stamp r, PhasePosition? pos)
     {
         if (pos == null) return r.PhaseId == null && r.PhaseName == null;
         if (r.PhaseId != null) return r.PhaseId == pos.PhaseId && (r.Segment ?? 0) == pos.Inner;
-        var name = pack.Phases?.FirstOrDefault(p => p != null && p.Id == pos.PhaseId)?.Name;
-        return name != null && string.Equals(r.PhaseName, name, StringComparison.Ordinal);
+        var index = UniqueByName(pack, r.PhaseName);
+        return index < 0 || pack.Phases[index].Id == pos.PhaseId;
+    }
+
+    /// <summary>The index of the one phase named <paramref name="name"/>; -1 when none or several have that name.</summary>
+    private static int UniqueByName(RulesPack pack, string? name)
+    {
+        if (name == null || pack.Phases == null) return -1;
+        int found = -1;
+        for (int i = 0; i < pack.Phases.Count; i++)
+            if (pack.Phases[i] != null && pack.Phases[i].Name == name)
+            {
+                if (found >= 0) return -1;
+                found = i;
+            }
+        return found;
     }
 
     /// <summary>B21 #96: the stage's number in play order, (turn − 1) × C + slot: the repeat inside the block, 1 before it, C after it.
@@ -127,7 +142,7 @@ internal static class RunIndex
     {
         if (turn == null) return null;
         var index = phaseId != null ? pack.Phases.FindIndex(p => p != null && p.Id == phaseId)
-            : phaseName != null ? pack.Phases.FindIndex(p => p != null && p.Name == phaseName) : -1;
+            : UniqueByName(pack, phaseName);   // an older stamp: by its phase name when unique, else by its stage
         int slot;
         if (index >= 0 && index < block.First) slot = 1;
         else if (index > block.Last) slot = block.Count;

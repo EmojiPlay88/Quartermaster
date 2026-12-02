@@ -1016,7 +1016,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         // A run with any output or effect logs its working itself (FormulaRunner.Commands: on its first own write, else on a line of its own).
         if (trace.Outputs.Count > 0 || (trace.Effects?.Count ?? 0) > 0 || string.IsNullOrWhiteSpace(trace.Working)) return;
         Exec(new AddLogLine(LogKind.Calc, $"{unit}: {trace.Working}" + (tag == null ? "" : $" ({tag})"), trace.PieceId, SideId: Stamp(),
-            FormulaId: trace.Formula.Id) { AppliedRun = trace.Formula.Id, RunKey = trace.RunKey, SeenBy = trace.AggregateSeenBy });   // B11: who saw its aggregates
+            FormulaId: trace.Formula.Id) { AppliedRun = trace.Formula.Id, RunKey = trace.RunKey, StampPhase = trace.StampPhase, SeenBy = trace.AggregateSeenBy });   // B11: who saw its aggregates
     }
 
     private string? UnitName(string? pieceId) =>

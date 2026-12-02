@@ -163,8 +163,9 @@ public static class NativeSave
             foreach (var c in f.Log) replay.Apply(c);
             if (JsonSerializer.Serialize(replay, QuartermasterJson.Options) != JsonSerializer.Serialize(f.Snapshot, QuartermasterJson.Options))
             {
-                // Tolerated differences only, keeping the replayed state: format-5 saves predate LedgerEntry.Turn/Phase, and saves made
-                // before calc lines were stamped have no LogKind.NoWorking formula id on reducer-written summary lines.
+                // Tolerated differences only, keeping the replayed state: format-5 saves predate LedgerEntry.Turn/Phase, saves made
+                // before calc lines were stamped have no LogKind.NoWorking formula id on reducer-written summary lines, and (B21) a run
+                // line's phase id and segment may be recorded on one side only.
                 if (Normalized(replay, f.Format < 6) != Normalized(f.Snapshot, f.Format < 6)) { why = "replay mismatch"; return false; }
                 session.ReplaceState(replay);
             }
@@ -178,7 +179,9 @@ public static class NativeSave
     {
         var copy = s.DeepClone();
         if (stripTurns) copy.LedgerHistory = copy.LedgerHistory.Select(e => e with { Turn = null, Phase = null }).ToList();
-        copy.Log = copy.Log.Select(l => l.FormulaId == LogKind.NoWorking ? l with { FormulaId = null } : l).ToList();
+        copy.Log = copy.Log.Select(l => l.FormulaId == LogKind.NoWorking ? l with { FormulaId = null } : l)
+            .Select(l => l.RunPhase == null && l.Segment == null ? l : l with { RunPhase = null, Segment = null })   // B21: derived from the position; another build may not record them
+            .ToList();
         return JsonSerializer.Serialize(copy, QuartermasterJson.Options);
     }
 }

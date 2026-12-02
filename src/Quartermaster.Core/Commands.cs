@@ -67,6 +67,11 @@ public sealed record LedgerDelta(string Key, string PropertyId, double Before, d
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RunKey { get; init; }
 
+    /// <summary>B21 fix I1: the run stamp also records the phase id and segment (the pack reads them: <c>RunPeriods.UsesPhaseStamps</c>).
+    /// Omitted when false, so commands of other packs and older builds replay to the old line shape.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StampPhase { get; init; }
+
     /// <summary>The value key of a keyed property (B6: a hex name, a turn number or a table row key): when set, the reducer writes
     /// <see cref="GameState.Keyed"/> instead of <see cref="GameState.Ledgers"/>. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -143,6 +148,10 @@ public sealed record AddLogLine(string Kind, string Text, string? PieceId = null
     /// <summary>B21 #96: the applied run's key (<c>FormulaDef.RunKey</c>), stamped with <see cref="AppliedRun"/>. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RunKey { get; init; }
+
+    /// <summary>B21 fix I1: as <see cref="LedgerDelta.StampPhase"/>. Omitted when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StampPhase { get; init; }
 
     /// <summary>B11: on a run's working line, the sides (pack order) whose alliance saw every piece aggregate of the run
     /// (<see cref="FormulaTrace.AggregateSeenBy"/>), so <see cref="PlayerView"/> shows them the working. Omitted when null.</summary>

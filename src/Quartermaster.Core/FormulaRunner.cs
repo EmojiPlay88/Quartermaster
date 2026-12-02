@@ -108,6 +108,9 @@ public sealed record FormulaTrace(FormulaDef Formula, IReadOnlyList<VariableStat
     /// none, or on a player view that may not work it out. <see cref="FormulaRunner.Commands"/> stamps it with the applied run.</summary>
     public string? RunKey { get; init; }
 
+    /// <summary>B21 fix I1: the run's stamp records its phase id and segment (the pack reads them, <see cref="RunPeriods.UsesPhaseStamps"/>).</summary>
+    public bool StampPhase { get; init; }
+
     /// <summary>B17 #82: the working parts of the effects whose own condition was false (<c>{action} {target}: skipped</c>, output order),
     /// at the end of the acting side's working. Empty when none.</summary>
     public IReadOnlyList<string> SkippedParts { get; init; } = Array.Empty<string>();
@@ -851,7 +854,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             catch (EvalError ex) { throw new EvalError("Run key: " + ex.Message); }
         }
         return new(formula, states, result, working, outputs, null, rolls, run.RollsByKey)
-            { Calc = calc, Effects = effects, Reveals = reveals, Draws = draws, SkippedParts = skippedParts, RunKey = runKey };
+            { Calc = calc, Effects = effects, Reveals = reveals, Draws = draws, SkippedParts = skippedParts, RunKey = runKey, StampPhase = RunPeriods.UsesPhaseStamps(_pack) };
     }
 
     /// <summary>B9 #55: a draw's part of the acting side's working: "{Var} = {k}".</summary>
@@ -1038,7 +1041,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         {
             // The first own line records the applied run (runs(), spec #71): exactly one stamped line per run.
             list.Add(new LedgerDelta(o.Key, o.PropertyId, o.Before, o.After, "formula", t.Formula.Id, t.Formula.RuleRefId, note, working, Tag: tag,
-                Subject: subject, PieceId: t.PieceId, SideId: sideId) { AppliedRun = first ? t.Formula.Id : null, RunKey = first ? t.RunKey : null, ValueKey = o.ValueKey, SeenBy = t.AggregateSeenBy });
+                Subject: subject, PieceId: t.PieceId, SideId: sideId) { AppliedRun = first ? t.Formula.Id : null, RunKey = first ? t.RunKey : null, StampPhase = first && t.StampPhase, ValueKey = o.ValueKey, SeenBy = t.AggregateSeenBy });
             first = false;
         }
         // A Piece (or Placed) write is the target's line: keyed on it, stamped with its side, subject its real name, working "{formula}: {part}".
@@ -1071,7 +1074,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         // With no own line, the run's working (and its run stamp) goes on a line of its own, on the run piece, for the acting side.
         if (own.Count == 0 && (onPieces.Count + onPlaced.Count > 0 || effects.Count > 0))
             list.Add(new AddLogLine(LogKind.Calc, $"{subject ?? t.Formula.Name}: {working}" + (tag == null ? "" : $" ({tag})"), t.PieceId,
-                SideId: sideId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, RunKey = t.RunKey, SeenBy = t.AggregateSeenBy });
+                SideId: sideId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, RunKey = t.RunKey, StampPhase = t.StampPhase, SeenBy = t.AggregateSeenBy });
         // Removals last: a delete line is stamped with the removed piece's side (its owner keeps it, other sides drop it).
         foreach (var e in effects.Where(e => e.Kind == PieceEffectKind.Remove))
             list.Add(e.ToMapId == null

@@ -50,6 +50,33 @@ public static class RunPeriods
         return outer[0];
     }
 
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<RulesPack, object> PhaseStampsMemo = new();
+
+    // runs("id", "phase") / runs("id", "stages:N") as the pack JSON writes it (quotes escaped); case and spaces as the evaluator allows
+    private static readonly System.Text.RegularExpressions.Regex PhasePeriodCall = new(
+        @"runs\s*\(\s*\\""[^,()]*?\\""\s*,\s*\\""\s*(phase|stages\s*:)",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// B21 fix I1/M1: true when some expression of the pack calls <c>runs()</c> with the "phase" or "stages:N" period, the only readers of a
+    /// run line's phase id and segment. Only then do applied runs record them, so a pack that never reads them keeps the line shape of
+    /// older builds (their saves replay to the same state, their turn files hash the same). Worked out once per pack instance from its
+    /// JSON (a false positive only records more).
+    /// </summary>
+    public static bool UsesPhaseStamps(RulesPack pack)
+    {
+        if (pack == null) return false;
+        return (bool)PhaseStampsMemo.GetValue(pack, p =>
+            PhasePeriodCall.IsMatch(System.Text.Json.JsonSerializer.Serialize(p, ScanOptions)));
+    }
+
+    // quotes written as a backslash and a quote (the default encoder writes a unicode escape), so the pattern sees the expression text
+    private static readonly System.Text.Json.JsonSerializerOptions ScanOptions = new(RulesPackIo.JsonOptions)
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        WriteIndented = false,
+    };
+
     /// <summary>The text a run key value is compared by: trimmed text, a number as invariant text.</summary>
     public static string KeyText(Value v) => (v.Kind == ValueKind.Text ? v.Text ?? "" : v.Display()).Trim();
 }
