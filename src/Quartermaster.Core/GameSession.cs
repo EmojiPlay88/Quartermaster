@@ -60,6 +60,14 @@ public sealed class GameSession
     /// <summary>Phase/turn boundaries that can be stepped back to. [0] is always game start (or the load point, see <see cref="StartLabel"/>).</summary>
     public IReadOnlyList<Checkpoint> Checkpoints => _checkpoints;
     public event Action<GameCommand>? Changed;
+
+    /// <summary>
+    /// B17 #97: asked once when an action closes (the last command of a scope, or a one-shot command), with the state after it; a command it
+    /// returns is applied and logged as the action's last command (not through <see cref="Execute"/>), so it is undone, redone and sent with
+    /// the action, and a replay of the log never asks again. Not asked while redoing (the recorded commands replay as they were), for a
+    /// folding command outside a scope, or for a scope that ran nothing. Null = nothing (a game without "default when" properties).
+    /// </summary>
+    public Func<GameState, GameCommand?>? ActionClosing { get; set; }
     public event Action? Rewound;
 
     /// <summary>True while an action scope (<see cref="BeginAction"/>) is open; rewinds are refused then.</summary>
@@ -111,10 +119,23 @@ public sealed class GameSession
     void EndScope()
     {
         if (--_scopeDepth > 0) return;
-        if (_scopeActionOpen) CloseAction();
-        _scopeLabel = null;
-        _scopeActionOpen = false;
-        _scopeSettle = false;
+        // review M7: the action closes and the scope resets even when the closing step throws (the error then reaches the caller)
+        try
+        {
+            if (_scopeActionOpen)
+            {
+                GameCommand? closing = null;
+                try { closing = RunClosing(); }
+                finally { CloseAction(); }
+                if (closing != null) Notify(closing);
+            }
+        }
+        finally
+        {
+            _scopeLabel = null;
+            _scopeActionOpen = false;
+            _scopeSettle = false;
+        }
     }
 
     /// <summary>
@@ -167,9 +188,34 @@ public sealed class GameSession
         State.Apply(c);
         _log.Add(c);
         NoteCheckpoint(c);
-        if (oneShot) CloseAction();
+        GameCommand? closing = null;
+        try
+        {
+            if (oneShot)
+            {
+                try { closing = RunClosing(); }
+                finally { CloseAction(); }   // review M7: never left half-closed
+            }
+        }
+        finally { Notify(c); }   // the command is applied and logged: listeners hear of it whatever the closing step did
+        if (closing != null) Notify(closing);
+    }
+
+    void Notify(GameCommand c)
+    {
         if (_deferDepth > 0) _deferred = c;
         else Changed?.Invoke(c);
+    }
+
+    /// <summary>B17 #97: the <see cref="ActionClosing"/> command, applied and logged into the closing action; null when none.</summary>
+    GameCommand? RunClosing()
+    {
+        if (_redoing || ActionClosing is not { } hook) return null;
+        var extra = hook(State);
+        if (extra == null) return null;
+        State.Apply(extra);
+        _log.Add(extra);
+        return extra;
     }
 
     void ClearPendingCheckpoint() { _cpPending = false; _cpAdvanceName = null; _cpAt = null; }

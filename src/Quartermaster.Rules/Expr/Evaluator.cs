@@ -68,6 +68,10 @@ public interface IEvalContext
     // B7: visibility
     /// <summary>The name of the side answering the run (an ask or sealed run); empty elsewhere.</summary>
     Value AskSide() => Value.Of("");
+    /// <summary>B17 #82: the formula's result, read only by an effect output's condition (<c>FormulaOutput.When</c>).</summary>
+    Value Result() => throw new EvalError(ResultOutsideWhen);
+    /// <summary>The error of <c>result()</c> anywhere but an output's condition.</summary>
+    public const string ResultOutsideWhen = "result() can only be used in an output's condition";
 }
 
 public static class Evaluator
@@ -206,6 +210,8 @@ public static class Evaluator
         "askside",
         // B16: text from parts, pairs of dice
         "concat", "countpairs",
+        // B17: an effect output's condition
+        "result",
     };
 
     /// <summary>Every binary and unary operator the formula language accepts ('-' is both binary and unary).</summary>
@@ -393,6 +399,7 @@ public static class Evaluator
             }
             // B7: visibility
             case "askside": return ctx.AskSide();
+            case "result": return ctx.Result();
             // B16 #90: text from parts
             case "concat":
             {

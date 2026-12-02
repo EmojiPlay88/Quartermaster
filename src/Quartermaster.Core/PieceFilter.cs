@@ -147,7 +147,8 @@ public static class PieceFilter
     /// <summary>Formulas that need a unit (a Unit binding or output, or a Piece or Draw binding limited to the unit's hex) and apply to this piece, ordered by name.</summary>
     public static IReadOnlyList<FormulaDef> FormulasFor(RulesPack pack, PieceInstance p, GameState s, ModuleModel model) =>
         pack.Formulas
-            .Where(f => f.Bindings.Any(b => b.Kind == BindingKind.Unit || (b.Kind is BindingKind.Piece or BindingKind.Draw && b.SameHex)) || f.Outputs.Any(o => o.Target == OutputTarget.Unit))
+            .Where(f => f.OnCounterMenu   // B17 #95: an explicit menu attachment
+                || f.Bindings.Any(b => b.Kind == BindingKind.Unit || (b.Kind is BindingKind.Piece or BindingKind.Draw && b.SameHex)) || f.Outputs.Any(o => o.Target == OutputTarget.Unit))
             .Where(f => Matches(f.AppliesTo, p, s, model, pack))
             .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(f => f.Id, StringComparer.Ordinal)
@@ -172,7 +173,7 @@ public static class PieceFilter
     }
 
     /// <summary>
-    /// layer("name"): the level of the piece's layer of that name (trimmed, case-insensitive; the first match), 0 when the layer is inactive.
+    /// layer("name"): the level of the piece's layer the reference names (B17 #81, <see cref="PieceInfo.FindLayer"/>: name, description or "#N"), 0 when the layer is inactive.
     /// A piece without such a layer is a missing value (as marker()); a layer that follows a property is an error; another side's masked
     /// placeholder in a player view is hidden data.
     /// </summary>
@@ -182,7 +183,7 @@ public static class PieceFilter
         if (s.IsPlayerView && PlayerView.IsPlaceholder(p)) throw new EvalError("layer() cannot be read in this view") { HiddenData = true };
         var (index, def) = PieceInfo.FindLayer(PieceInfo.TypeOf(p), name)
             ?? throw new EvalError($"{(PieceInfo.Name(p)?.Trim() is { Length: > 0 } n ? n : PieceChoices.UnknownName)} has no layer \"{(name ?? "").Trim()}\"") { MissingValue = true };
-        if (def.FollowProperty) throw new EvalError($"Layer \"{def.Name.Trim()}\" follows a property; read the property instead");
+        if (def.FollowProperty) throw new EvalError($"Layer \"{LayerRefs.Label(PieceInfo.TypeOf(p), index)}\" follows a property; read the property instead");
         var (level, active) = TraitState.LayerLevel(def, index < p.TraitStates.Count ? p.TraitStates[index] : "");
         return active ? level : 0;
     }
@@ -254,9 +255,11 @@ public static class PieceFilter
 
     /// <summary>The context a computed property is evaluated in for a piece: the unit filter's (the piece's properties, globals, functions).</summary>
     /// <param name="pending">Values about to be seeded on the piece (see <see cref="MatchesWithPending"/>), read as if already in its ledger.</param>
+    /// <param name="heldDefaults">B11/B17 #94: on a player view, a held side's own piece reads an unset Private value as its Default (as the full
+    /// state does); see <see cref="FilterContext"/>.</param>
     internal static FilterContext PieceContext(PieceInstance p, GameState s, RulesPack pack, AggregateFilters filters,
-        IReadOnlyDictionary<string, double>? pending = null) =>
-        new(p, s, pack, ReferenceEquals(filters.State, s) ? filters.Sides : SideMap(s, pack), filters, pending);
+        IReadOnlyDictionary<string, double>? pending = null, bool heldDefaults = false) =>
+        new(p, s, pack, ReferenceEquals(filters.State, s) ? filters.Sides : SideMap(s, pack), filters, pending, heldDefaults: heldDefaults);
 
     /// <summary>The turn, stage, segment and phase an expression reads: the phase condition's candidate (<see cref="AggregateFilters.At"/>), else the game's.</summary>
     internal static double TurnAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Turn : TurnOf(s);

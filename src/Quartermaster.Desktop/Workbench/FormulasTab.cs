@@ -42,6 +42,8 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
     readonly RuleRefRow _refRow = new();
     readonly WrapPanel _phaseChecks = new();
     readonly CheckBox _groupRoll = new() { Content = "Roll once for the group", Margin = new Thickness(0, 0, 0, 2) };
+    readonly CheckBox _onMenu = new() { Content = "On counter menus", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    internal const string OnMenuTip = "Offer this formula under Calculate on every counter its Applies to matches, even when it binds nothing on the counter; run from a counter it reads that counter (hex(), name()...).";
     readonly FormulaPreview _preview;
     readonly Button _bNew = new() { Content = "New…", Width = 50 }, _bRename = new() { Content = "Rename…", Width = 62 }, _bDel = new() { Content = "Delete", Width = 50 };
     readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -73,6 +75,7 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
         var appliesRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         appliesRow.Children.Add(new TextBlock { Text = "Applies to:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
         appliesRow.Children.Add(_applies);
+        appliesRow.Children.Add(BuildOnMenuBox());
         appliesRow.Children.Add(_appliesErr);
         var precondRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         precondRow.Children.Add(new TextBlock { Text = "Only runs when", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Width = 100 });
@@ -150,6 +153,20 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
         if (bar != null) { DockPanel.SetDock(bar, Dock.Top); d.Children.Add(bar); }
         d.Children.Add(body);
         return d;
+    }
+
+    /// <summary>B17 #95: the explicit counter-menu attachment.</summary>
+    Control BuildOnMenuBox()
+    {
+        ToolTip.SetTip(_onMenu, OnMenuTip);
+        _onMenu.IsCheckedChanged += (_, _) => Run(() =>
+        {
+            if (_loadingUi || Current is not { } f) return;
+            FlushPending(final: false);
+            var on = _onMenu.IsChecked == true;
+            if (f.OnCounterMenu != on) Commit(x => FormulaEdit.WithOnCounterMenu(x, on));
+        });
+        return _onMenu;
     }
 
     Control BuildGroupRollBox()
@@ -369,6 +386,8 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
             LoadPhaseChecks(f);
             _groupRoll.IsEnabled = on;
             _groupRoll.IsChecked = f?.GroupRoll == true;
+            _onMenu.IsEnabled = on;
+            _onMenu.IsChecked = f?.OnCounterMenu == true;
             ShowRefLabel(f);
         }
         finally { _loadingUi = false; }
@@ -520,6 +539,7 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
     internal RuleRefRow RefRow => _refRow;
     internal IReadOnlyList<CheckBox> PhaseChecks => _phaseChecks.Children.OfType<CheckBox>().ToList();
     internal CheckBox GroupRollCheck => _groupRoll;
+    internal CheckBox OnMenuCheck => _onMenu;
     internal Button NewButton => _bNew;
     internal Button RenameButton => _bRename;
     internal Button DeleteButton => _bDel;

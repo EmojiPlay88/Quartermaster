@@ -40,8 +40,9 @@ public sealed class ModuleSession : IDisposable
         {
             if (ReferenceEquals(_game, value)) return;
             IsReplaying = false;   // any other game replacing the replayed one ends the replay; the turn path sets it again afterwards
-            if (_game != null) { _game.Changed -= OnGameChanged; _game.Rewound -= OnGameRewound; }
+            if (_game != null) { _game.Changed -= OnGameChanged; _game.Rewound -= OnGameRewound; _game.ActionClosing = null; }
             _game = value;
+            if (_game != null) _game.ActionClosing = SeedsWhenDue;   // B17 #97
             _lastFormerMap = null;   // a new game has never been translated
             if (_game != null) { _game.Changed += OnGameChanged; _game.Rewound += OnGameRewound; }
             // Decided before anything (e.g. seeding the loaded game) can raise ViewChanged: a multi-player game starts public-only.
@@ -58,6 +59,23 @@ public sealed class ModuleSession : IDisposable
     private IReadOnlySet<string>? _playerSides;
 
     private void OnGameChanged(GameCommand _) => InvalidateView();
+
+    /// <summary>
+    /// B17 #97: at the end of each action, the starting values whose "default when" condition the action made true
+    /// (<see cref="LedgerSeeder.BuildWhenSeeds"/>), recorded in that action. Same guards as <see cref="SeedLedgers"/>: never for a guest (the
+    /// host's action carries them), a viewer copy or a replayed turn (its log already holds the sender's). Null at once for a pack without
+    /// such a property. Never throws.
+    /// </summary>
+    private GameCommand? SeedsWhenDue(GameState state)
+    {
+        if (Rules is not { } rules || IsGuest || IsViewerCopy || IsReplaying) return null;
+        try { return LedgerSeeder.BuildWhenSeeds(state, rules, Model, Log); }
+        catch (Exception ex)
+        {
+            Log.Add(DiagnosticSeverity.Warning, "rules", $"Could not seed starting values: {ex.Message}");
+            return null;
+        }
+    }
     private void OnGameRewound() => InvalidateView();
 
     private void AfterGameReplaced()

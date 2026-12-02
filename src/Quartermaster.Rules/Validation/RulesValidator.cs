@@ -52,6 +52,7 @@ public static class RulesValidator
                 }
             foreach (var p in pack.Properties) CheckComputed(pack, p, issues);
             foreach (var p in pack.Properties) CheckStartingValue(pack, p, issues);
+            foreach (var p in pack.Properties) CheckDefaultWhen(pack, p, issues);
             CheckResets(pack, issues);
             CheckComputedCycles(pack, issues);
             CheckOverrides(pack, issues);
@@ -280,6 +281,43 @@ public static class RulesValidator
         }
     }
 
+    /// <summary>B17 #97: a "default when" condition (<see cref="PropertyDef.DefaultWhen"/>) is read as a starting value is, on a stored, unkeyed
+    /// piece property; on a Public property over hidden values, the moment its value appears tells other players when the condition held.</summary>
+    private static void CheckDefaultWhen(RulesPack pack, PropertyDef p, List<RulesIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(p.DefaultWhen)) return;
+        void Err(string m) => Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, m);
+        if (PropertyFacts.IsComputed(p)) Err($"Property \"{p.Name}\" has a \"default when\" condition but is computed");
+        if (p.Scope == PropertyScope.Holders) Err($"Property \"{p.Name}\" has a \"default when\" condition but is not a piece property");
+        if (p.KeyedBy != null && KeyedFacts.IsKeyed(p)) Err($"Property \"{p.Name}\" has a \"default when\" condition but is keyed");
+        if (ParseProblem(p.DefaultWhen!) is { } pe)
+        {
+            Err($"Property \"{p.Name}\": the \"default when\" condition does not parse: {pe}");
+            return;
+        }
+        foreach (var u in FilterRefProblems(p.DefaultWhen!, pack)) Err($"Property \"{p.Name}\": \"default when\" {u}");
+        foreach (var fn in StartingValueCalls(Parser.Parse(p.DefaultWhen!))) Err($"Property \"{p.Name}\": {fn}() is not available in a \"default when\" condition");
+        // review I1: a computed property the condition reads is worked out at seeding too (directly or through another computed property)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        Follow(Parser.Parse(p.DefaultWhen!));
+        void Follow(AstExpr e)
+        {
+            foreach (var v in Parser.Variables(e))
+            {
+                if (pack.PropertyByName(v) is not { } q || !PropertyFacts.IsComputed(q) || !seen.Add(q.Id)) continue;
+                AstExpr qe;
+                try { qe = Parser.Parse(q.Expr!); }
+                catch (ParseError) { continue; }   // reported on that property
+                foreach (var fn in StartingValueCalls(qe))
+                    Err($"Property \"{p.Name}\": \"default when\" reads computed property \"{q.Name}\", which uses {fn}(); that is not available in a \"default when\" condition");
+                Follow(qe);
+            }
+        }
+        if (p.Visibility == Visibility.Public && PropertyFacts.ReadsHidden(pack, p with { Id = p.Id + "#default-when", Expr = p.DefaultWhen }))
+            Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name,
+                $"Property \"{p.Name}\" is Public but its \"default when\" reads values another side may not see; other players learn when it holds");
+    }
+
     private static void CheckResets(RulesPack pack, List<RulesIssue> issues)
     {
         foreach (var p in pack.Properties)
@@ -479,6 +517,7 @@ public static class RulesValidator
                     else if (c.Function == "holder" && c.Args is [VarRef hn, VarRef hp]) found.AddRange(HolderCallProblems(hn.Name, hp.Name, pack));
                     else if (c.Function == "runs") found.AddRange(RunsProblems(c, pack));
                     else if (c.Function == "row") { if (!allowRow) found.Add(RowOutsideFilterTail); }
+                    else if (c.Function == "result") found.Add(IEvalContext.ResultOutsideWhen);   // B17 #82: only an output's condition
                     else if (ExprFacts.IsAggregate(c.Function)) found.AddRange(AggregateProblems(c, pack));
                     else if (c.Function == "keyed") { found.AddRange(KeyedProblems(c, pack)); if (c.Args.Count > 1) Walk(c.Args[1]); }
                     else if (c.Function == "distance") { found.AddRange(DistanceProblems(c)); foreach (var a in c.Args) Walk(a); }
@@ -1272,6 +1311,8 @@ public static class RulesValidator
             if (ParseProblem(f.AppliesTo!) is { } ape) Err($"applies-to {ape}");
             else foreach (var u in FilterRefProblems(f.AppliesTo!, pack)) Err($"applies-to {u}");
         }
+        // B17 #95: an explicit menu attachment with nothing to limit it reaches every counter (markers, terrain...)
+        if (f.OnCounterMenu && string.IsNullOrWhiteSpace(f.AppliesTo)) Warn("is offered on every counter's menu; give it an applies-to");
         if (!string.IsNullOrEmpty(f.RuleRefId) && pack.ById<RuleRef>(f.RuleRefId) is null)
             Err($"rule reference \"{f.RuleRefId}\" does not exist");
 
@@ -1332,12 +1373,12 @@ public static class RulesValidator
                 if (!bindingNames.Contains(v)) noBinding($"variable \"{v}\" has no binding");
         }
         // Guards: parsed and checked like the text (lookups, unknown variables); blank means none.
-        AstExpr? ParseGuard(string? src, string what)
+        AstExpr? ParseGuard(string? src, string what, bool allowResult = false)
         {
             if (string.IsNullOrWhiteSpace(src)) return null;
             if (ParseProblem(src!) is { } ge) { Err($"{what} {ge}"); return null; }
             var g = Parser.Parse(src!);
-            CheckLookups(g, pack, Once(Err), f);
+            CheckLookups(g, pack, Once(Err), f, allowResult);
             CheckBound(g);
             return g;
         }
@@ -1388,12 +1429,67 @@ public static class RulesValidator
             ParseGuard(o.Expr, $"output {outputNo} value");
             ParseGuard(o.Key, $"output {outputNo} key");
             ParseGuard(o.Margin, $"output {outputNo} margin");
+            // B17 #82: an effect's own condition (result() allowed here only)
+            if (!string.IsNullOrWhiteSpace(o.When))
+            {
+                if (o.Action == OutputAction.Write)
+                    Err($"output {outputNo} has a condition (When) but writes a value; only Place, Remove, SetLayer, SetMask and Reveal outputs take one");
+                ParseGuard(o.When, $"output {outputNo} condition", allowResult: true);
+            }
             if (o.Action == OutputAction.Write && o.PropertyChoice is { Count: > 0 })
             {
                 if (string.IsNullOrWhiteSpace(o.PropertySelect)) Err($"output {outputNo} has a property list but no \"Pick by\"");
                 else ParseGuard(o.PropertySelect, $"output {outputNo} pick-by");
             }
         }
+        CheckLayerRefs(f, Once(Err), Once(Warn));
+    }
+
+    /// <summary>
+    /// B17 #81: every layer a formula names (a SetLayer output's layer, the quoted name of each <c>layer("...")</c> in its expressions and
+    /// filters): <c>#0</c> is an error; with the module, a reference no counter of the module has (<see cref="ModuleLayers.Has"/>: name,
+    /// description or <c>#N</c>) is a warning.
+    /// </summary>
+    private static void CheckLayerRefs(FormulaDef f, Action<string> err, Action<string> warn)
+    {
+        var known = _module is { } m ? ModuleLayers.Of(m) : null;
+        bool Zero(string t) => LayerRefs.IsNumber(t, out var n) && n < 1;
+        var outputNo = 0;
+        foreach (var o in f.Outputs)
+        {
+            outputNo++;
+            if (o.Action != OutputAction.SetLayer || string.IsNullOrWhiteSpace(o.Layer)) continue;
+            var t = o.Layer!.Trim();
+            if (Zero(t)) err($"output {outputNo}: layer \"{t}\" must be #1 or more");
+            else if (known != null && !known.Has(t)) warn($"output {outputNo}: no counter in the module has layer \"{t}\"");
+        }
+        var texts = new List<string?> { f.Text, f.Precondition, f.AppliesTo };
+        foreach (var b in f.Bindings)
+        {
+            texts.AddRange(FormulaVariables.Sources(b));
+            texts.Add(b.PieceFilter);
+            texts.Add(b.ChoicesFilter);
+            texts.Add(b.WeightExpr);
+        }
+        texts.AddRange(FormulaVariables.OutputSources(f));
+        foreach (var src in texts)
+        {
+            if (string.IsNullOrWhiteSpace(src) || ParseProblem(src!) is not null) continue;
+            foreach (var t in LayerNames(Parser.Parse(src!)))
+            {
+                if (Zero(t)) err($"layer \"{t}\" must be #1 or more");
+                else if (known != null && !known.Has(t)) warn($"layer(\"{t}\"): no counter in the module has layer \"{t}\"");
+            }
+        }
+
+        static IEnumerable<string> LayerNames(AstExpr e) => e switch
+        {
+            Unary u => LayerNames(u.Operand),
+            Binary b => LayerNames(b.Left).Concat(LayerNames(b.Right)),
+            Call { Function: "layer", Args: [TextLit lit] } => new[] { lit.Value.Trim() },
+            Call c => c.Args.SelectMany(LayerNames),
+            _ => Array.Empty<string>(),
+        };
     }
 
     /// <summary>
@@ -1423,12 +1519,13 @@ public static class RulesValidator
         return m => { if (seen.Add(m)) err(m); };
     }
 
-    private static void CheckLookups(AstExpr e, RulesPack pack, Action<string> err, FormulaDef? f = null)
+    /// <param name="allowResult">B17 #82: true only for an effect output's condition, where result() reads the formula's result.</param>
+    private static void CheckLookups(AstExpr e, RulesPack pack, Action<string> err, FormulaDef? f = null, bool allowResult = false)
     {
         switch (e)
         {
-            case Unary u: CheckLookups(u.Operand, pack, err, f); break;
-            case Binary b: CheckLookups(b.Left, pack, err, f); CheckLookups(b.Right, pack, err, f); break;
+            case Unary u: CheckLookups(u.Operand, pack, err, f, allowResult); break;
+            case Binary b: CheckLookups(b.Left, pack, err, f, allowResult); CheckLookups(b.Right, pack, err, f, allowResult); break;
             case Call c:
                 if (c.Function is "lookup" or "lookuprange" && c.Args.Count > 0 && c.Args[0] is VarRef tv && pack.TableByName(tv.Name) is null)
                     err($"no table named \"{tv.Name}\"");
@@ -1448,6 +1545,7 @@ public static class RulesValidator
                     break;
                 }
                 if (c.Function == "row") err(RowOutsideFilterTail);
+                if (c.Function == "result" && !allowResult) err(IEvalContext.ResultOutsideWhen);
                 if (c.Function == "keyed") foreach (var u in KeyedProblems(c, pack)) err(u);
                 if (c.Function == "distance") foreach (var u in DistanceProblems(c)) err(u);
                 if (c.Function == "concat") foreach (var u in ConcatProblems(c)) err(u);
@@ -1456,7 +1554,7 @@ public static class RulesValidator
                     foreach (var u in AggregateProblems(c, pack)) err(u);
                     break;
                 }
-                foreach (var a in c.Args) CheckLookups(a, pack, err, f);
+                foreach (var a in c.Args) CheckLookups(a, pack, err, f, allowResult);
                 break;
         }
     }
@@ -1585,7 +1683,7 @@ public static class RulesValidator
     {
         if (o.Target != OutputTarget.Piece || string.IsNullOrWhiteSpace(o.PieceVariable)) return;
         if (f.Bindings.FirstOrDefault(b => b.Variable == o.PieceVariable && b.Kind == BindingKind.Draw) is not { } draw) return;
-        var own = new List<string?> { o.Expr, o.Key, o.Margin };
+        var own = new List<string?> { o.Expr, o.Key, o.Margin, o.When };
         if (o.PropertyChoice is { Count: > 0 }) own.Add(o.PropertySelect);
         if (own.Any(src => !string.IsNullOrWhiteSpace(src) && ParseProblem(src!) is null && ExprFacts.CallsFunction(Parser.Parse(src!), "dice")))
             err($"output {outputNo}: an output on the drawn counters cannot roll dice()");

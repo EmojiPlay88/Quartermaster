@@ -61,6 +61,8 @@ public sealed record LayerDef(string RawType) : TraitDef("emb2", RawType)
     /// <summary>Value of the followed property that selects the first level (VASSAL firstLevelValue).</summary>
     public int FirstLevelValue { get; init; } = 1;
     public string Name { get; init; } = "";
+    /// <summary>B17 #81: the trait's description (VASSAL's <c>description</c>, shown in its piece editor); "" when the type has none.</summary>
+    public string Description { get; init; } = "";
 }
 
 public sealed record LabelDef(string RawType) : TraitDef("label", RawType)
