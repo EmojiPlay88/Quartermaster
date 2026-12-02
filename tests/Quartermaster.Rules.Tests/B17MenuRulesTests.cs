@@ -59,4 +59,12 @@ public class B17MenuRulesTests
         Assert.Contains("\"onCounterMenu\": true", set);
         Assert.True(JsonSerializer.Deserialize<RulesPack>(set, RulesPackIo.JsonOptions)!.Formulas[0].OnCounterMenu);
     }
+
+    [Fact]
+    public void Runs_of_a_menu_formula_are_counted_per_counter()
+    {
+        // a run from a counter's menu is recorded on that counter, so runs() of it is not a game-level value
+        Assert.False(Quartermaster.Rules.Expr.ExprFacts.IsGameLevel(Quartermaster.Rules.Expr.Parser.Parse("runs(\"f\") > 0"), Pack(Mark(true, "InPlay == 1"))));
+        Assert.True(Quartermaster.Rules.Expr.ExprFacts.IsGameLevel(Quartermaster.Rules.Expr.Parser.Parse("runs(\"f\") > 0"), Pack(Mark(false, null))));
+    }
 }
