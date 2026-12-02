@@ -521,7 +521,8 @@ public static class FormulaEdit
     public static FormulaOutput WithHolderVariable(FormulaOutput o, string? variable) => o with { HolderVariable = Blank(variable) };
 
     /// <summary>Changing the action drops the fields only another action uses: palette entry unless Place, layer unless SetLayer, map unless
-    /// Remove, the property unless Write or Reveal, the property list and key unless Write, the margin unless Reveal (B7).</summary>
+    /// Remove, the property unless Write or Reveal, the property list and key unless Write, the margin unless Reveal (B7), the condition
+    /// (When, B17 #82) for a Write.</summary>
     public static FormulaOutput WithOutputAction(FormulaOutput o, OutputAction a) =>
         o with
         {
@@ -534,7 +535,11 @@ public static class FormulaEdit
             Property = a is OutputAction.Write or OutputAction.Reveal ? o.Property : "",
             Key = a == OutputAction.Write ? o.Key : null,
             Margin = a == OutputAction.Reveal ? o.Margin : null,
+            When = a == OutputAction.Write ? null : o.When,
         };
+
+    /// <summary>B17 #82: an effect output's own condition (an expression over the variables and result()); blank is null (always).</summary>
+    public static FormulaOutput WithWhen(FormulaOutput o, string? when) => o with { When = Blank(when) };
 
     /// <summary>B7: how wide a Reveal output's revealed range is (an expression); blank is null (the exact value).</summary>
     public static FormulaOutput WithMargin(FormulaOutput o, string? margin) => o with { Margin = Blank(margin) };

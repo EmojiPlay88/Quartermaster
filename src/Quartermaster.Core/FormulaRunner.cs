@@ -93,6 +93,10 @@ public sealed record FormulaTrace(FormulaDef Formula, IReadOnlyList<VariableStat
     /// a run that failed or waits, and when no side qualifies or none needs it (no aggregate hidden today, solo, every player sees
     /// everything). <see cref="FormulaRunner.Commands"/> copies it as <c>SeenBy</c> onto the run's own ledger lines and its working line.</summary>
     public IReadOnlyList<string>? AggregateSeenBy { get; init; }
+
+    /// <summary>B17 #82: the working parts of the effects whose own condition was false (<c>{action} {target}: skipped</c>, output order),
+    /// at the end of the acting side's working. Empty when none.</summary>
+    public IReadOnlyList<string> SkippedParts { get; init; } = Array.Empty<string>();
 }
 
 /// <param name="Dice">Rolls a key's dice when no matching pin is in <paramref name="FixedRolls"/> (key, count, sides); null = the runner's
@@ -471,6 +475,16 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         // An output acting on a Piece binding skipped by its "Only when" condition does nothing (no write, no effect, no part); so do the
         // Placed outputs of a Place skipped that way.
         var placeSkipped = false;
+        // B17 #82: an effect output's own condition, over the variables and result(); false skips the effect. The skipped parts go to the
+        // end of the acting side's working (no line of their own, for no side), and a skipped effect's value is never worked out.
+        var skippedParts = new List<string>();
+        bool Skips(FormulaOutput o)
+        {
+            if (o.Action == OutputAction.Write || string.IsNullOrWhiteSpace(o.When)) return false;
+            run.OutputResult = result;
+            try { return !Evaluator.Evaluate(Parse(formula, o.When!), new RunContext(run)).IsTruthy; }
+            finally { run.OutputResult = null; }
+        }
         bool SkippedTarget(FormulaOutput o) => (o.Target == OutputTarget.Piece && o.PieceVariable != null && !targets.ContainsKey(o.PieceVariable) && !IsDraw(o))
             || (o.Target == OutputTarget.Holder && !string.IsNullOrWhiteSpace(o.HolderVariable) && !holderTargets.ContainsKey(o.HolderVariable))
             || (o.Target == OutputTarget.Placed && placeSkipped);
@@ -483,6 +497,14 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             var o = formula.Outputs[oi];
             if (o.Action != OutputAction.Place) continue;
             if (SkippedTarget(o)) { placeSkipped = true; continue; }
+            if (Skips(o))
+            {
+                placeSkipped = true;   // the outputs on the placed counter do nothing either
+                var st = (o.Slot ?? "").Trim();
+                var entry = st.Length == 0 ? null : _model.SlotByPath(st) ?? _model.SlotByGpid(st);
+                skippedParts.Add($"place {entry?.EntryName ?? st}: skipped");
+                continue;
+            }
             if (placed != null) throw new EvalError(OutputError(oi, " places a second piece; only one output may place a piece"));
             var anchor = o.Target switch
             {
@@ -539,6 +561,18 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             var o = formula.Outputs[oi];
             run.Share = share;
             if (share == null && SkippedTarget(o)) continue;
+            if (o.Action != OutputAction.Place && Skips(o))
+            {
+                if (share != null) continue;   // a drawn counter's part is never shown (B9 #55)
+                skippedParts.Add(o.Action switch
+                {
+                    OutputAction.Remove => $"remove {EffectTarget(o, oi).Shown}: skipped",
+                    OutputAction.SetLayer => $"{(o.Layer ?? "").Trim()} of {EffectTarget(o, oi).Shown}: skipped",
+                    OutputAction.SetMask => $"mask {EffectTarget(o, oi).Shown}: skipped",
+                    _ => $"reveal {_pack.ById<PropertyDef>(o.Property)?.Name ?? o.Property}: skipped",
+                });
+                continue;
+            }
             // B9 final review I1: an error while acting on one drawn counter would name it (an automatic or ask run logs the error as is),
             // so it becomes the neutral text: which counter failed is part of the split, never shown.
             try
@@ -759,8 +793,10 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         effects.AddRange(traitEffects);
         effects.AddRange(removals);
         parts.AddRange(effects.Where(e => e.Draw == null).Select(e => e.Text));
+        parts.AddRange(skippedParts);
         if (parts.Count > 0) working += " → " + string.Join("; ", parts);
-        return new(formula, states, result, working, outputs, null, rolls, run.RollsByKey) { Calc = calc, Effects = effects, Reveals = reveals, Draws = draws };
+        return new(formula, states, result, working, outputs, null, rolls, run.RollsByKey)
+            { Calc = calc, Effects = effects, Reveals = reveals, Draws = draws, SkippedParts = skippedParts };
     }
 
     /// <summary>B9 #55: a draw's part of the acting side's working: "{Var} = {k}".</summary>
@@ -921,9 +957,10 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         // B9 #55: a draw shows the acting side k ("{Var} = {k}"), never which counters gave how many (those go on the counters' own lines).
         var draws = t.Draws ?? Array.Empty<DrawPreview>();
         var shownEffects = effects.Where(e => e.Draw == null).ToList();
+        var skipped = t.SkippedParts ?? Array.Empty<string>();   // B17 #82: effects whose condition was false
         var working = t.Calc == null ? t.Working
-            : t.Calc + (own.Count + shownEffects.Count + reveals.Count + draws.Count == 0 ? ""
-                : " → " + string.Join("; ", own.Select(o => o.Part).Concat(draws.Select(DrawPart)).Concat(revealParts).Concat(shownEffects.Select(e => e.Text))));
+            : t.Calc + (own.Count + shownEffects.Count + reveals.Count + draws.Count + skipped.Count == 0 ? ""
+                : " → " + string.Join("; ", own.Select(o => o.Part).Concat(draws.Select(DrawPart)).Concat(revealParts).Concat(shownEffects.Select(e => e.Text)).Concat(skipped)));
         foreach (var e in effects.Where(e => e.Kind == PieceEffectKind.Place))
             list.Add(new AddPiece(e.PieceId, e.TypeString!, e.StateString ?? "", e.MapId!, e.Pos, e.StackOnto, e.LogText));
         var first = true;
@@ -1417,6 +1454,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         /// <summary>B9 #55: while an output acts on one drawn counter, the Draw variable and that counter's share (its value expression reads
         /// the share); null otherwise (the variable reads k).</summary>
         public (string Var, PieceInstance Piece, int Count)? Share { get; set; }
+        /// <summary>B17 #82: the formula's result while an effect output's condition is worked out (what <c>result()</c> reads); null otherwise.</summary>
+        public Value? OutputResult { get; set; }
 
         private readonly Dictionary<string, IReadOnlyList<(PieceInstance Piece, int Count)>> _draws = new(StringComparer.Ordinal);
 
@@ -1639,6 +1678,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         public Value Side() => PieceFilter.SideValue(run.Piece, run.Pack, run.Sides);
         public Value PhaseSide() => PieceFilter.PhaseSideValue(run.Pack, Sequencer.Current(run.Pack, run.State));
         public Value AskSide() => Value.Of(AskSideName(run.Pack, run.AskSideId));
+        public Value Result() => run.OutputResult ?? throw new EvalError(IEvalContext.ResultOutsideWhen);
         public Value MapName() => PieceFilter.MapValue(run.Piece);
         public Value HolderValue(string holder, string property)
         {

@@ -479,6 +479,7 @@ public static class RulesValidator
                     else if (c.Function == "holder" && c.Args is [VarRef hn, VarRef hp]) found.AddRange(HolderCallProblems(hn.Name, hp.Name, pack));
                     else if (c.Function == "runs") found.AddRange(RunsProblems(c, pack));
                     else if (c.Function == "row") { if (!allowRow) found.Add(RowOutsideFilterTail); }
+                    else if (c.Function == "result") found.Add(IEvalContext.ResultOutsideWhen);   // B17 #82: only an output's condition
                     else if (ExprFacts.IsAggregate(c.Function)) found.AddRange(AggregateProblems(c, pack));
                     else if (c.Function == "keyed") { found.AddRange(KeyedProblems(c, pack)); if (c.Args.Count > 1) Walk(c.Args[1]); }
                     else if (c.Function == "distance") { found.AddRange(DistanceProblems(c)); foreach (var a in c.Args) Walk(a); }
@@ -1322,12 +1323,12 @@ public static class RulesValidator
                 if (!bindingNames.Contains(v)) noBinding($"variable \"{v}\" has no binding");
         }
         // Guards: parsed and checked like the text (lookups, unknown variables); blank means none.
-        AstExpr? ParseGuard(string? src, string what)
+        AstExpr? ParseGuard(string? src, string what, bool allowResult = false)
         {
             if (string.IsNullOrWhiteSpace(src)) return null;
             if (ParseProblem(src!) is { } ge) { Err($"{what} {ge}"); return null; }
             var g = Parser.Parse(src!);
-            CheckLookups(g, pack, Once(Err), f);
+            CheckLookups(g, pack, Once(Err), f, allowResult);
             CheckBound(g);
             return g;
         }
@@ -1378,6 +1379,13 @@ public static class RulesValidator
             ParseGuard(o.Expr, $"output {outputNo} value");
             ParseGuard(o.Key, $"output {outputNo} key");
             ParseGuard(o.Margin, $"output {outputNo} margin");
+            // B17 #82: an effect's own condition (result() allowed here only)
+            if (!string.IsNullOrWhiteSpace(o.When))
+            {
+                if (o.Action == OutputAction.Write)
+                    Err($"output {outputNo} has a condition (When) but writes a value; only Place, Remove, SetLayer, SetMask and Reveal outputs take one");
+                ParseGuard(o.When, $"output {outputNo} condition", allowResult: true);
+            }
             if (o.Action == OutputAction.Write && o.PropertyChoice is { Count: > 0 })
             {
                 if (string.IsNullOrWhiteSpace(o.PropertySelect)) Err($"output {outputNo} has a property list but no \"Pick by\"");
@@ -1461,12 +1469,13 @@ public static class RulesValidator
         return m => { if (seen.Add(m)) err(m); };
     }
 
-    private static void CheckLookups(AstExpr e, RulesPack pack, Action<string> err, FormulaDef? f = null)
+    /// <param name="allowResult">B17 #82: true only for an effect output's condition, where result() reads the formula's result.</param>
+    private static void CheckLookups(AstExpr e, RulesPack pack, Action<string> err, FormulaDef? f = null, bool allowResult = false)
     {
         switch (e)
         {
-            case Unary u: CheckLookups(u.Operand, pack, err, f); break;
-            case Binary b: CheckLookups(b.Left, pack, err, f); CheckLookups(b.Right, pack, err, f); break;
+            case Unary u: CheckLookups(u.Operand, pack, err, f, allowResult); break;
+            case Binary b: CheckLookups(b.Left, pack, err, f, allowResult); CheckLookups(b.Right, pack, err, f, allowResult); break;
             case Call c:
                 if (c.Function is "lookup" or "lookuprange" && c.Args.Count > 0 && c.Args[0] is VarRef tv && pack.TableByName(tv.Name) is null)
                     err($"no table named \"{tv.Name}\"");
@@ -1486,6 +1495,7 @@ public static class RulesValidator
                     break;
                 }
                 if (c.Function == "row") err(RowOutsideFilterTail);
+                if (c.Function == "result" && !allowResult) err(IEvalContext.ResultOutsideWhen);
                 if (c.Function == "keyed") foreach (var u in KeyedProblems(c, pack)) err(u);
                 if (c.Function == "distance") foreach (var u in DistanceProblems(c)) err(u);
                 if (c.Function == "concat") foreach (var u in ConcatProblems(c)) err(u);
@@ -1494,7 +1504,7 @@ public static class RulesValidator
                     foreach (var u in AggregateProblems(c, pack)) err(u);
                     break;
                 }
-                foreach (var a in c.Args) CheckLookups(a, pack, err, f);
+                foreach (var a in c.Args) CheckLookups(a, pack, err, f, allowResult);
                 break;
         }
     }
@@ -1623,7 +1633,7 @@ public static class RulesValidator
     {
         if (o.Target != OutputTarget.Piece || string.IsNullOrWhiteSpace(o.PieceVariable)) return;
         if (f.Bindings.FirstOrDefault(b => b.Variable == o.PieceVariable && b.Kind == BindingKind.Draw) is not { } draw) return;
-        var own = new List<string?> { o.Expr, o.Key, o.Margin };
+        var own = new List<string?> { o.Expr, o.Key, o.Margin, o.When };
         if (o.PropertyChoice is { Count: > 0 }) own.Add(o.PropertySelect);
         if (own.Any(src => !string.IsNullOrWhiteSpace(src) && ParseProblem(src!) is null && ExprFacts.CallsFunction(Parser.Parse(src!), "dice")))
             err($"output {outputNo}: an output on the drawn counters cannot roll dice()");

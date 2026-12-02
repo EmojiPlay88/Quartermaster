@@ -574,6 +574,10 @@ askside()
 
 For example, a sealed bid written with the key `askside()` keeps one value per side in a property keyed by a table of the side names, such as `Northern League` and `Southern Compact`.
 
+### result()
+
+The formula's result, read only in an output's **When** (see [Outputs](#outputs)): `result() == 0` removes a counter only when the formula comes to 0. Anywhere else it is refused by the Rules Workbench and stops a run with `result() can only be used in an output's condition`.
+
 ## What a phase condition may read
 
 A phase can have a **Runs only if** condition (see [Making a Rules Pack](Making-a-Rules-Pack#phase-conditions)). A condition is checked when Quartermaster is about to start the phase, with no unit in hand, so it may read only:
@@ -686,6 +690,7 @@ How a run with these outputs behaves:
 - **A chosen holder.** An output with Target Holder and a Holder variable writes the holder the player chose (the property must be kept by every listed holder).
 - **The log.** A write to a picked counter is logged on that counter's side: its owner sees `{counter}: {formula}: Strength 7 - 2 = 5`, the side that ran the formula sees `{Side} ledger changed`, and a counter of no side is public. The effects read `{formula}: placed {name}`, `{formula}: removed {name}`, `{formula}: moved {name} to {map}`, `{formula}: {layer} of {name} = {level}` and `{formula}: {name} masked` or `{formula}: {name} unmasked`. A line is dropped for a player who cannot see that counter.
 - **The working** on the formula's own lines leaves out the parts about a picked counter (the owner sees them on their line), and names an effect's counter as the player sees it: `Unknown piece` for a masked counter.
+- **Only when the result says so (When).** A Place, Remove, Set layer, Set mask or Reveal output may have a **When**: an expression over the formula's variables and `result()` (the formula's result). The effect happens only when it is true; when it is false the effect is skipped, its value is not worked out (so it cannot fail), and the working ends with `remove North Bridge: skipped` (`place {entry}: skipped`, `{layer} of {counter}: skipped`, `mask {counter}: skipped`, `reveal {Prop}: skipped`). A skipped Place also skips the outputs on the placed counter. Nothing else is logged: the skipped part is part of the acting side's working and is hidden from a player exactly as the rest of that working. The values written by the run are worked out whatever the When says, so an output setting `Pontoons` to `Pontoons - 1` and a Remove with When `result() == 0` remove a bridge whose last pontoon is gone. A Write output takes no When (use the precondition or an "Only when"): `output 1 has a condition (When) but writes a value; only Place, Remove, SetLayer, SetMask and Reveal outputs take one`. On a draw's counters the When is worked out for each drawn counter.
 
 Examples are in [Acting on other pieces](Making-a-Rules-Pack#acting-on-other-pieces).
 

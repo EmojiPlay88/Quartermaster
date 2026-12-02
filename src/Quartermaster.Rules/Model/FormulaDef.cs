@@ -104,6 +104,11 @@ public sealed record FormulaOutput
     /// <summary>Target Holder: the name of the Holder variable (with holder choices) whose chosen holder this output writes, in place of HolderId. Null = the fixed holder (never "").</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? HolderVariable { get; init; }
+    /// <summary>B17 #82: an effect output's own condition (Place, Remove, SetLayer, SetMask, Reveal): an expression over the formula's variables
+    /// and <c>result()</c>; false skips the effect (its value is not worked out) and the working says it was skipped. Null = always
+    /// (never ""). Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? When { get; init; }
 }
 
 public sealed record FormulaDef
