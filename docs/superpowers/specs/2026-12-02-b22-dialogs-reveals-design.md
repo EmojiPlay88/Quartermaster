@@ -63,7 +63,7 @@ no content from any published game. Choices the brief left open are marked "deci
   `{subject}: {Prop} between {lo} and {hi}`; no die is drawn. Fail: the run fails with `The stated {Prop} is not allowed` (no value,
   margin or direction), which only the person running it sees (the dialog status, or the host's verdict to that guest); nothing is
   logged or applied.
-- Only the owner may state: the run fails with `Only a player who sees {Prop} of {subject} can state it` when the requester may not see the
+- Only the owner may state: the run fails with `Only a player who sees this {Prop} can state it` when the requester may not see the
   value (on a player view: hidden; on the full state with `PickSides`: hidden for those sides). Solo and hook runs may state.
 - A value that cannot be read (missing on the full state) fails the run with the same "not allowed" text (the owner's own dialog).
 - The line shows only what was stated: a counter whose stored value is special (a dummy) is revealed exactly like any other.

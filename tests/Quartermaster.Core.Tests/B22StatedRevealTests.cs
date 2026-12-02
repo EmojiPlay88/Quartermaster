@@ -25,6 +25,7 @@ public class B22StatedRevealTests
         {
             new PropertyDef { Id = "str", Name = "Grade", Scope = PropertyScope.Pieces, Default = 2, Visibility = Visibility.Private },
             new PropertyDef { Id = "dummy", Name = "Dummy", Scope = PropertyScope.Pieces, Default = 0, Visibility = Visibility.Private },
+            new PropertyDef { Id = "pub", Name = "Banner", Scope = PropertyScope.Pieces, Default = 4, Visibility = Visibility.Public },
         },
         Formulas = new()
         {
@@ -113,11 +114,11 @@ public class B22StatedRevealTests
     public void Only_a_player_who_sees_the_value_may_state_it()
     {
         var runner = Runner(Pack(Stated()));
-        Assert.Equal("Only a player who sees Grade of Blue Scout can state it", Run(runner, State(5), "5", pickSides: Red).Error);
+        Assert.Equal("Only a player who sees this Grade can state it", Run(runner, State(5), "5", pickSides: Red).Error);
         Assert.Null(Run(runner, State(5), "5", pickSides: Blue).Error);
         Assert.Null(Run(runner, State(5), "5").Error);   // solo
         var redView = PlayerView.For(State(5), Pack(Stated()), EffectFx.Model, Red);
-        Assert.Equal("Only a player who sees Grade of Blue Scout can state it", Run(runner, redView, "5").Error);
+        Assert.Equal("Only a player who sees this Grade can state it", Run(runner, redView, "5").Error);
     }
 
     [Fact]
@@ -144,5 +145,16 @@ public class B22StatedRevealTests
         Assert.Null(t.Error);
         Assert.Equal(new[] { "Blue Scout: Grade between 5 and 7" }, Lines(runner.Commands(t, null)));
         Assert.Single(calls);
+    }
+
+    [Fact]
+    public void Another_side_may_not_state_a_masked_counters_public_value()
+    {
+        var pack = Pack(Stated() with { Property = "pub" });
+        var s = new GameState { GameId = "g" };
+        EffectFx.Add(s, "b1", "Blue Scout", traits: new[] { (EffectFx.Mask, "local;") });
+        var runner = Runner(pack);
+        Assert.Equal("Only a player who sees this Banner can state it", Run(runner, s, "4", pickSides: Red).Error);
+        Assert.Null(Run(runner, s, "4", pickSides: Blue).Error);   // the owner sees through its own mask
     }
 }

@@ -876,11 +876,13 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         string key, subject;
         bool hidden;
         Func<Func<string, bool>, bool> hiddenFrom;   // B22 #112: whether the value is hidden from a holder of the given sides
+        PieceInstance? onPiece = null;               // B22 #112: the counter revealed (a masked one is not stated by another side)
         switch (o.Target)
         {
             case OutputTarget.Unit:
                 key = LedgerKey.Piece(piece!.Id);
                 subject = RealName(piece);
+                onPiece = piece;
                 hiddenFrom = holds => HiddenValues.PieceValueHidden(_pack, prop, piece, run.Sides, holds);
                 hidden = view && (PlayerView.IsPlaceholder(piece) || hiddenFrom(held!));
                 break;
@@ -889,6 +891,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 var tp = targets[o.PieceVariable!];
                 key = LedgerKey.Piece(tp.Piece.Id);
                 subject = tp.Name;
+                onPiece = tp.Piece;
                 hiddenFrom = holds => HiddenValues.PieceValueHidden(_pack, prop, tp.Piece, run.Sides, holds);
                 hidden = view && (PlayerView.IsPlaceholder(tp.Piece) || hiddenFrom(held!));
                 break;
@@ -933,8 +936,14 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
 
         // B22 #112: only a player who sees the value states it (on a view: the viewer; on the full state: the chooser's sides; solo and hook
         // runs: anyone). The check never says how far off a refused statement is.
-        if (hidden || (!view && run.Request.PickSides is { } chooser && hiddenFrom(side => chooser.Contains(side))))
-            throw new EvalError($"Only a player who sees {prop.Name} of {subject} can state it");
+        bool MaskedFrom(Func<string, bool> holds)
+        {
+            if (onPiece == null || PieceAccess.Masking(onPiece) is { Hidden: false, Mask: null }) return false;
+            return run.Sides.Value(onPiece) is not { } side || !holds(side);   // a masked counter of no side: fail closed
+        }
+        if (hidden || (!view && run.Request.PickSides is { } chooser
+                && (hiddenFrom(side => chooser.Contains(side)) || MaskedFrom(side => chooser.Contains(side)))))
+            throw new EvalError($"Only a player who sees this {prop.Name} can state it");   // no subject: a masked counter's name stays hidden
         var notAllowed = $"The stated {prop.Name} is not allowed";
         double Stated(string src)
         {
