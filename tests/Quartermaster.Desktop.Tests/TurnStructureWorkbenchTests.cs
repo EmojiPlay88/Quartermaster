@@ -349,8 +349,29 @@ public sealed class TurnStructureWorkbenchTests : IDisposable
         Assert.Equal("Fuel for movement; Daily water", tab.Grid.Cell(0, 9));
         Pick(tab.Grid, 0, 6, "Fuel for movement");
         Assert.Equal(new[] { "f-fuel", "f-fuel", "f-water" }, s.Rules.Schedule!.Single().FormulaIds);
+        // Review M1: (none) in Formula while Then run has formulas is refused (it would move the first one up).
+        Pick(tab.Grid, 0, 6, "(none)");
+        Assert.Equal(new[] { "f-fuel", "f-fuel", "f-water" }, s.Rules.Schedule!.Single().FormulaIds);
+        Assert.Contains(ScheduleTab.ClearThenFirstText, tab.IssuesText.Text);
         Type(tab.Grid, 0, 9, "");
         Assert.Equal(("f-fuel", (List<string>?)null), (s.Rules.Schedule!.Single().FormulaId, s.Rules.Schedule!.Single().FormulaIds));
+        Pick(tab.Grid, 0, 6, "(none)");
+        Assert.Null(s.Rules.Schedule!.Single().FormulaId);
+    }
+
+    [AvaloniaFact]
+    public void Schedule_row_with_both_formula_fields_keeps_them_on_other_edits()
+    {
+        // Review M2: a hand-written row with formulaId and formulaIds keeps both when its turn is edited; the problem stays listed.
+        var s = Session();
+        s.UpdateRules(p => p with { Schedule = new() { new ScheduleRow { Id = "sched-1", PhaseId = "ph-combat", Piece = "true", ZoneMapId = "x",
+            FormulaId = "f-fuel", FormulaIds = new() { "f-water", "f-water" } } } });
+        var tab = ScheduleFor(s);
+        Type(tab.Grid, 0, 0, "3");
+        var r = s.Rules!.Schedule!.Single();
+        Assert.Equal((3, "f-fuel"), (r.Turn, r.FormulaId));
+        Assert.Equal(new[] { "f-water", "f-water" }, r.FormulaIds);
+        Assert.Contains("has both a formula and a formula list; the list is used", tab.IssuesText.Text);
     }
 
     [AvaloniaFact]

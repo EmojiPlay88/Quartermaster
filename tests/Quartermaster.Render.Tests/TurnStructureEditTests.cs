@@ -146,7 +146,9 @@ public class TurnStructureEditTests
         var none = ScheduleEdit.WithFormulas(two, Array.Empty<string>());
         Assert.Equal(((string?)null, (List<string>?)null), (none.FormulaId, none.FormulaIds));
         pack = ScheduleEdit.Update(pack, "sched-1", r => r with { FormulaId = "fz", FormulaIds = new() { "fa", " " } });
-        Assert.Equal(("fa", (List<string>?)null), (pack.Schedule![0].FormulaId, pack.Schedule![0].FormulaIds));   // the list wins
+        // Review M2: a row with both set keeps both (the validator reports it); only a Formula or Then run edit rewrites them.
+        Assert.Equal("fz", pack.Schedule![0].FormulaId);
+        Assert.Equal(new[] { "fa" }, pack.Schedule![0].FormulaIds);
         pack = ScheduleEdit.Update(pack, "sched-1", r => r with { FormulaId = null, FormulaIds = null });
         Assert.Equal(4, r1.Turn);
         Assert.Null(r1.ZoneMapId);

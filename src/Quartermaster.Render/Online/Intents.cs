@@ -92,10 +92,15 @@ public sealed record NextPhaseIntent : GameIntent
 /// refusal.</summary>
 public sealed record ScheduleIntent(string RowId) : GameIntent;
 
-/// <summary>B18 #109: Dismiss schedule row <paramref name="RowId"/>, or (null) every overdue row of the sender's due list. The host checks it
-/// for the sender as it checks <see cref="ScheduleIntent"/>: the same neutral refusal for a row the sender may not dismiss. Omitted when
-/// null.</summary>
-public sealed record DismissIntent([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RowId) : GameIntent;
+/// <summary>B18 #109: Dismiss schedule row <paramref name="RowId"/>, or, with <see cref="Overdue"/> and no row id, every overdue row of the
+/// sender's due list (review M5: a missing id without the flag is not understood). The host checks it for the sender as it checks
+/// <see cref="ScheduleIntent"/>: the same neutral refusal for a row the sender may not dismiss. RowId omitted when null.</summary>
+public sealed record DismissIntent([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RowId) : GameIntent
+{
+    /// <summary>Dismiss every overdue row of the sender's list (RowId must be null). Omitted when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Overdue { get; init; }
+}
 
 /// <summary>B12 #114: the sender's answer to the confirm before a game end: <paramref name="End"/> true ends the game, false cancels the end
 /// (the host undoes the step that proposed it). Refused for a sender holding no side.</summary>

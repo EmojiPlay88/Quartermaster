@@ -71,6 +71,11 @@ public sealed record PendingRun(string Id, string FormulaId, string FormulaName,
     /// applied units are run through the first of them, carrying the rest. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<string>? Then { get; init; }
+
+    /// <summary>B18 review I1: the schedule row a chained run (<see cref="Then"/>) belongs to, so a phase end can name the row whose later
+    /// formulas did not run. Omitted when null (single-formula runs keep their bytes).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RowId { get; init; }
 }
 
 /// <summary>

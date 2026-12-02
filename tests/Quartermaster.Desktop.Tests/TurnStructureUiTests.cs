@@ -276,6 +276,24 @@ public sealed class TurnStructureUiTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Game_menu_marks_earlier_rows_done_after_confirm()
+    {
+        // Review I2: Game > Mark Earlier Schedule Rows Done… asks first, then marks every row before this position done (any counters).
+        var w = Game(p => p with { Schedule = new() { Row("old-a", RedRelief), Row("old-b", "startsWith(name(), \"Nobody\")"), Row("now", RedRelief, phase: "ph-supply") } });
+        PlayTo(w, "ph-supply");
+        Assert.True(w.MarkEarlierRowsItem!.IsEnabled);
+        _dialogs.Answer = false;
+        await w.MarkEarlierRowsAsync();
+        Assert.Null(w.Session!.Game!.State.ScheduleDone);
+        Assert.Contains(_dialogs.Questions, q => q.Item1.Contains("2 schedule rows before this position"));
+        _dialogs.Answer = true;
+        await w.MarkEarlierRowsAsync();
+        Flush(w);
+        Assert.Equal(new[] { "old-a", "old-b" }, w.Session.Game.State.ScheduleDone);
+        Assert.Equal("now", Assert.Single(w.Phases.DueRows).RowId);
+    }
+
+    [AvaloniaFact]
     public void Due_row_click_centres_first_counter()
     {
         var w = Game(p => p with { Schedule = new() { Row("r-red", RedRelief) } });

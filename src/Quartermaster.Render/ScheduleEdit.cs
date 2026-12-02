@@ -38,7 +38,13 @@ public static class ScheduleEdit
         };
     }
 
-    private static ScheduleRow Normalise(ScheduleRow r) => WithFormulas(r, r.RunFormulaIds()) with
+    /// <summary>Blank texts become null. Review M2: a row with both a formula and a non-blank formula list keeps both (the validator reports
+    /// it; the Workbench's Formula and Then run edits rewrite them through <see cref="WithFormulas"/>), only its list cleaned; any other row is
+    /// stored as <see cref="WithFormulas"/> stores it.</summary>
+    private static ScheduleRow Normalise(ScheduleRow r) =>
+        (!string.IsNullOrWhiteSpace(r.FormulaId) && r.FormulaIds?.Any(x => !string.IsNullOrWhiteSpace(x)) == true
+            ? r with { FormulaIds = r.FormulaIds.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToList() }
+            : WithFormulas(r, r.RunFormulaIds())) with
     {
         ZoneMapId = string.IsNullOrWhiteSpace(r.ZoneMapId) ? null : r.ZoneMapId,
         CheckFormulaId = string.IsNullOrWhiteSpace(r.CheckFormulaId) ? null : r.CheckFormulaId,

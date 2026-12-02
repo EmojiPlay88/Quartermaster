@@ -58,7 +58,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
                 NextPhaseIntent n => NextPhase(held, who, n.Repeat),
                 ChatIntent ch => Chat(g, who, ch.Text, name),
                 ScheduleIntent si => Schedule(held, who, si.RowId),
-                DismissIntent di => Dismiss(held, who, di.RowId),
+                DismissIntent di => Dismiss(held, who, di.RowId, di.Overdue),
                 EndAnswerIntent ea => EndAnswer(sides, held, who, ea.End),
                 HideAlertIntent => IntentResult.Refused(HostOnlyText),
                 _ => IntentResult.Refused(HostOnlyText),
@@ -369,12 +369,12 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
         return why == null ? IntentResult.Done() : IntentResult.Refused(why);
     }
 
-    /// <summary>B18 #109: a guest's Dismiss (a row id) or Dismiss overdue (null), run for the sender's sides as <see cref="Schedule"/> is.</summary>
-    private IntentResult Dismiss(IReadOnlySet<string> sides, string who, string? rowId)
+    /// <summary>B18 #109: a guest's Dismiss (a row id) or Dismiss overdue (the flag, no id), run for the sender's sides as <see cref="Schedule"/> is.</summary>
+    private IntentResult Dismiss(IReadOnlySet<string> sides, string who, string? rowId, bool overdue)
     {
-        if (rowId != null && BadId(rowId)) return IntentResult.Refused(NotUnderstoodText);
+        if (overdue ? rowId != null : BadId(rowId)) return IntentResult.Refused(NotUnderstoodText);
         string? why;
-        using (c.ActingFor(sides, who, _own)) why = rowId == null ? c.DismissOverdue() : c.DismissSchedule(rowId);
+        using (c.ActingFor(sides, who, _own)) why = overdue ? c.DismissOverdue() : c.DismissSchedule(rowId!);
         return why == null ? IntentResult.Done() : IntentResult.Refused(why);
     }
 

@@ -124,4 +124,20 @@ public class B18ScheduleModelTests
         Assert.Contains("Schedule row 1: deletes its counters, so it cannot run a formula on them; give it a zone map",
             Errs(VRow() with { ZoneMapId = null, FormulaIds = new() { "f1" } }));
     }
+
+    [Fact]
+    public void Validator_warns_when_a_check_reads_a_hidden_value()
+    {
+        // Review M4: whether a counter leaves is public, so a check reading a value some side cannot see tells every player its result.
+        const string Msg = "Schedule row 1: check formula \"Ready\" reads a value some side cannot see; whether a counter leaves shows every player the check's result";
+        RulesPack Sided(Visibility v) => Val(VRow() with { CheckFormulaId = "f-ready" }) with
+        {
+            Sides = new() { new SideDef { Id = "north", Name = "North" }, new SideDef { Id = "south", Name = "South" } },
+            Properties = new() { new PropertyDef { Id = "p2", Name = "Strength", Scope = PropertyScope.Pieces, Visibility = v } },
+        };
+        List<string> W(RulesPack p) => RulesValidator.Validate(p, new[] { "reserve" }).Where(i => i.Severity == RulesIssueSeverity.Warning).Select(i => i.Message).ToList();
+        Assert.Contains(Msg, W(Sided(Visibility.Private)));
+        Assert.DoesNotContain(Msg, W(Sided(Visibility.Public)));
+        Assert.DoesNotContain(Msg, W(Val(VRow() with { CheckFormulaId = "f-ready" })));   // no sides: nothing is hidden
+    }
 }

@@ -93,3 +93,25 @@ single `formulaId` as before). Column indexes 0-7 are unchanged. `ScheduleEdit` 
   and named, others move, formula on moved only, all refused, missing check, delete row); formula list (Fully automatic in order, refusal
   stops the rest, Semi-automatic queued in turn, needs-input continuation, undo of the continuation); DueModel `Overdue`.
 - Desktop: the Schedule tab's new columns write `formulaIds` / `checkFormulaId`; the Due section's Dismiss buttons.
+
+## Review fix round (decided)
+
+- **I1 (111)**: continuation is per counter. When a counter of a chained run is applied (its answer, or Fully automatic at once), it alone
+  goes on through the next formula in the same action (Fully automatic: applied at once; otherwise queued as a run of its own, carrying the
+  rest of `Then` and the row's id, `PendingRun.RowId`, omitted when null). A refused or unanswerable counter stops only its own chain. When
+  a phase ends, each chained run with an open counter logs `{row label}: not run: {formula names}` (Calc, no working, no counter names, no
+  counts, stamped with the side of its first open counter) before the usual `skipped:` line.
+- **I2 (109)**: a host/local catch-up, **Game > Mark Earlier Schedule Rows Done…** (`PhaseController.MarkEarlierScheduleDone`, a Yes/No
+  confirm first): marks every schedule row before this position (reached, not due now, not done) on the full state, whatever counters it
+  names, in one action with one public line `Schedule: {n} rows before this position marked done`. The result depends only on the position
+  and the public done list, so nothing hidden is revealed; it works in sided games and old saves. Guests have no intent for it (a remote port
+  refuses it as host only). The side-limited Dismiss and Dismiss overdue are unchanged.
+- **M1**: the Workbench refuses `(none)` in Formula while Then run lists formulas (a note in the problems box), so no formula moves up unseen.
+- **M2**: `ScheduleEdit` keeps both `formulaId` and `formulaIds` on a row that has both (validator error stays listed); only a Formula or Then
+  run edit rewrites them.
+- **M3**: `MarkScheduledRows` is a new command type: a save, turn file or command stream that used Dismiss overdue or Mark earlier rows cannot
+  be read by an engine before B18 (unknown type). Accepted, as other batches added command types without a format bump.
+- **M4**: a Leave check decides on the full state and whether a counter leaves is public: a check reading a value some side cannot see is a
+  one-bit exposure of that value. The validator warns (`check formula "{name}" reads a value some side cannot see; ...`).
+- **M5**: `DismissIntent` needs `Overdue: true` (and no row id) for the bulk action; a missing row id without the flag is not understood.
+

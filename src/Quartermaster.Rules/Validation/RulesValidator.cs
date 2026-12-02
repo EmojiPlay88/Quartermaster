@@ -1182,10 +1182,28 @@ public static class RulesValidator
                     if (pack.ById<FormulaDef>(row.CheckFormulaId!) is not { } check) Err($"{who}: check formula \"{row.CheckFormulaId}\" does not exist");
                     else if (string.IsNullOrWhiteSpace(check.Precondition))
                         Warn($"{who}: check formula \"{check.Name}\" has no precondition, so it never refuses a counter");
+                    else if (CheckReadsHidden(pack, check))
+                        Warn($"{who}: check formula \"{check.Name}\" reads a value some side cannot see; whether a counter leaves shows every player the check's result");
                 }
                 if (pack.LastTurn is { } last && row.Turn > last) Warn($"{who}: comes after the last turn");
             });
         }
+    }
+
+    /// <summary>
+    /// B18 review M4: true when a Leave row's check formula may decide on a value some side cannot see, in a pack with two or more sides: its
+    /// precondition reads one directly (as <see cref="FilterMayReadHidden"/>), or a binding reads a property that is not Public, or an aggregate
+    /// reads hidden data. Whether the counter leaves is public, so that is a one-bit exposure of the value (a warning, not an error).
+    /// </summary>
+    private static bool CheckReadsHidden(RulesPack pack, FormulaDef check)
+    {
+        if (SideFacts.Groups(pack) < 2) return false;
+        if (!string.IsNullOrWhiteSpace(check.Precondition) && FilterMayReadHidden(pack, check.Precondition)) return true;
+        foreach (var b in check.Bindings ?? new List<VariableBinding>())
+            if (b != null && !string.IsNullOrWhiteSpace(b.Property) && pack.PropertyByName(b.Property) is var named
+                && (named ?? pack.Properties.FirstOrDefault(p => p != null && p.Id == b.Property)) is { } prop && !PropertyFacts.IsPublic(pack, prop))
+                return true;
+        return FormulaVariables.AggregateReadsHidden(pack, check, false);
     }
 
     private static bool InBlock(RulesPack pack, PhaseBlock b, string phaseId)

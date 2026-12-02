@@ -37,6 +37,7 @@ public sealed class ActionPortSwitch(IActionPort inner) : IActionPort
     public string? ActOnSchedule(string rowId) => _inner.ActOnSchedule(rowId);
     public string? DismissSchedule(string rowId) => _inner.DismissSchedule(rowId);
     public string? DismissOverdue() => _inner.DismissOverdue();
+    public string? MarkEarlierScheduleDone() => _inner.MarkEarlierScheduleDone();
     public string? AnswerEnd(bool end) => _inner.AnswerEnd(end);
     public void HideAlert(string alertId, string? name) => _inner.HideAlert(alertId, name);
     public void Chat(string text) => _inner.Chat(text);

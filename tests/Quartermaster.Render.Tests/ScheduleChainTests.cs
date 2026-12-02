@@ -92,8 +92,9 @@ public class ScheduleChainTests : ScheduleTestBase
     }
 
     [Fact]
-    public void Semi_auto_queues_each_in_turn()
+    public void Semi_auto_each_counter_moves_on_when_answered()
     {
+        // Review I1: a counter answered for formula 1 is queued for formula 2 at once; it does not wait for the others.
         var t = Open(new[] { Chain("f-water", "f-double") }, Extra(doublePre: "name() != \"Red Relief 2\""), difficulty: Difficulty.SemiAuto);
         ToSupply(t);
         var g = t.S.Game!;
@@ -101,31 +102,50 @@ public class ScheduleChainTests : ScheduleTestBase
         t.C.RunsQueued += runs => raised = runs;
         Assert.Null(t.C.ActOnSchedule("r-red"));
         var first = Assert.Single(g.State.Pending);
-        Assert.Equal(("f-water", "schedule"), (first.FormulaId, first.Trigger));
+        Assert.Equal(("f-water", "schedule", "r-red"), (first.FormulaId, first.Trigger, first.RowId));
         Assert.Equal(new[] { "f-double" }, first.Then);
 
         raised = null;
+        var beforeAnswer = Json(g.State);
         Assert.True(Answer(t, first, "rr1"));
-        Assert.Equal("f-water", Assert.Single(g.State.Pending).FormulaId);   // not finished: nothing queued yet
-        var beforeLast = Json(g.State);
-        var logs = g.State.Log.Count;
-        Assert.True(Answer(t, first, "rr2"));
-        var second = Assert.Single(g.State.Pending);
-        Assert.Equal("f-double", second.FormulaId);
+        var second = Assert.Single(g.State.Pending, r => r.FormulaId == "f-double");
+        Assert.Equal(new[] { "rr1" }, second.Units.Select(u => u.PieceId));
         Assert.Null(second.Then);
-        Assert.Equal(new[] { "rr1" }, second.Units.Select(u => u.PieceId));   // rr2 refused by Double water: left out and named
-        Assert.Contains(g.State.Log.Skip(logs), l => l.Error && l.PieceId == "rr2" && l.Text.Contains("No double"));
         Assert.Equal(second.Id, Assert.Single(raised!).Id);
+        Assert.Equal(new[] { "rr2" }, g.State.Pending.Single(r => r.Id == first.Id).Units.Where(u => !u.Applied).Select(u => u.PieceId));
 
         Assert.True(Answer(t, second, "rr1"));
-        Assert.Equal(18, Water(t.S, "rr1"));
-        Assert.Equal(9, Water(t.S, "rr2"));
-        Assert.Empty(g.State.Pending);
+        Assert.Equal(18, Water(t.S, "rr1"));   // done while rr2 still waits for Daily water
 
-        // One undo takes back the last answer of Double water; another the answer that queued it.
+        var logs = g.State.Log.Count;
+        Assert.True(Answer(t, first, "rr2"));
+        Assert.Contains(g.State.Log.Skip(logs), l => l.Error && l.PieceId == "rr2" && l.Text.Contains("No double"));   // refused by formula 2
+        Assert.Empty(g.State.Pending);
+        Assert.Equal(9, Water(t.S, "rr2"));
+
         t.H.Undo();
         t.H.Undo();
-        Assert.Equal(beforeLast, Json(g.State));
+        t.H.Undo();
+        Assert.Equal(beforeAnswer, Json(g.State));
+    }
+
+    [Fact]
+    public void Phase_end_names_the_row_and_formulas_not_run()
+    {
+        var t = Open(new[] { Chain("f-water", "f-double") with { Label = "Barges return" } }, Extra(), difficulty: Difficulty.SemiAuto);
+        ToSupply(t);
+        var g = t.S.Game!;
+        Assert.Null(t.C.ActOnSchedule("r-red"));
+        var first = Assert.Single(g.State.Pending);
+        Assert.True(Answer(t, first, "rr1"));
+        var second = Assert.Single(g.State.Pending, r => r.FormulaId == "f-double");
+        Assert.True(Answer(t, second, "rr1"));   // rr1 finished its list; rr2 is left open for Daily water
+        var logs = g.State.Log.Count;
+        t.C.Advance();
+        var line = Assert.Single(g.State.Log.Skip(logs), l => l.Text.Contains("not run"));
+        Assert.Equal("Barges return: not run: Double water", line.Text);
+        Assert.Null(line.PieceId);
+        Assert.Equal(18, Water(t.S, "rr1"));
     }
 
     [Fact]
@@ -140,9 +160,9 @@ public class ScheduleChainTests : ScheduleTestBase
         Assert.Equal(new[] { "f-double" }, run.Then);
         var actions = g.Actions.Count;
         Assert.True(Answer(t, run, "rr1", new() { ["N"] = "3" }));
-        Assert.Equal(7, Water(t.S, "rr1"));   // waits for rr2 before going on
+        Assert.Equal(14, Water(t.S, "rr1"));   // (10 − 3) × 2 at once, in the answer's action
+        Assert.Equal(10, Water(t.S, "rr2"));
         Assert.True(Answer(t, run, "rr2", new() { ["N"] = "1" }));
-        Assert.Equal(14, Water(t.S, "rr1"));   // (10 − 3) × 2, in the answer's action
         Assert.Equal(18, Water(t.S, "rr2"));
         Assert.Equal(actions + 2, g.Actions.Count);
         Assert.Empty(g.State.Pending);

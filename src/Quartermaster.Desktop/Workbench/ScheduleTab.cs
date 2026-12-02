@@ -152,6 +152,11 @@ public sealed class ScheduleTab : UserControl
         ShowIssues();
     }
 
+    /// <summary>Review M1: shown in the problems box when (none) is picked in Formula while Then run lists formulas.</summary>
+    internal const string ClearThenFirstText = "Clear Then run first: (none) in Formula would move its first formula up.";
+
+    string? _note;
+
     void ShowIssues()
     {
         if (_s.Rules is not { } pack) { _issues.Text = ""; return; }
@@ -161,7 +166,9 @@ public sealed class ScheduleTab : UserControl
             var mine = RulesValidator.Validate(pack, _s.Model.Maps.Select(m => m.Id).ToList())
                 .Where(i => ids.Contains(i.EntityId) || (i.EntityId == pack.Id && i.Message.StartsWith("Schedule row ", StringComparison.Ordinal)))
                 .Select(i => i.Message);
-            _issues.Text = string.Join(Environment.NewLine, mine);
+            // Review M1: a refused edit's note goes first, once.
+            _issues.Text = string.Join(Environment.NewLine, (_note == null ? mine : mine.Prepend(_note)));
+            _note = null;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -209,6 +216,7 @@ public sealed class ScheduleTab : UserControl
             case 6:
                 if (text == MissingText) return;
                 var formula = text == NoneText ? null : pack.Formulas.FirstOrDefault(f => f.Name == text)?.Id;
+                if (formula == null && Rows[row].RunFormulaIds().Count > 1) { _note = ClearThenFirstText; Reload(); return; }
                 edit = r => ScheduleEdit.WithFormulas(r, r.RunFormulaIds().Skip(1).Prepend(formula));
                 break;
             case 7:
