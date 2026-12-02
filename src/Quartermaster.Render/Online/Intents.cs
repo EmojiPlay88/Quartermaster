@@ -21,6 +21,7 @@ namespace Quartermaster.Render;
 [JsonDerivedType(typeof(ChatIntent), "chat")]
 [JsonDerivedType(typeof(KeyedEditIntent), "keyedEdit")]
 [JsonDerivedType(typeof(ScheduleIntent), "schedule")]
+[JsonDerivedType(typeof(DismissIntent), "dismiss")]
 [JsonDerivedType(typeof(EndAnswerIntent), "endAnswer")]
 public abstract record GameIntent;
 
@@ -90,6 +91,11 @@ public sealed record NextPhaseIntent : GameIntent
 /// counters the sender may act on are touched, and an unknown, unreached or done row, or one without such a counter, gets one neutral
 /// refusal.</summary>
 public sealed record ScheduleIntent(string RowId) : GameIntent;
+
+/// <summary>B18 #109: Dismiss schedule row <paramref name="RowId"/>, or (null) every overdue row of the sender's due list. The host checks it
+/// for the sender as it checks <see cref="ScheduleIntent"/>: the same neutral refusal for a row the sender may not dismiss. Omitted when
+/// null.</summary>
+public sealed record DismissIntent([property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RowId) : GameIntent;
 
 /// <summary>B12 #114: the sender's answer to the confirm before a game end: <paramref name="End"/> true ends the game, false cancels the end
 /// (the host undoes the step that proposed it). Refused for a sender holding no side.</summary>

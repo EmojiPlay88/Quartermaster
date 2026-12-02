@@ -249,6 +249,33 @@ public sealed class TurnStructureUiTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Due_dismiss_button_on_every_row_and_dismiss_overdue()
+    {
+        // B18 #109: a row with no counter gets a Dismiss button too; Dismiss overdue shows only while a row is overdue.
+        var w = Game(p => p with { Schedule = new() { Row("r-red", RedRelief, label: "Red relief arrives"), Row("r-none", "startsWith(name(), \"Nobody\")"),
+            Row("r-late", RedRelief, phase: "ph-supply") } });
+        Press(w);
+        Assert.Equal(2, w.Phases.DueRows.Count);
+        Assert.True(w.Phases.DueDismissEnabled(0));
+        Assert.True(w.Phases.DueDismissEnabled(1));
+        Assert.Null(w.Phases.DueButtonText(1));   // still no Place on the row without counters
+        Assert.Null(w.Phases.DismissOverdueText);   // nothing overdue yet
+
+        w.Phases.ClickDismiss(1);
+        Flush(w);
+        Assert.Equal(new[] { "r-none" }, w.Session!.Game!.State.ScheduleDone);
+        Assert.Contains(w.Session.Game.State.Log, l => l.Text == "Schedule dismissed: Arrivals, turn 1");
+
+        PlayTo(w, "ph-supply");   // r-red is overdue now, r-late due
+        Assert.Equal("Dismiss overdue (1)", w.Phases.DismissOverdueText);
+        w.Phases.ClickDismissOverdue();
+        Flush(w);
+        Assert.Equal(new[] { "r-none", "r-red" }, w.Session.Game.State.ScheduleDone);
+        Assert.Equal("r-late", Assert.Single(w.Phases.DueRows).RowId);
+        Assert.Null(w.Phases.DismissOverdueText);
+    }
+
+    [AvaloniaFact]
     public void Due_row_click_centres_first_counter()
     {
         var w = Game(p => p with { Schedule = new() { Row("r-red", RedRelief) } });

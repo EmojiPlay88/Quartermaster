@@ -44,6 +44,7 @@ public static class CommandLog
             AddLogLine l => l with { At = l.At ?? at, Who = l.Who ?? w },
             ResetProperties rp => rp with { At = rp.At ?? at, Who = rp.Who ?? w },
             MarkScheduled ms => ms with { At = ms.At ?? at, Who = ms.Who ?? w },
+            MarkScheduledRows mr => mr with { At = mr.At ?? at, Who = mr.Who ?? w },
             EndGame eg => eg with { At = eg.At ?? at, Who = eg.Who ?? w },
             ProposeEnd pe => pe with { At = pe.At ?? at, Who = pe.Who ?? w },
             SealAnswer sa => sa with { At = sa.At ?? at, Who = sa.Who ?? w },

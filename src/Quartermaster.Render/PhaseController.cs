@@ -630,6 +630,56 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         return null;
     }
 
+    /// <summary>B18 #109: the refusal of Dismiss overdue when the actor's due list holds no overdue row.</summary>
+    public const string NothingOverdueText = "No schedule row is overdue.";
+
+    /// <summary>B18 #109: the Turn line of a dismissed row (no counter names, no counts).</summary>
+    public static string DismissedText(string label) => "Schedule dismissed: " + label;
+
+    /// <summary>B18 #109: the Turn line of Dismiss overdue.</summary>
+    public static string DismissedOverdueText(int n) => n == 1 ? "Schedule: 1 overdue row dismissed" : $"Schedule: {n} overdue rows dismissed";
+
+    /// <summary>
+    /// B18 #109: Dismiss: marks a due row done without touching its counters or running its formulas, as one action <c>Dismiss: {label}</c>
+    /// logging <c>Schedule dismissed: {label}</c>. Any row of the actor's due list may be dismissed (in solo also one without counters); the
+    /// refusals are Place's (<see cref="ActOnSchedule"/>).
+    /// </summary>
+    public string? DismissSchedule(string rowId)
+    {
+        if (ScheduleRefusal() is { } why) return why;
+        if (string.IsNullOrWhiteSpace(rowId)) return ScheduleRefusedText;
+        if (ScheduleDue.For(s.Rules!, s.Game!.State, s.Model, ActorSides).FirstOrDefault(d => d.Row.Id == rowId) is not { } due) return ScheduleRefusedText;
+        using (s.Game.BeginAction("Dismiss: " + due.Label)) Exec(new MarkScheduled(due.Row.Id, DismissedText(due.Label)));
+        return null;
+    }
+
+    /// <summary>
+    /// B18 #109: Dismiss overdue: marks every overdue row of the actor's due list (reached, not due now, not done) done in one action
+    /// <c>Dismiss overdue rows</c> with one line <c>Schedule: {n} overdue row(s) dismissed</c>; rows due now stay. Refused as Place is, and
+    /// with <see cref="NothingOverdueText"/> when there is none.
+    /// </summary>
+    public string? DismissOverdue()
+    {
+        if (ScheduleRefusal() is { } why) return why;
+        var ids = ScheduleDue.For(s.Rules!, s.Game!.State, s.Model, ActorSides).Where(d => !d.Now && !string.IsNullOrWhiteSpace(d.Row.Id))
+            .Select(d => d.Row.Id).Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count == 0) return NothingOverdueText;
+        using (s.Game.BeginAction("Dismiss overdue rows")) Exec(new MarkScheduledRows(ids, DismissedOverdueText(ids.Count)));
+        return null;
+    }
+
+    /// <summary>The refusals every schedule action shares (no game, game over, end pending, another side's phase, no phase); null when the
+    /// actor may act on schedule rows now.</summary>
+    private string? ScheduleRefusal()
+    {
+        if (s.Game is not { } g || s.Rules is not { } pack) return ScheduleRefusedText;
+        if (g.State.GameOver != null) return GameOverText;
+        if (g.State.EndPending != null) return EndPendingText;
+        var phase = CurrentPhase();
+        if (phase != null && !Sequencer.MayAct(pack, phase, ActorSides)) return ScheduleOtherPhaseText;
+        return phase == null ? ScheduleRefusedText : null;
+    }
+
     /// <summary>Applies a formula result; <paramref name="runId"/> (when set) marks that unit of the pending run done.</summary>
     public bool ApplyFormula(string? runId, string? pieceId, FormulaTrace trace, bool calculated)
     {

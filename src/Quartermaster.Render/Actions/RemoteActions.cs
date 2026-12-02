@@ -158,6 +158,20 @@ public sealed class RemoteActions(GuestSession g) : IActionPort
         return null;
     }
 
+    /// <summary>B18 #109: sent to the host; its refusal comes back as a notice, so this always returns null.</summary>
+    public string? DismissSchedule(string rowId)
+    {
+        Send(new DismissIntent(rowId));
+        return null;
+    }
+
+    /// <summary>B18 #109: sent to the host; its refusal comes back as a notice, so this always returns null.</summary>
+    public string? DismissOverdue()
+    {
+        Send(new DismissIntent(null));
+        return null;
+    }
+
     /// <summary>B12 #114: sent to the host; its refusal comes back as a notice, so this always returns null.</summary>
     public string? AnswerEnd(bool end)
     {

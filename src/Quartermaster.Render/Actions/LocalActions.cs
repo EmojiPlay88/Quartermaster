@@ -139,6 +139,10 @@ public sealed class LocalActions(ModuleSession s, PhaseController c, HistoryCont
 
     public string? ActOnSchedule(string rowId) => Blocked ? BlockedText : c.ActOnSchedule(rowId);
 
+    public string? DismissSchedule(string rowId) => Blocked ? BlockedText : c.DismissSchedule(rowId);
+
+    public string? DismissOverdue() => Blocked ? BlockedText : c.DismissOverdue();
+
     /// <summary>B12 #114: End the game (<see cref="PhaseController.ConfirmEnd"/>) or Cancel (undo through the history until the end is gone).</summary>
     public string? AnswerEnd(bool end) => Blocked ? BlockedText : end ? c.ConfirmEnd() : c.CancelEnd(() => h.CanUndo, h.Undo);
 

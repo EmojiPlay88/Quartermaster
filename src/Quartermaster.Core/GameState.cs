@@ -258,6 +258,18 @@ public sealed class GameState
                 (ScheduleDone ??= new()).Add(ms.RowId);
                 Log.Add(LogBuilder.Line(this, LogKind.Turn, ms.Text ?? "", ms.Who, ms.At));
                 break;
+            case MarkScheduledRows mr:
+            {
+                var added = false;
+                foreach (var id in mr.RowIds ?? Array.Empty<string>())
+                {
+                    if (string.IsNullOrWhiteSpace(id) || ScheduleDone?.Contains(id, StringComparer.Ordinal) == true) continue;
+                    (ScheduleDone ??= new()).Add(id);
+                    added = true;
+                }
+                if (added) Log.Add(LogBuilder.Line(this, LogKind.Turn, mr.Text ?? "", mr.Who, mr.At));
+                break;
+            }
         }
     }
 

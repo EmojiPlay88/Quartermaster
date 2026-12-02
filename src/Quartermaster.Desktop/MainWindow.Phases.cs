@@ -72,6 +72,8 @@ public partial class MainWindow
         _phasePanel.NextRequested += () => Guard(NextPhaseFromUi);
         _phasePanel.DecisionActivated += d => Guard(() => _dispatch?.JumpToDecision(d));
         _phasePanel.DueActionRequested += e => Guard(() => ActOnDue(e));
+        _phasePanel.DueDismissRequested += e => Guard(() => { if (_actions?.DismissSchedule(e.RowId) is { } why) SetStatus(why); });
+        _phasePanel.DueDismissOverdueRequested += () => Guard(() => { if (_actions?.DismissOverdue() is { } why) SetStatus(why); });
         PlacePhases(s, _phasePanel);
         UpdatePhaseUi();
     }
