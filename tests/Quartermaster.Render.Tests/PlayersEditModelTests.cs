@@ -174,4 +174,64 @@ public class PlayersEditModelTests
         Assert.False(PlayersEditModel.Same(new[] { a, b }, new[] { b, a }));
         Assert.False(PlayersEditModel.Same(new[] { a, b }, Array.Empty<PlayerDef>()));
     }
+
+    // ---- B20 #76: a whole alliance in one tick (invented sides) ----
+
+    private static RulesPack Teams() => new()
+    {
+        Sides = new()
+        {
+            new SideDef { Id = "nf", Name = "North Foot", AllianceId = "North" },
+            new SideDef { Id = "nc", Name = "North Carts", AllianceId = "North" },
+            new SideDef { Id = "sf", Name = "South Foot", AllianceId = "South" },
+            new SideDef { Id = "sc", Name = "South Carts", AllianceId = "south" },
+            new SideDef { Id = "neutral", Name = "Neutral" },
+        },
+    };
+
+    [Fact]
+    public void Alliance_tick_gives_and_takes_every_side_of_the_alliance()
+    {
+        var m = new PlayersEditModel(Teams(), Array.Empty<PlayerDef>());
+        Assert.Equal(new[] { "North", "South" }, m.Alliances.Select(a => a.Name));
+        var p1 = m.Rows[0];
+        var p2 = m.Add();
+        Assert.Equal(true, m.AllianceHeld(p1, 1));
+        Assert.Equal(false, m.AllianceHeld(p2, 1));
+        var changed = 0;
+        m.Changed += () => changed++;
+        m.SetAlliance(p2, 1, true);   // taken from player 1, as a side tick takes
+        Assert.Equal(1, changed);
+        Assert.Equal(new[] { "nf", "nc", "neutral" }, m.Result[0].Sides);
+        Assert.Equal(new[] { "sf", "sc" }, m.Result[1].Sides);
+        Assert.Null(m.Problem);
+        m.SetSide(p2, 3, false);
+        Assert.Null(m.AllianceHeld(p2, 1));   // partly held
+        m.SetAlliance(p2, 1, true);           // one tick gives the rest
+        Assert.Equal(true, m.AllianceHeld(p2, 1));
+        m.SetAlliance(p2, 1, false);
+        Assert.Equal(false, m.AllianceHeld(p2, 1));
+        Assert.Equal(new[] { "nf", "nc", "neutral" }, m.Result[0].Sides);
+        Assert.Empty(m.Result[1].Sides);
+    }
+
+    [Fact]
+    public void No_alliances_means_no_alliance_ticks()
+    {
+        var m = new PlayersEditModel(Three(), Array.Empty<PlayerDef>());
+        Assert.Empty(m.Alliances);
+        m.SetAlliance(m.Rows[0], 0, false);   // out of range: nothing happens
+        Assert.All(m.Rows[0].Held, h => Assert.True(h));
+    }
+
+    [Fact]
+    public void Side_choice_offers_alliances_of_two_or_more_offered_sides()
+    {
+        var sides = Teams().Sides;
+        var groups = SideChoiceModel.Alliances(sides.Where(s => s.Id != "nc").ToList());
+        Assert.Equal("South", Assert.Single(groups).Name);
+        Assert.Equal("All of South", SideChoiceModel.AllianceLabel(groups[0]));
+        // "All of" in the side choice means every offered side of the alliance (a side another player holds is not offered); the tip says so
+        Assert.Equal("Ticks every side of South offered here; a side of South another player holds is not offered.", SideChoiceModel.OfferedAllianceTip(groups[0]));
+    }
 }

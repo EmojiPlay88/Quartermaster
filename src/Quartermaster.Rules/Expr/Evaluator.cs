@@ -45,6 +45,10 @@ public interface IEvalContext
     Value Side() => throw new EvalError("side() is not available here");
     /// <summary>The side the current phase belongs to.</summary>
     Value PhaseSide() => throw new EvalError("phaseside() is not available here");
+    /// <summary>B20 #77: the alliance of the piece's side (<c>SideFacts.AllianceText</c>: the alliance, or the side id without one; "" for no side).</summary>
+    Value Alliance() => throw new EvalError("alliance() is not available here");
+    /// <summary>B20 #77: the alliance of the current phase's acting side, as <see cref="Alliance"/>; "" outside a phase with a side.</summary>
+    Value PhaseAlliance() => throw new EvalError("phasealliance() is not available here");
     /// <summary>The name of the map the piece being evaluated is on.</summary>
     Value MapName() => throw new EvalError("map() is not available here");
     /// <summary>A holder's property value, addressed by holder name and property name.</summary>
@@ -212,6 +216,8 @@ public static class Evaluator
         "concat", "countpairs",
         // B17: an effect output's condition
         "result",
+        // B20: alliances
+        "alliance", "phasealliance",
     };
 
     /// <summary>Every binary and unary operator the formula language accepts ('-' is both binary and unary).</summary>
@@ -331,6 +337,8 @@ public static class Evaluator
             case "segment": return Num(ctx.Segment(), c);
             case "side": return ctx.Side();
             case "phaseside": return ctx.PhaseSide();
+            case "alliance": return ctx.Alliance();
+            case "phasealliance": return ctx.PhaseAlliance();
             case "map": return ctx.MapName();
             case "holder":
             {

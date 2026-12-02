@@ -40,7 +40,48 @@ public static class SideFacts
         return string.IsNullOrEmpty(a) ? null : a;
     }
 
+    /// <summary>
+    /// B20 #77: what <c>alliance()</c> / <c>phasealliance()</c> give for <paramref name="side"/>: the trimmed alliance of the first side in pack
+    /// order with the same alliance (case-insensitive), so allies compare equal however their alliance is spelled; the side's id when it has
+    /// no alliance; "" for no side.
+    /// </summary>
+    public static string AllianceText(RulesPack? pack, SideDef? side)
+    {
+        if (side is null) return "";
+        if (Alliance(side) is not { } a) return side.Id ?? "";
+        foreach (var s in pack?.Sides ?? new List<SideDef>())
+            if (Alliance(s) is { } other && string.Equals(other, a, StringComparison.OrdinalIgnoreCase)) return other;
+        return a;
+    }
+
+    /// <summary>
+    /// B20 #76: the alliances that two or more of <paramref name="sides"/> share (trimmed, case-insensitive, as <see cref="Held"/> compares), in
+    /// the order of their first side. <see cref="AllianceGroup.Name"/> is that first side's trimmed alliance; the indexes index <paramref name="sides"/>.
+    /// </summary>
+    public static IReadOnlyList<AllianceGroup> AllianceGroups(IReadOnlyList<SideDef>? sides)
+    {
+        var groups = new List<(string Name, List<int> Indexes)>();
+        for (var i = 0; i < (sides?.Count ?? 0); i++)
+        {
+            if (Alliance(sides![i]) is not { } a) continue;
+            var at = groups.FindIndex(g => string.Equals(g.Name, a, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) groups.Add((a, new List<int> { i }));
+            else groups[at].Indexes.Add(i);
+        }
+        return groups.Where(g => g.Indexes.Count >= 2).Select(g => new AllianceGroup(g.Name, g.Indexes)).ToList();
+    }
+
     /// <summary>True when some side has an alliance.</summary>
+    /// <summary>B20 review (#78): the side a label names: a side id first, then a side name, case ignored; null when none.</summary>
+    public static SideDef? Named(RulesPack? pack, string? text)
+    {
+        var x = text?.Trim();
+        if (pack == null || string.IsNullOrEmpty(x)) return null;
+        var sides = pack.Sides.Where(s => s != null && !string.IsNullOrEmpty(s.Id)).ToList();
+        return sides.FirstOrDefault(s => string.Equals(s.Id, x, StringComparison.OrdinalIgnoreCase))
+            ?? sides.FirstOrDefault(s => string.Equals(s.Name?.Trim(), x, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static bool HasAlliances(RulesPack? pack) => pack != null && pack.Sides.Any(s => Alliance(s) != null);
 
     /// <summary>
@@ -123,3 +164,6 @@ public static class SideFacts
         return changed ? pack with { Phases = phases, Holders = holders, MapOwners = owners, Alerts = alerts, Victory = victory, Properties = properties } : pack;
     }
 }
+
+/// <summary>B20 #76: an alliance shared by two or more sides of a list: its name and the indexes of its sides in that list.</summary>
+public sealed record AllianceGroup(string Name, IReadOnlyList<int> Indexes);

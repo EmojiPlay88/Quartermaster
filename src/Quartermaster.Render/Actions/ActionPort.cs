@@ -70,6 +70,13 @@ public interface IActionPort
     string? NextPhase(bool repeat) => NextPhase();
 
     /// <summary>
+    /// B20 review: as <see cref="NextPhase(bool)"/>; <paramref name="discardOpenAsks"/> true is the local player's confirmed override of a
+    /// press held by another side's open ask rows (<see cref="PhaseController.DiscardAsksQuestion"/>). A guest's port ignores it (the host
+    /// decides). The default ignores it.
+    /// </summary>
+    string? NextPhase(bool repeat, bool discardOpenAsks) => NextPhase(repeat);
+
+    /// <summary>
     /// Acts on a schedule row (B5 #62: Place or Withdraw, one action). Returns null when done (a remote port: when sent; the host's refusal
     /// comes as a notice), else the refusal. The default (a port written before B5) refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.
     /// </summary>

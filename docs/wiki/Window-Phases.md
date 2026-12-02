@@ -41,13 +41,15 @@ Loading a game or changing the rules never moves the game because of a condition
 
 ### Start formulas run in order
 
-The rows of **On start** run strictly from top to bottom, in every difficulty. The next row's units are chosen only after the runs queued by the row above have all been answered, so a row can read what the row above wrote. In Semi-automatic and Hardcore a row with units always waits for you; in Fully automatic it waits only when a unit needs a value from you. The rows after it then continue when you apply the last waiting run, in the same action, so Undo takes back the answer and everything it released.
+The rows of **On start** run strictly from top to bottom, in every difficulty. The next row's units are chosen only after the runs queued by the row above have all been answered, so a row can read what the row above wrote. In Semi-automatic and Hardcore a row with units always waits for you; in Fully automatic it waits only when a unit needs a value from you. The rows after it then continue when you apply the last waiting run, in the same action, so Undo takes back the answer and everything it released. If the pack is edited while a row waits, the rows continue from the waiting row's formula, wherever it now is in the list. When the same formula is listed more than once, they continue from the same occurrence of it (the second, say), even if rows were added above. If that formula was removed from the list, they continue from the waiting row's old place in the list, which may skip a row or run one again if rows above it changed too.
 
 If you press **Next Phase** while rows have not run yet, the game moves on and the log says `not run: {formula names}`, in row order, for example `not run: Fuel supply, Ammo supply`. Runs that were open are logged as skipped, as before.
 
+The game remembers the formula of the row that waits, not only its place. If the rules pack is changed while rows wait (rows added or removed above it), or a save taken then is opened with a newer pack, the rows go on from that formula's row. Saves made before this remembered only the place, so they go on from the same place in the list as before.
+
 ### Asked runs
 
-A phase with no side can give a start (or end) row **Asks side**. The run is queued for that side in every difficulty and shows in the open list as `{formula} — {side name} answers`. Only a player holding that side or an ally of it sees and applies it (in a solo game, anyone); another player who tries is told `That calculation belongs to a side you don't hold.` Its window opens by itself only for the player holding the asked side; an ally finds it in the phase panel's open list and may open and answer it from there. The rows after it wait for the answer.
+A phase with no side can give a start (or end) row **Asks side**: a side by name, or the side a global numbers when the row runs (**Side numbered by {global}**). The run is queued for that side in every difficulty and shows in the open list as `{formula} — {side name} answers`. Only a player holding that side or an ally of it sees and applies it (in a solo game, anyone); another player who tries is told `That calculation belongs to a side you don't hold.` Its window opens by itself only for the player holding the asked side; an ally finds it in the phase panel's open list and may open and answer it from there. The rows after it wait for the answer.
 
 ### Sealed answers
 
@@ -67,6 +69,10 @@ When you press **Next Phase** in a phase that has end formulas:
 - If a run needs you (an input to fill in, or a confirmation in the semi-automatic mode), the game **stays in the phase**, the runs are shown just as start formulas are, and the notice reads `Finish the end-of-phase runs, then press Next Phase again`. When you have finished them, press **Next Phase** again: the game moves on and does not run them a second time.
 
 A phase that is skipped (its condition is false) runs no end formulas.
+
+In a phase with no side, a row with **For each** set to units can have **Asks side** set to **Each unit's own side**. Its units are then split by the side each belongs to, and each side gets its own run, asked of that side (in every difficulty), in the order of the **Sides** list: `Mooring toll — Northern League answers`, then `Mooring toll — Southern Compact answers`. Only that side's player (or an ally) sees and applies its rows. In hot-seat the screen goes to the first side's player, and only once that side has applied its last row, from every such row of the phase, does it pass to the next side's player: one hand-over per side. Removing or deleting the piece of a row closes that row too, and the hand-over follows the same way. Online, each player answers their own side's rows.
+
+While a side still has rows open, **Next Phase** pressed by a player who does not hold that side is refused with `{Side} is playing {phase}; wait for your phase.`, even when the presser's own rows are still open (pressing would discard the other side's rows). This holds in hot-seat, for the online host and in a turn-file game. A guest's press is simply refused. The player at the host's or the local screen is asked instead (**Next Phase** stays enabled for them while only other sides' open rows hold it, even with none of their own), `{Side} has not answered yet. Discard their open rows and go on?`, with **Wait** (the default) and **Discard and go on**, so a player who has left never blocks the game for good. Going on discards the rows like any open run and logs `Next Phase pressed before {Side} answered: their open rows were discarded` for every player. Units that belong to no side are run as the row would run without the option.
 
 ### Moves by the other side
 

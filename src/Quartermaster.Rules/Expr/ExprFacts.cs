@@ -164,7 +164,7 @@ public static class ExprFacts
                 case Unary u: Walk(u.Operand); break;
                 case Binary b: Walk(b.Left); Walk(b.Right); break;
                 case Call c:
-                    if (c.Function == "side") { sawSide = true; break; }
+                    if (c.Function is "side" or "alliance") { sawSide = true; break; }   // B20: alliance() reads the side too
                     foreach (var a in c.Args) Walk(a);
                     break;
             }
@@ -198,7 +198,7 @@ public static class ExprFacts
             case Unary u: return Check(u.Operand, pack);
             case Binary b: return Check(b.Left, pack) && Check(b.Right, pack);
             case Call c:
-                if (c.Function is "name" or "marker" or "layer" or "has" or "side" or "map") return false;
+                if (c.Function is "name" or "marker" or "layer" or "has" or "side" or "alliance" or "map") return false;
                 if (NeedsPiece(c.Function)) return false;
                 if (c.Function == "hex") return false;   // B6: the hex of the piece being evaluated
                 if (c.Function == "keyed")

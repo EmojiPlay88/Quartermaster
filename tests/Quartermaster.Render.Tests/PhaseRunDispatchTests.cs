@@ -437,8 +437,8 @@ public class PhaseRunDispatchTests : IDisposable
         Assert.Equal(new[] { "1 calculation(s) waiting in the phase panel" }, r.Ui.Statuses);   // no refusal of something never tried
         Assert.Empty(r.Ui.Calls);
 
-        await r.D.NextPhase();   // Blue cannot skip Red's answer
-        Assert.Equal("Red is playing Weather", r.Ui.Statuses[^1]);
+        await r.D.NextPhase();   // Blue cannot skip Red's answer: the confirm (this UI's default: Wait) holds the press
+        Assert.Equal("Red is playing Weather; wait for your phase.", r.Ui.Statuses[^1]);
         Assert.Equal("ph-weather", r.Position);
         Assert.Equal("Red is playing Weather", r.C.View().PlayingText);
 

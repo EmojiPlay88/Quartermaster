@@ -234,6 +234,13 @@ sealed partial class MainForm
             return Task.FromResult<bool?>(r switch { DialogResult.Yes => true, DialogResult.No => false, _ => null });
         }
 
+        public Task<bool> ConfirmDiscardAsks(string question)
+        {
+            if (Program.Smoke) return Task.FromResult(false);
+            var r = MessageBox.Show(f, question, "Next Phase", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
+            return Task.FromResult(r == DialogResult.Yes);
+        }
+
         public Task<bool> ConfirmOpenDecisions(IReadOnlyList<Decision> open)
         {
             if (Program.Smoke)

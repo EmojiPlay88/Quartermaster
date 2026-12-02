@@ -285,7 +285,9 @@ public class SealedFlowTests : IDisposable
         Assert.True(Answer(s, c, "north", 7));
         var mark = s.Game!.Log.Count;
         var at = s.Game.State.Position;
-        c.Advance();
+        c.Advance();   // B20 review: South has not answered, so North's press waits
+        Assert.Equal(at, s.Game.State.Position);
+        c.Advance(false, discardOpenAsks: true);   // the confirmed override leaves early
         Assert.NotEqual(at, s.Game.State.Position);
         Assert.Empty(s.Game.State.Pending);
         Assert.Null(BidOf(s, "Northern League"));
@@ -400,7 +402,7 @@ public class SealedFlowTests : IDisposable
         c2.Start();
         Assert.True(Answer(s2, c2, "north", 7));
         s2.SetViewSides(North);
-        c2.Advance();
+        c2.Advance(false, discardOpenAsks: true);
         Assert.Null(s2.Game!.State.Log.Last(l => l.Text == Discarded).SideId);
     }
 

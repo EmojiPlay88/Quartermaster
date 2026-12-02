@@ -51,7 +51,7 @@ public static class PhaseTexts
     {
         _ = viewerSideId;
         var show = !v.NoPhases;
-        var enabled = show && (v.BeforeStart || v.NextName != null) && v.PlayingText == null && !replaying && v.GameOverText == null;
+        var enabled = show && (v.BeforeStart || v.NextName != null) && (v.PlayingText == null || v.MayDiscardAsks) && !replaying && v.GameOverText == null;
         if (!show) return new PanelText("", NextPhaseText, enabled, "", false, null, true, Array.Empty<WarningLine>());
         var title = v.BeforeStart ? "Before turn 1" : v.PlayingText is { } playing ? playing : v.Current is { } cur
             ? (v.SideName != null ? $"{v.SideName} player — {cur.Name}" : cur.Name) : "";

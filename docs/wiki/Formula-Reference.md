@@ -371,6 +371,26 @@ if(side() == phaseside(), 1, 0)
 
 Gives 1 for the phasing side's units and 0 for everyone else's.
 
+### alliance()
+
+The alliance of the side the unit belongs to, as text (see [Alliances](Making-a-Rules-Pack#alliances)). A side without an alliance gives its own side **id** instead, and a unit of no side gives `""`. Takes 0 arguments. It needs a unit, and, like `side()`, it cannot be used inside a side's own unit filter (`alliance() is not available in a side's unit filter`) or in a phase condition. The text is the alliance as the first side of that alliance spells it, so two allies always give the same text even when one side's **Alliance:** is typed `upriver pact`.
+
+```formula
+alliance() == "Upriver Pact"
+```
+
+True for the units of every side in the alliance Upriver Pact.
+
+### phasealliance()
+
+The alliance of the side whose phase is current, given as `alliance()` gives it (the side id for a side without an alliance), or `""` when the current phase has no side (or the game has not started). Takes 0 arguments. It needs no unit, so a phase condition may use it, as it may `phaseside()`. Compare it with `alliance()` to ask whether a unit is on the phasing side's team, even when the phase belongs to an ally:
+
+```formula
+if(alliance() == phasealliance(), 1, 0)
+```
+
+Gives 1 for the units of the phasing side and of its allies, and 0 for everyone else's. Alliances are part of the rules pack, so every player may read them.
+
 ### map()
 
 The name of the map the unit is on, as text. Takes 0 arguments. It needs a unit.
@@ -587,14 +607,14 @@ A phase can have a **Runs only if** condition (see [Making a Rules Pack](Making-
 - global properties (a global property that has not been set reads its Default);
 - tables, through `lookup`;
 - `turn()`, `stage()` and `segment()` of the position being tested;
-- `phaseside()`, the name of the side whose phase is being tested;
+- `phaseside()`, the name of the side whose phase is being tested, and `phasealliance()`, its alliance;
 - global keyed values, through `keyed()` (on entry to a phase the keys of past turns are already dropped, so a victory condition checked there reads `keyed(BargesDue, turn())` but no longer an earlier turn's key); `hex()` and `distance()` are not available (no counter);
 - constants and the pure functions (`if`, `min`, `max`, `round`, `floor`, `ceil`, `abs`, `clamp`, `mod`, `startswith`, `contains`).
 - the whole-game piece sums `sum`, `countof`, `maxof` and `minof` (their filters test each piece, so they may read pieces, and even use the `hex` ones: `countof("hexcount() > 1") > 0` is true when any hex holds a stack).
 
 A **victory condition** (the End of game tab) is read as a phase condition, with the same rules: it is checked on the host's full game, once when the game enters a phase it names and once at the end of the last turn, for example `NorthPorts >= 4` (see [The last turn and victory](Making-a-Rules-Pack#the-last-turn-and-victory)). A condition that fails counts as not met.
 
-It may not use `name()`, `marker()`, `has()`, `side()`, `map()`, `holder()`, `runs()`, `dice()`, the `hex` and `attached` functions (outside a piece sum's filter) or the values of a piece or a side's holder. A formula that fails never skips the phase: the phase runs and a notice tells you what went wrong.
+It may not use `name()`, `marker()`, `has()`, `side()`, `alliance()`, `map()`, `holder()`, `runs()`, `dice()`, the `hex` and `attached` functions (outside a piece sum's filter) or the values of a piece or a side's holder. A formula that fails never skips the phase: the phase runs and a notice tells you what went wrong.
 
 ## Where names get their values
 
