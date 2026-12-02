@@ -44,7 +44,8 @@ public static class LogKind
 
     /// <summary>
     /// <see cref="LogEntry.FormulaId"/> of a calc line that shows no formula working (a summary, a skipped trigger). A calc line with no
-    /// formula id at all (made before formula ids were logged) may show working, so <see cref="PlayerView"/> hides its text.
+    /// formula id at all (made before formula ids were logged) may show working, so <see cref="PlayerView"/> hides its text. B15 #84: also the
+    /// neutral id a player view gives every line it redacts (and a hidden roll's or history entry's), so it names no formula.
     /// </summary>
     public const string NoWorking = "-";
 }

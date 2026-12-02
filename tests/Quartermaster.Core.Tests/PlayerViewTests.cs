@@ -374,7 +374,9 @@ public class PlayerViewTests(ITestOutputHelper output)
         Assert.Contains("4242", s.LedgerHistory.Single(e => e.FormulaId == "f-sp" && e.Key == LedgerKey.Piece("r1")).Working);
 
         var blue = PlayerView.For(s, pack, Model, Blue);
-        Assert.Null(blue.LedgerHistory.Single(e => e.FormulaId == "f-sp" && e.Key == LedgerKey.Piece("r1")).Working);   // run on Red's piece
+        var redEntry = blue.LedgerHistory.Single(e => e.Source == "formula" && e.Key == LedgerKey.Piece("r1"));
+        Assert.Null(redEntry.Working);   // run on Red's piece
+        Assert.Equal(LogKind.NoWorking, redEntry.FormulaId);   // B15 #84: its line is redacted, so it names no formula
         Assert.DoesNotContain("4242", Json(blue));
         Assert.Contains("77", blue.LedgerHistory.Single(e => e.FormulaId == "f-sp" && e.Key == LedgerKey.Piece("b1")).Working);   // its own piece
         Assert.Contains("4242", PlayerView.For(s, pack, Model, Red).LedgerHistory.Single(e => e.FormulaId == "f-sp" && e.Key == LedgerKey.Piece("r1")).Working);
