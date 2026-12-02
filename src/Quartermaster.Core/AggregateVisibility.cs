@@ -428,6 +428,7 @@ public static class AggregateVisibility
         public double Distance(string a, string b) => throw Unknown();
         public double Keyed(string property, Value key, string? holder) => throw Unknown();
         public IReadOnlyList<int> DiceOf(string variable) => throw Unknown();
+        public IReadOnlyList<int> DiceOf(string variable, string function) => throw Unknown();
         public Value AskSide() => throw Unknown();
     }
 }

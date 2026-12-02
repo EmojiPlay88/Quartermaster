@@ -278,7 +278,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
     /// value read from it.</summary>
     private bool IsPick(string v) => Binding(v) is { } b && IsPickBinding(b);
 
-    private static bool IsPickBinding(VariableBinding b) => b.Kind == BindingKind.Piece || HolderChoices.IsPicker(b);
+    private static bool IsPickBinding(VariableBinding b) => FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b);
 
     /// <summary>Bindings whose box text is what the player typed or picked (sent to the host, never an override): Input, Piece, holder picker.</summary>
     private static bool IsTyped(VariableBinding b) => b.Kind == BindingKind.Input || IsPickBinding(b);
@@ -448,7 +448,8 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
     /// B7: the run a masked viewer (not an online guest, whose own run is guesses the host replaces) is shown instead of the real one when
     /// the formula's precondition or a typed box's "Only when" reads data hidden from it (<see cref="Guards"/>): it ignores the precondition
     /// (<see cref="RunRequest.IgnorePrecondition"/>) and resolves every guard box as if its guard held (<see cref="RunRequest.ForceWhen"/>),
-    /// so the boxes, their validation, the status and Apply never depend on the hidden data. Null when no such run is needed.
+    /// so the boxes, their validation, the status and Apply never depend on the hidden data; B16 #100: an Input fed only by a binding with
+    /// such a guard stays asked whatever the guard says (<see cref="RunRequest.UndecidedWhen"/>). Null when no such run is needed.
     /// </summary>
     private RunRequest? ShownRequest(RunRequest real)
     {
@@ -459,7 +460,8 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         foreach (var b in formula.Bindings)
             if (b?.Variable is { } v && IsGuardBox(v)) (force ??= new HashSet<string>(StringComparer.Ordinal)).Add(v);
         var pre = guards.Contains(FormulaMasking.PreconditionGuard);
-        return force == null && !pre ? null : real with { IgnorePrecondition = pre, ForceWhen = force };
+        var undecided = FormulaMasking.UndecidedWhen(formula, guards);   // B16 #100: an Input fed by such a binding stays asked either way
+        return force == null && !pre && undecided == null ? null : real with { IgnorePrecondition = pre, ForceWhen = force, UndecidedWhen = undecided };
     }
 
     /// <summary>
@@ -596,7 +598,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         if (_choices != null && _labelsKey == key) return _choices;
         var choices = new Dictionary<string, IReadOnlyList<PieceChoice>>(StringComparer.Ordinal);
         foreach (var b in formula.Bindings)
-            if (b is { Kind: BindingKind.Piece, Variable: not null })
+            if (b is { Variable: not null } && FormulaVariables.PicksPiece(b))
                 choices[b.Variable] = PieceCandidates.For(_state, runner.Pack, runner.Model, b, PickSides, pieceId);   // the run piece's hex first
             else if (b is { Variable: not null } && HolderChoices.IsPicker(b))
                 // B9 #13b: a holder picker reuses PieceChoice for its labels; its PieceId holds the holder id, not a piece id
@@ -704,6 +706,9 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         if (IsUndecided(v) && !hostGuard && !IsCheckedBox(v.Variable)) return new BoxView(v.Variable, "", BoxBackground.Auto, "", false, null, null);
         if (binding?.Kind == BindingKind.Draw)
             return new BoxView(v.Variable, v.Value?.Display() ?? "", BoxBackground.Auto, "", false, v.MissingReason ?? DrawTooltip, null);
+        // B16 #80: a value of another binding's pick: read-only, never typed or overridden (the pick is made in its source's box)
+        if (FormulaVariables.SharedPickSource(binding) != null)
+            return new BoxView(v.Variable, v.Value?.Display() ?? "", BoxBackground.Auto, "", false, v.MissingReason, null);
         if (IsCheckedBox(v.Variable)) return CheckedBox(v);
         // A group's dice (B4): shown, never typed, overridden or re-rolled. A guest shows them once they are the host's.
         if (binding?.Kind == BindingKind.Roll && t.SharedRollKeys.Contains(v.Variable) && t.RollsByKey.TryGetValue(v.Variable, out var groupDice)

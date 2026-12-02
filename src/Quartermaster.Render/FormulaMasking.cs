@@ -327,7 +327,7 @@ public static class FormulaMasking
         var reads = new List<(string Variable, List<Quartermaster.Rules.Expr.Expr> Sources)>();
         foreach (var b in f.Bindings ?? new List<VariableBinding>())
         {
-            if (b?.Variable == null || b.Kind == BindingKind.Piece || HolderChoices.IsPicker(b) || hidden.Contains(b.Variable)) continue;   // a pick stays open
+            if (b?.Variable == null || FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b) || hidden.Contains(b.Variable)) continue;   // a pick stays open
             var parsed = new List<Quartermaster.Rules.Expr.Expr>();
             foreach (var src in b.Kind == BindingKind.Input ? new[] { b.AutoValue } : FormulaVariables.Sources(b).ToArray<string?>())
                 if (Parse(src) is { } e) parsed.Add(e);
@@ -510,6 +510,72 @@ public static class FormulaMasking
 
     /// <summary>The entry <see cref="GuardsOnHidden"/> adds when the formula's precondition depends on hidden data (not a variable name).</summary>
     public const string PreconditionGuard = "(precondition)";
+
+    /// <summary>
+    /// B7: <paramref name="req"/> as the player who cannot see <paramref name="hidden"/> is shown it, when the formula's precondition or a
+    /// binding's "Only when" reads that data (<see cref="GuardsOnHidden"/>): the precondition ignored, each typed guard box (an Input or a
+    /// pick that is not itself hidden) resolved as if its guard held, and (B16 #100) every guarded binding undecided for the Inputs it feeds.
+    /// Null when nothing is guarded by hidden data in a way that changes the run.
+    /// </summary>
+    public static RunRequest? Guarded(FormulaDef f, IReadOnlySet<string> hidden, RunRequest req)
+    {
+        if (hidden.Count == 0) return null;
+        var guards = GuardsOnHidden(f, hidden);
+        if (guards.Count == 0) return null;
+        HashSet<string>? force = null;
+        foreach (var b in f.Bindings)
+            if ((b is { Kind: BindingKind.Input } || FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b)) && b.Variable is { } v && !hidden.Contains(v) && guards.Contains(v))
+                (force ??= new HashSet<string>(StringComparer.Ordinal)).Add(v);
+        var pre = guards.Contains(PreconditionGuard);
+        var undecided = UndecidedWhen(f, guards);
+        return force == null && !pre && undecided == null ? null : req with { IgnorePrecondition = pre, ForceWhen = force, UndecidedWhen = undecided };
+    }
+
+    /// <summary>
+    /// B16 review I1: the variables of <paramref name="f"/> run on <paramref name="pieceId"/> hidden from at least one side of the pack (the
+    /// union of each side's own view), for a pass every seat may watch, such as the Fully automatic phase start. Empty without a "Only when"
+    /// in the formula (nothing to guard) or without sides.
+    /// </summary>
+    public static HashSet<string> HiddenFromAnySide(ModuleSession s, FormulaDef f, string? pieceId)
+    {
+        var hidden = new HashSet<string>(StringComparer.Ordinal);
+        if (s.Rules is not { } pack || s.Game?.State is not { } st) return hidden;
+        if (!f.Bindings.Any(b => b != null && !string.IsNullOrWhiteSpace(b.When))) return hidden;
+        foreach (var side in pack.Sides ?? new List<SideDef>())
+            if (side?.Id is { } id)
+                hidden.UnionWith(HiddenVariables(pack, s.Model, st, f, pieceId, new HashSet<string>(StringComparer.Ordinal) { id }));
+        return hidden;
+    }
+
+    /// <summary>B16 #100: the bindings of <paramref name="guards"/> (<see cref="GuardsOnHidden"/>, the precondition left out) for
+    /// <see cref="RunRequest.UndecidedWhen"/>: only those whose row, column, dice count or draw count reads an Input of the formula, the
+    /// only way a guard can leave an Input "not used" (B16 review M2: no extra shown run otherwise); null when none.</summary>
+    public static IReadOnlySet<string>? UndecidedWhen(FormulaDef f, IReadOnlySet<string> guards)
+    {
+        HashSet<string>? set = null;
+        var bindings = f?.Bindings ?? new List<VariableBinding>();
+        foreach (var g in guards)
+        {
+            if (g == PreconditionGuard || bindings.FirstOrDefault(b => b?.Variable == g) is not { } b) continue;
+            var feeds = b.Kind switch
+            {
+                BindingKind.Table => new[] { b.RowExpr, b.ColExpr },
+                BindingKind.Roll => new[] { b.DiceCountExpr },
+                BindingKind.Draw => new[] { b.DrawCount },
+                _ => Array.Empty<string?>(),
+            };
+            foreach (var src in feeds)
+            {
+                if (string.IsNullOrWhiteSpace(src)) continue;
+                IReadOnlyList<string> vars;
+                try { vars = Parser.Variables(Parser.Parse(src)); }
+                catch (ParseError) { continue; }   // never runs
+                if (vars.Any(v => bindings.Any(x => x is { Kind: BindingKind.Input } && x.Variable == v)))
+                    (set ??= new HashSet<string>(StringComparer.Ordinal)).Add(g);
+            }
+        }
+        return set;
+    }
 
     /// <summary>
     /// The bindings whose "Only when" condition depends on data the viewer may not see, plus <see cref="PreconditionGuard"/> when the

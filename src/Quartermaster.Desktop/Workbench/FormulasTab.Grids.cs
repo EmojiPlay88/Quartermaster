@@ -34,7 +34,11 @@ public sealed partial class FormulasTab
             new EditColumn("Choices filter", Weight: 100),
             new EditColumn("Holder choices", Weight: 110),
             new EditColumn("Draw count", Weight: 80),
+            new EditColumn("Weight", Weight: 90),
+            new EditColumn("Same pick as", EditColumnKind.Combo, Weight: 80),
         ]);
+        _bind.SetHeaderToolTip(12, WeightHint);
+        _bind.SetHeaderToolTip(13, SamePickHint);
         _bind.SetHeaderToolTip(7, SameHexHint);
         _bind.SetHeaderToolTip(10, HolderChoicesHint);
         _bind.SetHeaderToolTip(11, DrawCountHint);
@@ -60,6 +64,8 @@ public sealed partial class FormulasTab
     const string DiceCountHint = "Blank = the fixed number.";
     const string SameHexHint = "Piece binding: list only the other counters in this unit's hex.";
     internal const string HolderChoicesHint = "Holder binding: the holders the player chooses from when the formula runs, separated by commas; only those the player may act on are offered. Blank = the fixed holder.";
+    internal const string SamePickHint = "Piece binding: read this property of the counter another Piece binding picked (one pick, several values). Blank = the player picks for this binding.";
+    internal const string WeightHint = "Draw binding: each counter's number of members from an expression worked out on that counter, such as Planes - Aloft; 0 or less leaves it out. Blank = the Target property (or one each).";
     internal const string DrawCountHint = "Draw binding: how many members to draw at random, a whole number from 0 to 1000; it may use earlier variables.";
     internal const string HolderVariableHint = "Target Holder: the Holder variable whose chosen holder this output writes.";
     const string ChoicesTableHint = "Input: offer this table's row keys as the choices.";
@@ -131,7 +137,7 @@ public sealed partial class FormulasTab
         foreach (var b in f.Bindings)
             rows.Add([unused.Contains(b.Variable) ? b.Variable + " (unused)" : b.Variable, b.Kind.ToString(), FormulaEdit.TargetDisplay(pack, b), FormulaEdit.FormatDetails(b), b.Caption ?? "", b.When ?? "", b.DiceCountExpr ?? "", b.SameHex ? "True" : "False",
                 b.ChoicesTable == null ? "" : pack.ById<TableDef>(b.ChoicesTable)?.Name ?? FormulaEdit.Missing, b.ChoicesFilter ?? "",
-                FormulaEdit.FormatHolderChoices(pack, b), b.DrawCount ?? ""]);
+                FormulaEdit.FormatHolderChoices(pack, b), b.DrawCount ?? "", b.WeightExpr ?? "", b.SamePickAs ?? ""]);
         _bind.SetRows(rows);   // resets per-cell items, read-only state and hints: they go on afterwards
         for (var r = 0; r < f.Bindings.Count; r++)
         {
@@ -159,6 +165,18 @@ public sealed partial class FormulasTab
             _bind.SetCellToolTip(r, 10, b.Kind == BindingKind.Holder ? HolderChoicesHint : "");
             _bind.SetCellReadOnly(r, 11, b.Kind != BindingKind.Draw);
             _bind.SetCellToolTip(r, 11, b.Kind == BindingKind.Draw ? DrawCountHint : "");
+            _bind.SetCellReadOnly(r, 12, b.Kind != BindingKind.Draw);
+            _bind.SetCellToolTip(r, 12, b.Kind == BindingKind.Draw ? WeightHint : "");
+            // B16 #80: a Piece binding reading another's pick has no filter or "same hex" of its own
+            var shared = FormulaVariables.SharedPickSource(b) != null;
+            _bind.SetCellItems(r, 13, b.Kind == BindingKind.Piece ? new[] { "" }.Concat(FormulaEdit.SamePickOptions(f, b)).ToList() : new[] { "" });
+            _bind.SetCellReadOnly(r, 13, b.Kind != BindingKind.Piece);
+            _bind.SetCellToolTip(r, 13, b.Kind == BindingKind.Piece ? SamePickHint : "");
+            if (shared)
+            {
+                _bind.SetCellReadOnly(r, 3, true);
+                _bind.SetCellReadOnly(r, 7, true);
+            }
         }
     }
 
@@ -190,6 +208,7 @@ public sealed partial class FormulasTab
                 var opt = row < _targets.Count ? _targets[row].FirstOrDefault(o => o.Display == text) : null;
                 if (opt == null) return;
                 Commit(x => FormulaEdit.SetBinding(x, v, y => FormulaEdit.ApplyTarget(y, opt)));
+                again = b.Kind == BindingKind.Draw;   // B16: a weight property clears the Weight cell
                 break;
             case 3:
                 var (nb, err) = FormulaEdit.ParseDetails(b, text);
@@ -238,6 +257,16 @@ public sealed partial class FormulasTab
                 if (b.Kind != BindingKind.Draw) return;
                 again = true;
                 if (TryExpression(text, "Draw count", out var drawCount)) Commit(x => SyncAfter(FormulaEdit.SetBinding(x, v, z => FormulaEdit.WithDrawCount(z, drawCount))));
+                break;
+            case 13:
+                if (b.Kind != BindingKind.Piece) return;
+                again = true;   // the other rows' lists and this row's filter and "same hex" cells follow
+                Commit(x => FormulaEdit.SetBinding(x, v, z => FormulaEdit.WithSamePickAs(z, text)));
+                break;
+            case 12:
+                if (b.Kind != BindingKind.Draw) return;
+                again = true;   // the Target cell follows (a weight expression clears the weight property)
+                if (TryExpression(text, "Weight", out var weight)) Commit(x => FormulaEdit.SetBinding(x, v, z => FormulaEdit.WithWeightExpr(z, weight)));
                 break;
             case 5:
                 again = true;

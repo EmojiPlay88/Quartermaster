@@ -543,7 +543,7 @@ internal static class FormulaIntentRunner
             if (variable == null) continue;
             var b = f.Bindings.FirstOrDefault(x => x != null && x.Variable == variable);
             // A pick is a label from the sender's own list, so it is taken even when the value it reads is hidden; nothing else hidden is.
-            var pick = b is { Kind: BindingKind.Piece } || HolderChoices.IsPicker(b);
+            var pick = FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b);   // B16 #80: never a binding reading another's pick
             if (hidden.Contains(variable) && !pick) continue;
             // Input boxes and picks always; checked boxes only in the manual modes (they gate Apply and never feed the run); never dice or overrides.
             var accept = b != null && (b.Kind is BindingKind.Input || pick || (model.Checked && IsCheckedKind(b.Kind)));
@@ -557,7 +557,7 @@ internal static class FormulaIntentRunner
         // mismatch (the list moved on, a piece the sender cannot see, no such piece) gets the same neutral refusal; nothing is run or written.
         foreach (var (variable, id) in i.Picks ?? new Dictionary<string, string>())
         {
-            if (variable == null || f.Bindings.FirstOrDefault(x => x != null && x.Variable == variable) is not { Kind: BindingKind.Piece } pb) continue;
+            if (variable == null || f.Bindings.FirstOrDefault(x => x != null && x.Variable == variable) is not { } pb || !FormulaVariables.PicksPiece(pb)) continue;
             if (i.Typed?.GetValueOrDefault(variable) is not { } label || string.IsNullOrWhiteSpace(label)) continue;   // nothing picked: waits
             // The same list as the sender's dialog: its run piece's hex first ("same hex": only that hex).
             var hit = Quartermaster.Core.PieceChoices.For(at, pack, s.Model, pb, sides, i.PieceId)

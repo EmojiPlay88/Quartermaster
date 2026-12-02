@@ -182,6 +182,16 @@ With `Planes` rolling 4d6 and the dice 1, 2, 5, 6, this gives 2 * 10 + 1 = 21. T
 
 With **Physical dice** on, type the dice of such a roll one by one, separated by spaces or commas (`1 2 5 6`): exactly as many as the roll has, each from 1 to the number of sides. A single typed number is taken as the total; for a roll of more than one die `count` then cannot tell the dice apart (a one-die roll typed as a number is that die). The number of dice rolled is public: a dice count that reads hidden data shows its size in the dice log. `count` works only in a formula run (not in filters, warnings or phase conditions).
 
+### countpairs(Roll, low, high)
+
+Like `count`, but for rules that read two dice together: the Roll binding's dice are taken in pairs in the order they were rolled (the 1st and 2nd, the 3rd and 4th, and so on), and it gives how many pairs add up to a value from `low` to `high`, both ends included. The first argument must be a variable of Kind **Roll** with an even number of dice; a roll with a **Dice count** expression can roll two dice per item:
+
+```formula
+countpairs(Refit, 2, 6)
+```
+
+With `Refit` rolling 2 dice per plane (Dice count `Planes * 2`) and the dice 1, 2, 6, 6, 4, 1, this gives 2: the pairs are 3, 12 and 5. With **Physical dice** on, type every die in order, as for `count`; a single typed total cannot be split (`countpairs() needs each die of Refit: type them separated by spaces`). An odd number of dice stops the run with `countpairs() needs an even number of dice; Refit has 3`; with a fixed number of dice the Rules Workbench reports it first. `countpairs` works only in a formula run.
+
 ### dice(count, sides)
 
 Rolls `count` dice with `sides` sides each, and gives their total. `count` is a whole number from 1 to 100 and `sides` a whole number from 2 to 1000. The roll goes into the shared dice log. Dice work only where a game can roll them (for example in a formula run from the Formula dialog); they are not allowed in filters.
@@ -221,6 +231,16 @@ contains(name(), "Armour")
 ```
 
 True for "NL 4 Armour" and "SC 3 Armour".
+
+### concat(a, b, ...)
+
+Joins its arguments into one text, in order: text as it is, and a number written as a whole number (`4` gives `4`). It takes one argument or more. Use it to build a hex name, a table key or any other text from parts, such as a map letter, a column and a row read from Inputs or table cells:
+
+```formula
+distance(hex(), concat("0", Col, Row)) <= 3
+```
+
+With Col 4 and Row 12 this measures to hex `0412`. The result is text, so it works wherever a quoted text does: `distance()`, a `keyed()` key, an output's **Key**, `==` (capitals ignored). `+` still adds numbers only (`"0" + Col` stops with `'+' needs numbers, got text`). A number that is not whole, or true/false, stops the run with `concat() joins text and whole numbers, got 2.5`; the Rules Workbench reports a constant one before the game. A leading zero is yours to add: `if(Col < 10, concat("0", Col), concat(Col))`.
 
 ### name()
 
@@ -595,6 +615,7 @@ Every name used in the formula needs a binding, and every binding should be used
 - **Always asked.** A Piece binding is never filled in automatically, so Fully automatic stops and opens the formula for each unit so you can pick (the formula dialog for one unit, the batch grid for several; in the grid the Piece column is a list too, the same for every row) instead of asking once for the whole run. The working line names the counter, such as `Speed of Blue Lancers`.
 - **Errors.** Text that is not on the list, or a pick that is no longer on it when the formula runs (for example a counter moved, deleted or hidden before the host ran a player's formula), is `Choose one of the listed pieces`, and nothing is changed. With no counter to pick, the message is `No piece matches "{filter}"` (with a blank filter, `No piece to choose`).
 - **Hidden information.** When the property is not Public (Private, or computed from hidden data), a player who does not hold every side still picks the counter, but its value is hidden from them: the box keeps the pick and says the value is hidden, an online guest's dialog leaves the calculation to the host, and the formula's working is not shown to players who do not hold every side. A Public property is shown as usual, unless that player's view may lack counters or values (a map of another side, or counters that can be hidden or masked): then a pick may be a masked counter, so its value is hidden in the same way. The list only ever holds counters that player can see.
+- **Several values of one pick (Same pick as).** To read several properties of the one counter the player picks, add a Piece binding for each extra property and set its **Same pick as** to the binding that picks, for example `Target` (Speed, picks) and `Armour` (Armour, Same pick as `Target`). The player picks once, in the `Target` box; `Armour` is a read-only automatic box (`Armour of Blue Raider`) that says `Waiting for Target` until the pick is made, is not used when `Target` is not used (its **Only when** is false) and waits while `Target` waits. It never has a filter or **Same hex** of its own. Each value is hidden or shown by its own property, exactly as a direct pick of that property. An output may name either variable as its **Piece**: both act on the one counter. Problems: `variable "{v}" has "same pick as" but is not a Piece binding`; `variable "{v}" reads its own pick`; `variable "{v}" reads the pick of "{s}", which is not a Piece binding of this formula`; `variable "{v}" reads the pick of "{s}", which reads another pick itself`; `variable "{v}" reads the pick of "{s}"; its own piece filter is not used, remove it`; `variable "{v}" reads the pick of "{s}"; its own "same hex" is not used, clear it`.
 - **Workbench.** The Problems list reports `Formula "{f}": variable "{v}" reads unknown property "{p}"`, `Formula "{f}": variable "{v}" reads holder property "{p}"` and `Formula "{f}": variable "{v}" "which pieces" filter does not parse: {message}`.
 
 An invented Riverland example: a raider slips past a defender when it is faster. The formula `Speed - Target` runs on the raider, with `Speed` a Unit binding of Speed and `Target` a Piece binding of Speed whose which-pieces filter is `startsWith(name(), "Blue")`. When the formula runs, the player picks the defender from the list of Blue counters they can see; a positive result means the raider gets through.
@@ -605,7 +626,7 @@ Speed - Target
 
 **Choosing a holder (Holder choices).** A Holder binding with **Holder choices** (holder names separated by commas) is a picker: the player chooses one of the listed holders each time the formula runs, and the value is the binding's property on the chosen holder. Only holders the player may act on now are offered (no owner, or owned by a side the player holds or an ally of one), so the chosen holder's values are always visible to the chooser. The binding is always asked, and its working reads `Stores of Ford Dump`. An output with Target Holder and a **Holder variable** writes the chosen holder. The global holder cannot be listed. See [Choosing a holder when the formula runs](Making-a-Rules-Pack#choosing-a-holder-when-the-formula-runs).
 
-**Drawing at random (Draw bindings).** A **Draw** binding draws members at random from a group of counters, without the player choosing. Its Target is the property giving each counter's number of members (the weight, a whole number from 0 to 1000; `(one each)` = one member each), its Details are the pool filter (a unit filter; blank = every counter), **Same hex** limits the pool to the hex of the counter the formula runs on (that counter included), and **Draw count** is an expression giving how many to draw (a whole number from 0 to 1000, which may read earlier variables but not this one). The variable's value is k = the count, or fewer when the pool has fewer members. Each step is one die with as many faces as members remain, drawn by the engine without replacement. An output with Target Piece and Piece set to the Draw variable acts once on each counter that gave members; inside its Value the variable reads that counter's share. Place and Reveal cannot act on a draw. See [Random draws among counters](Making-a-Rules-Pack#random-draws-among-counters).
+**Drawing at random (Draw bindings).** A **Draw** binding draws members at random from a group of counters, without the player choosing. Its Target is the property giving each counter's number of members (the weight, a whole number from 0 to 1000; `(one each)` = one member each), or its **Weight** an expression worked out on each counter, such as `Planes - Aloft` (0 or less leaves the counter out), its Details are the pool filter (a unit filter; blank = every counter), **Same hex** limits the pool to the hex of the counter the formula runs on (that counter included), and **Draw count** is an expression giving how many to draw (a whole number from 0 to 1000, which may read earlier variables but not this one). The variable's value is k = the count, or fewer when the pool has fewer members. Each step is one die with as many faces as members remain, drawn by the engine without replacement. An output with Target Piece and Piece set to the Draw variable acts once on each counter that gave members; inside its Value the variable reads that counter's share. Place and Reveal cannot act on a draw. See [Random draws among counters](Making-a-Rules-Pack#random-draws-among-counters).
 
 **In a filter** (a formula's Applies to, a property's AppliesTo, a side's unit filter, an alert's condition, or a Ledger tab's filter), there are no bindings. A bare name means the **property of that name on the unit being tested**. If the unit has no value for it yet, the property's **default** is used, as long as the property applies to that unit (its scope includes units, and its own Applies to, if it has one, matches). `has(Readiness)` still means "this unit has a value in the ledger", so it stays false until a value is set. If the property does not apply to the unit, that is an error, so guard with `has(...)`. In a player's view of the game (hot-seat view or an online guest), a value may be hidden rather than unset, so private values, and every value of another side's masked unit, do not fall back to their default there. The functions `name()`, `marker("...")`, `side()` and `map()` read the unit too. `lookup` and `holder()` work in filters; `dice` does not.
 
@@ -736,6 +757,7 @@ Most of these end with "at position N", where N counts characters from the start
 | 'and' needs true/false or a number, got text | `and`, `or`, `not` or `if` was given text. | Compare first: `marker("Kind") == "Unit"` gives true/false. |
 | 'startsWith' needs text, got a number | `startswith`, `contains`, `marker` or `has` was given a number or true/false. | Put the value in quotes, or compare instead. |
 | 'dice' count must be a whole number from 1 to 100 | Also `'dice' sides must be a whole number from 2 to 1000` and `'round' digits must be a whole number from 0 to 10`. | Use a whole number within the range. |
+| concat() joins text and whole numbers, got 2.5 | `concat` was given a number that is not whole, or true/false (the message shows it). The Rules Workbench reports it for a constant argument. | Round the number first (`round(x)`), or compare to make text. |
 | 'clamp' low limit is above the high limit | The second argument of `clamp` is bigger than the third. | Swap them. |
 | Division by zero | The right side of `/` was 0. | Guard it: `if(Hexes == 0, 0, Fuel / Hexes)`. |
 | Result is not a finite number | A sum overflowed. | Check for huge values. |
@@ -744,8 +766,9 @@ Most of these end with "at position N", where N counts characters from the start
 | No row for 5 in SupplyByDistance | No row key in the table matches the value (the message shows the value and the table). | Add a row, or an open-ended row such as `5+`. |
 | No column of Landing row 2 holds 7 | `lookuprange` found the row, but no cell of it holds the value (the message shows the table, the row and the value). | Add a cell that holds it, such as an open-ended `6+`. |
 | lookuprange needs a two-way table | `lookuprange` was given a table with one dimension. | Use a table with rows and columns, or use `lookup`. |
-| count() needs a roll binding, not Fuel | Validator: `Formula "{name}": count() needs a roll binding, not {variable}`. The first argument of `count` is not a Roll binding. | Make that variable Kind Roll. |
+| count() needs a roll binding, not Fuel | Validator: `Formula "{name}": count() needs a roll binding, not {variable}`. The first argument of `count` (or `countpairs`, whose messages name it) is not a Roll binding. | Make that variable Kind Roll. |
 | count() needs each die of Planes: type them separated by spaces | Physical dice: a single number was typed for a roll that `count` reads. | Type every die, such as `1 2 5 6`. |
+| countpairs() needs an even number of dice; Refit has 3 | `countpairs` reads dice two by two, but the roll has an odd number of dice. Validator, for a fixed number: `countpairs() needs an even number of dice, but roll Refit has 3`. | Roll two dice per item, such as Dice count `Planes * 2`. |
 | Planes needs 4 dice from 1 to 6 | Physical dice: the typed list has the wrong number of dice, or a die outside the range. | Type exactly that many dice, each within the range. |
 | 'Planes' dice count must be a whole number from 1 to 100 | A Roll binding's **Dice count** expression gave something else. | Make the expression give a whole number from 1 to 100. |
 | lookuprange() is not available here / count() is not available here | The function was used where it cannot run (`count` outside a formula run). | Move it into a formula with a Roll binding. |
@@ -802,6 +825,7 @@ These come from the bindings and outputs rather than the formula text.
 | An output refers to a deleted Piece variable | A Piece output names a variable that is no longer a Piece or Draw binding. | Pick the variable again in the output's **Piece** column. |
 | Choose one of the listed holders | A Holder binding with Holder choices got a holder that is not on the player's list (its owner changed, or the label was wrong). | Pick again from the list. |
 | No holder to choose | None of the listed holders is one the player may act on now. | Run the formula when the player's side holds one, or list another holder. |
+| The weight of SC 2 Barge must be a whole number from 0 to 1000 to draw from | A Draw binding's **Weight** expression gave a counter a fraction, more than 1000 or text (0 or less only leaves the counter out). A weight property gives `Boats of SC 2 Barge must be ...`. | Fix the expression, or round it. |
 | The draw count for Hits must be a whole number from 0 to 1000 | A Draw binding's **Draw count** gave a number that is negative, over 1000, not whole or not a number. | Fix the expression. |
 | Formula "Shore battery": output 1 cannot act on one of the drawn counters | An output on a Draw variable failed on one of the drawn counters (for example a Set layer on a counter without the layer). The text never says which counter. | Narrow the Draw's filter to counters the output can act on, or fix the output. |
 | Boats of SC 3 Barge must be a whole number from 0 to 1000 to draw from | A counter in a Draw's pool has a weight outside 0 to 1000 or not whole. | Fix the counter's value or the filter. |

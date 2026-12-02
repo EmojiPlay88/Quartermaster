@@ -124,6 +124,10 @@ public sealed record RunRequest(string FormulaId, string? PieceId, IReadOnlyDict
     /// way whatever the guard says). For a shown run only, never applied. Null = none.</summary>
     public IReadOnlySet<string>? ForceWhen { get; init; }
 
+    /// <summary>B16 #100: bindings whose "Only when" reads data hidden from the viewer of this run: when skipped they never make an Input they
+    /// read "not used" (the Input stays asked), so whether a box is asked never tells whether a hidden condition holds. Null = none.</summary>
+    public IReadOnlySet<string>? UndecidedWhen { get; init; }
+
     /// <summary>B9 #55: a run for what a viewer is shown before Apply, never applied: the Draw bindings draw as usual (their dice are kept in
     /// <see cref="FormulaTrace.DrawRolls"/>), but no output on the drawn counters is evaluated, so nothing of the run (its values, errors,
     /// Apply state) follows which counters were drawn.</summary>
@@ -356,23 +360,34 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         foreach (var v in pieceVars) if (!names.Contains(v)) names.Add(v);   // an output's target is asked even when nothing reads its value
         foreach (var v in drawVars) if (!names.Contains(v)) names.Add(v);    // a draw an output acts on is drawn even when nothing reads k
         foreach (var v in holderVars) if (!names.Contains(v)) names.Add(v);
+        var direct = names.Count;   // B16 #100: the names read directly (text, precondition, outputs); the rest feed other bindings
+        // B16 #100: for each name fed by other bindings, the bindings reading it other than through an "Only when" (null: read by a condition)
+        var readers = new Dictionary<string, List<string>?>(StringComparer.Ordinal);
         for (var i = 0; i < names.Count; i++)
         {
             var b = formula.Bindings.FirstOrDefault(x => x.Variable == names[i]);
             if (b == null) continue;
             var srcs = b.Kind switch
             {
-                BindingKind.Table => new[] { b.RowExpr, b.ColExpr, b.When },
-                BindingKind.Roll => new[] { b.When, b.DiceCountExpr },
-                BindingKind.Draw => new[] { b.When, b.DrawCount },
-                _ => new[] { b.When },
+                BindingKind.Table => new[] { (b.RowExpr, false), (b.ColExpr, false), (b.When, true) },
+                BindingKind.Roll => new[] { (b.When, true), (b.DiceCountExpr, false) },
+                BindingKind.Draw => new[] { (b.When, true), (b.DrawCount, false) },
+                _ => new[] { (b.When, true) },
             };
-            foreach (var src in srcs)
+            foreach (var (src, viaWhen) in srcs)
             {
                 if (string.IsNullOrWhiteSpace(src)) continue;
                 foreach (var v in Parser.Variables(Parse(formula, src)))
-                    if (v != b.Variable && !names.Contains(v)) names.Add(v);
+                {
+                    if (v == b.Variable) continue;
+                    if (!names.Contains(v)) names.Add(v);
+                    if (viaWhen) readers[v] = null;
+                    else if (!readers.TryGetValue(v, out var list)) readers[v] = new List<string> { b.Variable };
+                    else list?.Add(b.Variable);
+                }
             }
+            // B16 #80: a binding reading another's pick: that pick is asked
+            if (FormulaVariables.SharedPickSource(b) is { } pick && pick != b.Variable && !names.Contains(pick)) names.Add(pick);
         }
 
         // The precondition runs before the text's variables are resolved and never rolls; unknown (an input not filled) waits.
@@ -392,6 +407,21 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             if (prePending) run.HoldRolls();   // nothing is rolled for the text until the precondition is decided
         }
 
+        // B16 #100: an Input fed only by other bindings' row, column or count expressions is resolved last, and is "not used" (skipped)
+        // when every one of those readers is skipped (and none is a guard the viewer cannot decide, RunRequest.UndecidedWhen).
+        var deferred = new List<(string Name, List<string> By)>();
+        for (var i = direct; i < names.Count; i++)
+            if (readers.GetValueOrDefault(names[i]) is { Count: > 0 } by
+                && formula.Bindings.FirstOrDefault(x => x.Variable == names[i]) is { Kind: BindingKind.Input })
+                deferred.Add((names[i], by));
+        foreach (var n in names)
+            if (!deferred.Exists(d => d.Name == n)) run.Resolve(n);
+        // First every deferred Input that is still needed (its auto value may read another deferred Input), then the rest are "not used".
+        bool Unused((string Name, List<string> By) d) => d.By.All(x => run.Cached(x) is { Skipped: true } && r.UndecidedWhen?.Contains(x) != true);
+        foreach (var d in deferred)
+            if (run.Cached(d.Name) == null && !Unused(d)) run.Resolve(d.Name);
+        foreach (var d in deferred)
+            if (run.Cached(d.Name) == null) run.NotUsed(d.Name);   // not read by anything resolved (an auto value, a lookup) either
         var states = names.Select(run.Resolve).ToList();
         var rolls = run.Rolls;
 
@@ -1034,6 +1064,9 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
 
         public VariableState? Cached(string name) => _done.TryGetValue(name, out var v) ? v : null;
 
+        /// <summary>B16 #100: records an Input every reader of which is skipped as "not used" (skipped), as a false "Only when" would.</summary>
+        public void NotUsed(string name) => _done.TryAdd(name, new(name, null, false, false, null, Skipped: true));
+
         /// <summary>
         /// The label of a variable's value in the working (<see cref="PropertyLabels"/>): only for a Unit, Global, Holder or Piece binding of a
         /// property with a labels table, and only from the value this run already holds (so it shows nothing the working does not).
@@ -1083,16 +1116,16 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
 
         /// <summary>The dice a Roll binding drew in this run. Reading it resolves the binding first, so a skipped, waiting or missing
         /// binding behaves as for any read.</summary>
-        public IReadOnlyList<int> DiceOf(string name)
+        public IReadOnlyList<int> DiceOf(string name, string function = "count")
         {
             var value = ValueOf(name);
             if (formula.Bindings.FirstOrDefault(x => x.Variable == name) is not { Kind: BindingKind.Roll } rb)
-                throw new EvalError($"count() needs a roll binding, not {name}");
+                throw new EvalError($"{function}() needs a roll binding, not {name}");
             if (_byKey.TryGetValue(name, out var dice)) return dice;
             // A single typed number is not recorded; for a one-die roll it is that die.
             if (DiceCount(rb) == 1 && value.Kind == ValueKind.Number && value.Number == Math.Floor(value.Number) && value.Number >= 1 && value.Number <= (rb.DiceSides ?? 6))
                 return new[] { (int)value.Number };
-            throw new EvalError($"count() needs each die of {name}: type them separated by spaces");
+            throw new EvalError($"{function}() needs each die of {name}: type them separated by spaces");
         }
 
         public VariableState Resolve(string name)
@@ -1103,7 +1136,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             try
             {
                 var b = formula.Bindings.FirstOrDefault(x => x.Variable == name);
-                var auto = b is { Kind: not (BindingKind.Input or BindingKind.Piece) } && !HolderChoices.IsPicker(b);   // a pick is always asked
+                var auto = b != null && b.Kind != BindingKind.Input && !FormulaVariables.PicksPiece(b) && !HolderChoices.IsPicker(b);   // a pick is always asked
                 try
                 {
                     var use = b == null || string.IsNullOrWhiteSpace(b.When) || r.ForceWhen?.Contains(name) == true ? true : Condition(Parse(formula, b.When));
@@ -1133,7 +1166,9 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         private VariableState Bind(VariableBinding b)
         {
             var name = b.Variable;
-            var auto = b.Kind is not (BindingKind.Input or BindingKind.Piece) && !HolderChoices.IsPicker(b);
+            var auto = b.Kind != BindingKind.Input && !FormulaVariables.PicksPiece(b) && !HolderChoices.IsPicker(b);
+            // B16 #80: a binding reading another's pick is always read from that pick (never typed, never an override)
+            if (FormulaVariables.SharedPickSource(b) != null) return SharedPick(b);
             // B9 #13b: a holder picker's value is always read from its pick (never an override, never filled automatically)
             if (HolderChoices.IsPicker(b)) return PickedHolder(b);
             // B9 #55: a draw is always made by the engine (never typed, never an override, also with physical dice)
@@ -1282,6 +1317,28 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
 
         /// <summary>
+        /// B16 #80: a Piece binding reading another Piece binding's pick ("same pick as"): skipped when that binding is skipped, waiting when it
+        /// waits, missing ("Waiting for {source}") until it is picked; then its own property of the picked counter, hidden on a player view
+        /// exactly as a direct pick of that property. Filled automatically.
+        /// </summary>
+        private VariableState SharedPick(VariableBinding b)
+        {
+            var source = SharedSource(b);
+            var st = Resolve(source.Variable);
+            if (st.Skipped) return new(b.Variable, null, true, false, null, Skipped: true);
+            if (st.Waiting) throw new Waits();
+            return PickedPiece(b) with { Auto = true };
+        }
+
+        /// <summary>B16 #80: the picking Piece binding a "same pick as" names; an error when there is none (an old pack edited by hand).</summary>
+        private VariableBinding SharedSource(VariableBinding b)
+        {
+            var name = FormulaVariables.SharedPickSource(b)!;
+            return formula.Bindings.FirstOrDefault(x => x != null && x.Variable == name && FormulaVariables.PicksPiece(x))
+                ?? throw new EvalError($"{b.Variable} reads the pick of {name}, which is not a Piece binding that picks");
+        }
+
+        /// <summary>
         /// The piece a Piece binding's typed label picks among the candidates of <see cref="RunRequest.PickSides"/> (the run piece's hex first;
         /// "same hex" only that hex), with its name as the requester sees it; throws <see cref="Missing"/> when it cannot be picked yet.
         /// </summary>
@@ -1289,6 +1346,13 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         {
             // Once per variable per run: a Piece binding and the Piece outputs acting on it share one pick (one viewer state on the host).
             if (_picks.TryGetValue(b.Variable, out var known)) return known;
+            if (FormulaVariables.SharedPickSource(b) != null)
+            {
+                // B16 #80: the source's one pick (its typed label, its list); never a label typed for this binding
+                var source = SharedSource(b);
+                try { return Pick(source); }
+                catch (Missing) { throw new Missing($"Waiting for {source.Variable}"); }
+            }
             return _picks[b.Variable] = PickOnce(b);
         }
 
@@ -1364,7 +1428,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         /// <summary>
         /// B9 #55: a Draw binding. The pool is every counter of this run's state matching the binding's filter (with "same hex", only those in
         /// the run piece's hex, the run piece included), in piece id order, each with its weight (the property as a binding reads it, Default
-        /// when unset, a computed property that does not apply 0; no property: 1), a whole number from 0 to 1000. k = min(count, members); for
+        /// when unset, a computed property that does not apply 0; no property: 1), a whole number from 0 to 1000; B16 #83: or the
+        /// weight expression worked out on the counter (0 or less, or a missing value: left out). k = min(count, members); for
         /// i = 1..k one die of the remaining members' number of faces under "draw:{Var}#{i}" (a pin in range, else <see cref="RunRequest.Dice"/>,
         /// else the roller) takes that member. On a player view a pool reading data the view lacks is missing (hidden).
         /// </summary>
@@ -1373,6 +1438,13 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             var name = b.Variable;
             if (b.SameHex && piece == null) throw new Missing("Needs a unit");
             var weight = b.Property == null ? null : Unkeyed(Prop(b));
+            // B16 #83: a weight expression worked out on each counter, in place of the weight property (never both)
+            AstExpr? weightExpr = null;
+            if (!string.IsNullOrWhiteSpace(b.WeightExpr))
+            {
+                if (weight != null) throw new EvalError($"{name} has both a weight property and a weight expression");
+                weightExpr = Parse(formula, b.WeightExpr!);
+            }
             var countText = string.Format(CultureInfo.InvariantCulture, DrawCountText, name);
             if (string.IsNullOrWhiteSpace(b.DrawCount)) throw new EvalError(countText);
             var cv = Evaluator.Evaluate(Parse(formula, b.DrawCount!), new RunContext(this));
@@ -1382,7 +1454,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
 
             var view = s.IsPlayerView;
             Func<string, bool>? held = view ? HiddenValues.HeldBy(s) : null;
-            if (view && (PieceAccess.PiecesMayHide(owner._pack, owner._model, s.ViewSides?.ToHashSet(StringComparer.Ordinal)) || FormulaVariables.FilterMayHide(owner._pack, b.PieceFilter)))
+            if (view && (PieceAccess.PiecesMayHide(owner._pack, owner._model, s.ViewSides?.ToHashSet(StringComparer.Ordinal)) || FormulaVariables.FilterMayHide(owner._pack, b.PieceFilter)
+                    || FormulaVariables.FilterMayHide(owner._pack, b.WeightExpr)))
                 throw new Missing(HiddenText);
             var pool = new List<(PieceInstance Piece, int Count)>();
             string? hexLoc = null;
@@ -1397,6 +1470,17 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                     if (!match(p)) continue;
                     if (view && (PlayerView.IsPlaceholder(p) || (weight != null && HiddenValues.PieceValueHidden(owner._pack, weight, p, Sides, held!))))
                         throw new Missing(HiddenText);
+                    if (weightExpr != null)
+                    {
+                        // B16 #83: 0 or less (or a missing value) leaves the counter out; above 0 a whole number up to 1000
+                        var we = ExprWeight(p, weightExpr);
+                        if (we is not { } wv) continue;
+                        if (wv <= 0) continue;
+                        if (!double.IsFinite(wv) || wv != Math.Floor(wv) || wv > 1000)
+                            throw new EvalError($"The weight of {RealName(p)} must be a whole number from 0 to 1000 to draw from");
+                        pool.Add((p, (int)wv));
+                        continue;
+                    }
                     var w = weight == null ? 1 : Weight(p, weight);
                     if (!double.IsFinite(w) || w != Math.Floor(w) || w < 0 || w > 1000)
                         throw new EvalError($"{weight!.Name} of {RealName(p)} must be a whole number from 0 to 1000 to draw from");
@@ -1433,6 +1517,18 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             if (Ok(given, faces)) return given![0];
             var rolled = owner._roller(1, faces);
             return rolled is { Count: > 0 } ? Math.Clamp(rolled[0], 1, faces) : 1;
+        }
+
+        /// <summary>B16 #83: a pool member's weight from the binding's weight expression, worked out on the counter as a unit filter reads it;
+        /// null for a missing value (no member). A value that is not a number is NaN (refused by the caller); data hidden from this view is
+        /// missing (hidden); any other error fails the run.</summary>
+        private double? ExprWeight(PieceInstance p, AstExpr e)
+        {
+            Value v;
+            try { v = PieceFilter.EvaluateOn(e, p, s, owner._pack, Filters); }
+            catch (EvalError ex) when (ex.HiddenData) { throw new Missing(HiddenText); }
+            catch (EvalError ex) when (ex.MissingValue) { return null; }
+            return v.Kind == ValueKind.Number ? v.Number : double.NaN;
         }
 
         /// <summary>A pool member's weight: its stored value (Default when unset), or a computed value (0 when it does not apply to the counter).</summary>
@@ -1531,6 +1627,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             PieceFilter.LookupTable(run.Pack, tableName, row, col, run.Piece, run.State, run.Model, run.Filters, run.Sides);
         public Value LookupRange(string table, Value row, Value value) => PieceFilter.LookupRangeTable(run.Pack, table, row, value);
         public IReadOnlyList<int> DiceOf(string variable) => run.DiceOf(variable);
+        public IReadOnlyList<int> DiceOf(string variable, string function) => run.DiceOf(variable, function);
         public IReadOnlyList<int> RollDice(int n, int sides) => run.Roll(n, sides);
         public bool Has(string property) => PieceFilter.HasProperty(run.State, run.Pack, run.Piece, property, run.Model);
         public Value PieceName() => PieceFilter.NameValue(run.Piece);

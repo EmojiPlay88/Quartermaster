@@ -215,6 +215,20 @@ public static class RulesValidator
         return found.Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>B16 #90: problems in a concat() call, as message tails: an argument with a constant value that is true/false or a number that
+    /// is not whole (the run would fail on it).</summary>
+    private static List<string> ConcatProblems(Call c)
+    {
+        var found = new List<string>();
+        foreach (var arg in c.Args)
+        {
+            if (Fold(arg) is not { } v) continue;
+            try { Evaluator.ConcatPart(v); }
+            catch (EvalError ex) { found.Add(ex.Message); }
+        }
+        return found.Distinct(StringComparer.Ordinal).ToList();
+    }
+
     private static void CheckComputed(RulesPack pack, PropertyDef p, List<RulesIssue> issues)
     {
         if (!PropertyFacts.IsComputed(p)) return;
@@ -468,6 +482,7 @@ public static class RulesValidator
                     else if (ExprFacts.IsAggregate(c.Function)) found.AddRange(AggregateProblems(c, pack));
                     else if (c.Function == "keyed") { found.AddRange(KeyedProblems(c, pack)); if (c.Args.Count > 1) Walk(c.Args[1]); }
                     else if (c.Function == "distance") { found.AddRange(DistanceProblems(c)); foreach (var a in c.Args) Walk(a); }
+                    else if (c.Function == "concat") { found.AddRange(ConcatProblems(c)); foreach (var a in c.Args) Walk(a); }
                     else if (c.Function != "holder") foreach (var a in c.Args) Walk(a);
                     break;
             }
@@ -1275,6 +1290,8 @@ public static class RulesValidator
             if (b.SameHex && b.Kind is not (BindingKind.Piece or BindingKind.Draw)) Warn($"variable \"{b.Variable}\" has \"same hex\" but is not a Piece binding");
             CheckHolderChoices(pack, b, Err, Warn);
             if (!string.IsNullOrWhiteSpace(b.DrawCount) && b.Kind != BindingKind.Draw) Err($"variable \"{b.Variable}\" has a draw count but is not a Draw binding");
+            CheckWeightExpr(pack, b, Err, Warn);
+            CheckSamePick(f, b, Err);
             if (b.Kind == BindingKind.Draw)
             {
                 string dv = $"variable \"{b.Variable}\"";
@@ -1405,9 +1422,14 @@ public static class RulesValidator
             case Call c:
                 if (c.Function is "lookup" or "lookuprange" && c.Args.Count > 0 && c.Args[0] is VarRef tv && pack.TableByName(tv.Name) is null)
                     err($"no table named \"{tv.Name}\"");
-                if (c.Function == "count" && f is not null && c.Args.Count > 0 && c.Args[0] is VarRef rv
-                    && !f.Bindings.Any(b => b.Variable == rv.Name && b.Kind == BindingKind.Roll))
-                    err($"count() needs a roll binding, not {rv.Name}");
+                if (c.Function is "count" or "countpairs" && f is not null && c.Args.Count > 0 && c.Args[0] is VarRef rv)
+                {
+                    var rb = f.Bindings.FirstOrDefault(b => b.Variable == rv.Name && b.Kind == BindingKind.Roll);
+                    if (rb is null) err($"{c.Function}() needs a roll binding, not {rv.Name}");
+                    // B16 #87: pairs need an even number of dice; a fixed dice count is known now (an expression only when the formula runs)
+                    else if (c.Function == "countpairs" && string.IsNullOrWhiteSpace(rb.DiceCountExpr) && (rb.DiceCount ?? 1) is var dn && dn > 0 && dn % 2 != 0)   // no count: one die, as the run reads it
+                        err($"countpairs() needs an even number of dice, but roll {rv.Name} has {dn}");
+                }
                 if (c.Function == "holder" && c.Args is [VarRef hn, VarRef hp])
                     foreach (var u in HolderCallProblems(hn.Name, hp.Name, pack)) err(u);
                 if (c.Function == "runs")
@@ -1418,6 +1440,7 @@ public static class RulesValidator
                 if (c.Function == "row") err(RowOutsideFilterTail);
                 if (c.Function == "keyed") foreach (var u in KeyedProblems(c, pack)) err(u);
                 if (c.Function == "distance") foreach (var u in DistanceProblems(c)) err(u);
+                if (c.Function == "concat") foreach (var u in ConcatProblems(c)) err(u);
                 if (ExprFacts.IsAggregate(c.Function))
                 {
                     foreach (var u in AggregateProblems(c, pack)) err(u);
@@ -1493,6 +1516,37 @@ public static class RulesValidator
                 if (b.DiceSides is not { } s || s < 2) err($"{v} needs dice with at least 2 sides");
                 break;
         }
+    }
+
+    /// <summary>B16 #80: "same pick as": Piece only; it names another Piece binding of the formula that picks itself; the reader has no
+    /// piece filter or "same hex" of its own (its source's are used).</summary>
+    private static void CheckSamePick(FormulaDef f, VariableBinding b, Action<string> err)
+    {
+        if (string.IsNullOrWhiteSpace(b.SamePickAs)) return;
+        string v = $"variable \"{b.Variable}\"";
+        if (b.Kind != BindingKind.Piece) { err($"{v} has \"same pick as\" but is not a Piece binding"); return; }
+        var name = b.SamePickAs!.Trim();
+        if (name == b.Variable) { err($"{v} reads its own pick"); return; }
+        var src = f.Bindings.FirstOrDefault(x => x != null && x.Variable == name);
+        if (src is not { Kind: BindingKind.Piece }) err($"{v} reads the pick of \"{name}\", which is not a Piece binding of this formula");
+        else if (!FormulaVariables.PicksPiece(src)) err($"{v} reads the pick of \"{name}\", which reads another pick itself");
+        if (!string.IsNullOrWhiteSpace(b.PieceFilter)) err($"{v} reads the pick of \"{name}\"; its own piece filter is not used, remove it");
+        if (b.SameHex) err($"{v} reads the pick of \"{name}\"; its own \"same hex\" is not used, clear it");
+    }
+
+    /// <summary>B16 #83: a Draw binding's weight expression: Draw only, not with a weight property; it parses, names known properties and
+    /// tables (as a unit filter), never calls dice(); with two or more sides one that may read hidden values warns, as a draw filter does.</summary>
+    private static void CheckWeightExpr(RulesPack pack, VariableBinding b, Action<string> err, Action<string> warn)
+    {
+        if (string.IsNullOrWhiteSpace(b.WeightExpr)) return;
+        string v = $"variable \"{b.Variable}\"";
+        if (b.Kind != BindingKind.Draw) { err($"{v} has a weight expression but is not a Draw binding"); return; }
+        if (!string.IsNullOrWhiteSpace(b.Property)) err($"{v} has a weight property and a weight expression; remove one");
+        if (ParseProblem(b.WeightExpr!) is { } pe) { err($"{v} weight expression does not parse: {pe}"); return; }
+        foreach (var u in FilterRefProblems(b.WeightExpr!, pack)) err($"{v} weight expression {u}");
+        if (ExprFacts.CallsFunction(Parser.Parse(b.WeightExpr!), "dice")) err($"{v} weight expression cannot use dice()");
+        if (SideFacts.Groups(pack) >= 2 && FormulaVariables.FilterMayHide(pack, b.WeightExpr))
+            warn($"{v}: its draw weight reads values another side may not see; the draw is made from every matching counter, and players who cannot see those values see it masked");
     }
 
     /// <summary>B9: the holder choices of a binding: Holder bindings only; each listed holder exists, is not Global and keeps the property.</summary>

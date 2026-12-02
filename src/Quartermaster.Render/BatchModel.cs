@@ -89,7 +89,7 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
     {
         if (Formula is not { } f || s.Rules is not { } pack) return null;
         var binding = f.Bindings.FirstOrDefault(b => b?.Variable == variable);
-        if (binding is { Kind: BindingKind.Piece } pick) return PieceLabels(pack, f, pick, runPieceId);
+        if (FormulaVariables.PicksPiece(binding)) return PieceLabels(pack, f, binding!, runPieceId);
         // B9 #13b: a holder picker lists the dumps the seat may act on now (the same list for every row: it does not depend on the unit)
         if (HolderChoices.IsPicker(binding) && s.Game?.State is { } hs)
             return Cached(pack, f, variable, null,
@@ -108,7 +108,7 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
 
     /// <summary>True for a column whose cell is a dropdown: an Input with keys, or a Piece binding or holder picker (even while it has no candidate).</summary>
     public bool IsChoiceColumn(string variable) =>
-        Formula is { } f && (f.Bindings.Any(b => (b is { Kind: BindingKind.Piece } || HolderChoices.IsPicker(b)) && b.Variable == variable)
+        Formula is { } f && (f.Bindings.Any(b => (FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b)) && b.Variable == variable)
             || ChoicesFor(variable) is { Count: > 0 });
 
     private readonly Dictionary<(string Variable, string? RunPiece), IReadOnlyList<string>?> _pieceLabels = new();

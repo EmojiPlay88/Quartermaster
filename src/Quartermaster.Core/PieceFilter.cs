@@ -44,6 +44,11 @@ public static class PieceFilter
         };
     }
 
+    /// <summary>B16 #83: the value of <paramref name="e"/> worked out on <paramref name="p"/> as a unit filter reads it (its own values, Global
+    /// values, tables, marker(), name() ...; dice() is not available), with the caller's shared indexes and side map. Throws on any error.</summary>
+    internal static Value EvaluateOn(Quartermaster.Rules.Expr.Expr e, PieceInstance p, GameState s, RulesPack pack, AggregateFilters filters) =>
+        Evaluator.Evaluate(e, new FilterContext(p, s, pack, filters.Sides, filters));
+
     /// <summary>B12 #113: the parsed form of a filter text (null on a parse error), cached per pack object for the pack's lifetime.</summary>
     internal static Quartermaster.Rules.Expr.Expr? ParseCached(RulesPack pack, string text) =>
         ParsedByPack.GetValue(pack, _ => new()).GetOrAdd(text, t => TryParse(t));

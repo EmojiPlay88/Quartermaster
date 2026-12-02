@@ -55,6 +55,9 @@ public static class Parser
         ["keyed"] = (2, 3),
         // B7: visibility
         ["askside"] = (0, 0),
+        // B16: text from parts, pairs of dice
+        ["concat"] = (1, -1),
+        ["countpairs"] = (3, 3),
     };
 
     public static Expr Parse(string text)
@@ -297,8 +300,8 @@ public static class Parser
                 throw new ParseError(args[0].Start, "lookup needs a table name");
             if (lower == "lookuprange" && args[0] is not VarRef)
                 throw new ParseError(args[0].Start, "lookuprange needs a table name");
-            if (lower == "count" && args[0] is not VarRef)
-                throw new ParseError(args[0].Start, "count needs a roll name");
+            if (lower is "count" or "countpairs" && args[0] is not VarRef)
+                throw new ParseError(args[0].Start, $"{lower} needs a roll name");
             if (ExprFacts.IsAggregate(lower))
             {
                 bool hasProperty = lower is not ("countof" or "hexcount" or "attachedcount");
