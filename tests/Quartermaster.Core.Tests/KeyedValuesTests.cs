@@ -246,7 +246,7 @@ public class KeyedValuesTests
     public void Normalise_hex_unknown_with_grid()
     {
         Assert.Equal("no hex named \"9999\" on any board", NormError("p-ford", Value.Of("9999")));
-        Assert.Equal("no hex named \"\" on any board", NormError("p-ford", Value.Of("  ")));
+        Assert.Equal("the hex name is empty (hex() is \"\" for a unit in no hex)", NormError("p-ford", Value.Of("  ")));   // B15 #86
     }
 
     [Fact]
@@ -292,7 +292,7 @@ public class KeyedValuesTests
     {
         var s = PlacesKit.State();
         s.Pieces["lost"] = PlacesKit.Unit("lost", "Lost Raft", "Red", "North", new PointD(1000, 800));
-        Assert.Equal("Lost Raft is not in a hex", Error("hex()", "lost", s));
+        Assert.Equal("", Result("hex()", "lost", s).Text);   // B15 #86: on a map, in no hex: empty text
     }
 
     [Fact]

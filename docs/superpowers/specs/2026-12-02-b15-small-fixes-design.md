@@ -19,7 +19,8 @@ unredacted loses its formula id (neutral) and rule reference, so the history can
 an aggregate filter cannot leave such a piece out.
 **Design (decided).** `hex()` gives "" (empty text) for a piece on a map of the module with no location name; `hex() != ""` is a filter
 guard. A piece on an unknown map still errors. Callers handed "" give a clear error, never a silent value: `distance()` says
-`distance(): a hex name is empty (a unit in no hex)`; a hex key (keyed() read, keyed output) says `the hex is empty (a unit in no hex)`.
+`distance(): a hex name is empty (hex() is "" for a unit in no hex)`; a hex key (keyed() read, keyed output) says
+`the hex name is empty (hex() is "" for a unit in no hex)` (with the caller's prefix).
 
 ## 98. Reset to a value (`ResetTo`)
 **Problem.** `ResetAt` deletes stored values so they read the Default; a value that starts every stage at something else needs a formula.
