@@ -317,7 +317,7 @@ A binding can have an **Only when** condition (the last column of the bindings g
 
 Only the branch that is taken may read such a variable. If the formula reads `Surf` when its condition is false, the run stops with `Surf is not used here: its "Only when" condition is false`. Wrap every read in an `if` that matches the condition, as above.
 
-A skipped Table binding is not looked up, but the inputs and rolls that feed only its row or column are still asked and rolled. Give those feeder bindings the same **Only when** condition.
+A skipped Table binding is not looked up. An **Input** read only by the row or column of skipped Table bindings (or by the dice count of skipped Roll bindings, or the draw count of skipped Draw bindings) is not asked either: its box reads `not used`, Fully automatic and Semi-automatic do not stop for it, and a batch leaves its column alone for that row. It is still asked when anything taken reads it (the formula, its precondition, an output, a binding that is used), when a reader's condition is not decided yet, and when an **Only when** condition reads it. When a reader's condition reads data hidden from you, the Input stays asked whatever that condition says, so the box never tells whether it holds. Rolls and picks that feed only a skipped binding are still rolled and asked: give them the same **Only when** condition.
 
 ### Phase conditions
 

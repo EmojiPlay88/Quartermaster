@@ -511,6 +511,16 @@ public static class FormulaMasking
     /// <summary>The entry <see cref="GuardsOnHidden"/> adds when the formula's precondition depends on hidden data (not a variable name).</summary>
     public const string PreconditionGuard = "(precondition)";
 
+    /// <summary>B16 #100: the bindings of <paramref name="guards"/> (<see cref="GuardsOnHidden"/>, the precondition left out) for
+    /// <see cref="RunRequest.UndecidedWhen"/>; null when none.</summary>
+    public static IReadOnlySet<string>? UndecidedWhen(IReadOnlySet<string> guards)
+    {
+        HashSet<string>? set = null;
+        foreach (var g in guards)
+            if (g != PreconditionGuard) (set ??= new HashSet<string>(StringComparer.Ordinal)).Add(g);
+        return set;
+    }
+
     /// <summary>
     /// The bindings whose "Only when" condition depends on data the viewer may not see, plus <see cref="PreconditionGuard"/> when the
     /// precondition does: the condition reads a <paramref name="hidden"/> variable, or one whose own guard, auto value or table key does

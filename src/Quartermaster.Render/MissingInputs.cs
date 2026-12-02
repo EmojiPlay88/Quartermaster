@@ -30,7 +30,7 @@ public static class MissingInputs
         foreach (var b in f.Bindings)
             if ((b is { Kind: BindingKind.Input } || FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b)) && b.Variable is { } v && !hidden.Contains(v) && guards.Contains(v))
                 (force ??= new HashSet<string>(StringComparer.Ordinal)).Add(v);
-        return req with { IgnorePrecondition = guards.Contains(FormulaMasking.PreconditionGuard), ForceWhen = force };
+        return req with { IgnorePrecondition = guards.Contains(FormulaMasking.PreconditionGuard), ForceWhen = force, UndecidedWhen = FormulaMasking.UndecidedWhen(guards) };
     }
 
     /// <summary>The run that is applied for one unit: the full state's values, with the chooser's sides (B7).</summary>

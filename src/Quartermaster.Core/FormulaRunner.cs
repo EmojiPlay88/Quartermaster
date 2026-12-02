@@ -124,6 +124,10 @@ public sealed record RunRequest(string FormulaId, string? PieceId, IReadOnlyDict
     /// way whatever the guard says). For a shown run only, never applied. Null = none.</summary>
     public IReadOnlySet<string>? ForceWhen { get; init; }
 
+    /// <summary>B16 #100: bindings whose "Only when" reads data hidden from the viewer of this run: when skipped they never make an Input they
+    /// read "not used" (the Input stays asked), so whether a box is asked never tells whether a hidden condition holds. Null = none.</summary>
+    public IReadOnlySet<string>? UndecidedWhen { get; init; }
+
     /// <summary>B9 #55: a run for what a viewer is shown before Apply, never applied: the Draw bindings draw as usual (their dice are kept in
     /// <see cref="FormulaTrace.DrawRolls"/>), but no output on the drawn counters is evaluated, so nothing of the run (its values, errors,
     /// Apply state) follows which counters were drawn.</summary>
@@ -356,22 +360,31 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         foreach (var v in pieceVars) if (!names.Contains(v)) names.Add(v);   // an output's target is asked even when nothing reads its value
         foreach (var v in drawVars) if (!names.Contains(v)) names.Add(v);    // a draw an output acts on is drawn even when nothing reads k
         foreach (var v in holderVars) if (!names.Contains(v)) names.Add(v);
+        var direct = names.Count;   // B16 #100: the names read directly (text, precondition, outputs); the rest feed other bindings
+        // B16 #100: for each name fed by other bindings, the bindings reading it other than through an "Only when" (null: read by a condition)
+        var readers = new Dictionary<string, List<string>?>(StringComparer.Ordinal);
         for (var i = 0; i < names.Count; i++)
         {
             var b = formula.Bindings.FirstOrDefault(x => x.Variable == names[i]);
             if (b == null) continue;
             var srcs = b.Kind switch
             {
-                BindingKind.Table => new[] { b.RowExpr, b.ColExpr, b.When },
-                BindingKind.Roll => new[] { b.When, b.DiceCountExpr },
-                BindingKind.Draw => new[] { b.When, b.DrawCount },
-                _ => new[] { b.When },
+                BindingKind.Table => new[] { (b.RowExpr, false), (b.ColExpr, false), (b.When, true) },
+                BindingKind.Roll => new[] { (b.When, true), (b.DiceCountExpr, false) },
+                BindingKind.Draw => new[] { (b.When, true), (b.DrawCount, false) },
+                _ => new[] { (b.When, true) },
             };
-            foreach (var src in srcs)
+            foreach (var (src, viaWhen) in srcs)
             {
                 if (string.IsNullOrWhiteSpace(src)) continue;
                 foreach (var v in Parser.Variables(Parse(formula, src)))
-                    if (v != b.Variable && !names.Contains(v)) names.Add(v);
+                {
+                    if (v == b.Variable) continue;
+                    if (!names.Contains(v)) names.Add(v);
+                    if (viaWhen) readers[v] = null;
+                    else if (!readers.TryGetValue(v, out var list)) readers[v] = new List<string> { b.Variable };
+                    else list?.Add(b.Variable);
+                }
             }
             // B16 #80: a binding reading another's pick: that pick is asked
             if (FormulaVariables.SharedPickSource(b) is { } pick && pick != b.Variable && !names.Contains(pick)) names.Add(pick);
@@ -394,6 +407,21 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             if (prePending) run.HoldRolls();   // nothing is rolled for the text until the precondition is decided
         }
 
+        // B16 #100: an Input fed only by other bindings' row, column or count expressions is resolved last, and is "not used" (skipped)
+        // when every one of those readers is skipped (and none is a guard the viewer cannot decide, RunRequest.UndecidedWhen).
+        var deferred = new List<(string Name, List<string> By)>();
+        for (var i = direct; i < names.Count; i++)
+            if (readers.GetValueOrDefault(names[i]) is { Count: > 0 } by
+                && formula.Bindings.FirstOrDefault(x => x.Variable == names[i]) is { Kind: BindingKind.Input })
+                deferred.Add((names[i], by));
+        foreach (var n in names)
+            if (!deferred.Exists(d => d.Name == n)) run.Resolve(n);
+        foreach (var (n, by) in deferred)
+        {
+            if (run.Cached(n) != null) continue;   // already read by a taken binding (an auto value, a lookup)
+            if (by.All(x => run.Cached(x) is { Skipped: true } && r.UndecidedWhen?.Contains(x) != true)) run.NotUsed(n);
+            else run.Resolve(n);
+        }
         var states = names.Select(run.Resolve).ToList();
         var rolls = run.Rolls;
 
@@ -1035,6 +1063,9 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         public IReadOnlyList<int> Roll(int n, int sides) => RollKey("dice#" + _inlineDice++, n, sides);
 
         public VariableState? Cached(string name) => _done.TryGetValue(name, out var v) ? v : null;
+
+        /// <summary>B16 #100: records an Input every reader of which is skipped as "not used" (skipped), as a false "Only when" would.</summary>
+        public void NotUsed(string name) => _done.TryAdd(name, new(name, null, false, false, null, Skipped: true));
 
         /// <summary>
         /// The label of a variable's value in the working (<see cref="PropertyLabels"/>): only for a Unit, Global, Holder or Piece binding of a
