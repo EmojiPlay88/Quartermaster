@@ -27,4 +27,9 @@ public static class SideChoiceModel
 
     /// <summary>B20 #76: the tooltip of an alliance tick.</summary>
     public static string AllianceTip(AllianceGroup group) => $"Gives this player every side of {group.Name}; untick to take them all back.";
+
+    /// <summary>B20 review: the tooltip of an alliance tick in the side choice (a guest's, or the host's Assign sides): it ticks the offered
+    /// sides only, so with a side of the alliance held by another player "All of" means all that are offered.</summary>
+    public static string OfferedAllianceTip(AllianceGroup group) =>
+        $"Ticks every side of {group.Name} offered here; a side of {group.Name} another player holds is not offered.";
 }

@@ -64,4 +64,22 @@ public class AskChoicesTests
         Assert.False(g.AskOwner);
         Assert.Equal("lead", g.AskSideFrom);
     }
+
+    [Fact]
+    public void Clashing_names_get_their_id_so_each_choice_keeps_its_own_target()
+    {
+        var pack = Pack() with
+        {
+            Properties = Pack().Properties.Append(new PropertyDef { Id = "lead2", Name = "Lead", Scope = PropertyScope.Holders }).ToList(),
+            Sides = new() { new SideDef { Id = "odd", Name = "Each unit's own side" }, new SideDef { Id = "south", Name = "Southern Compact" } },
+        };
+        var items = AskChoices.Items(pack, new StartEntry { FormulaId = "f" });
+        Assert.Equal(new[] { "(none)", "Each unit's own side (odd)", "Southern Compact", "Each unit's own side", "Side numbered by Lead (lead)", "Side numbered by Lead (lead2)" }, items);
+        Assert.True(AskChoices.TryApply(pack, new StartEntry { FormulaId = "f" }, "Side numbered by Lead (lead2)", out var g));
+        Assert.Equal("lead2", g.AskSideFrom);
+        Assert.Equal("Side numbered by Lead (lead2)", AskChoices.Text(pack, g));
+        Assert.True(AskChoices.TryApply(pack, g, "Each unit's own side (odd)", out var o));
+        Assert.Equal("odd", o.AskSideId);
+        Assert.False(o.AskOwner);
+    }
 }

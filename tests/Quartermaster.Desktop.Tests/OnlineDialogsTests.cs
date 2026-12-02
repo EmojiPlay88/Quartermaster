@@ -67,6 +67,7 @@ public sealed class OnlineDialogsTests : IDisposable
         var d = new SideChoiceDialog("Sides for Bob", "Sides this player holds:", sides, new[] { "nf" });
         var tick = Assert.Single(d.AllianceBoxes);   // South has one offered side: no tick
         Assert.Equal("All of North", tick.Content);
+        Assert.Equal("Ticks every side of North offered here; a side of North another player holds is not offered.", ToolTip.GetTip(tick));
         Assert.Null(tick.IsChecked);                 // partly ticked
         tick.IsChecked = false;                       // a click from indeterminate gives the rest
         Assert.Equal(new[] { "nf", "nc" }, d.Chosen);

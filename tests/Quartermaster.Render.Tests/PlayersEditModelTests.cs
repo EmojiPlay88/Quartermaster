@@ -231,5 +231,7 @@ public class PlayersEditModelTests
         var groups = SideChoiceModel.Alliances(sides.Where(s => s.Id != "nc").ToList());
         Assert.Equal("South", Assert.Single(groups).Name);
         Assert.Equal("All of South", SideChoiceModel.AllianceLabel(groups[0]));
+        // "All of" in the side choice means every offered side of the alliance (a side another player holds is not offered); the tip says so
+        Assert.Equal("Ticks every side of South offered here; a side of South another player holds is not offered.", SideChoiceModel.OfferedAllianceTip(groups[0]));
     }
 }

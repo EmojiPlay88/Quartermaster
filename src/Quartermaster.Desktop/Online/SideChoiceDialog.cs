@@ -71,7 +71,7 @@ sealed class SideChoiceDialog : Window
         foreach (var g in SideChoiceModel.Alliances(sides))
         {
             var a = new CheckBox { Content = SideChoiceModel.AllianceLabel(g), Margin = new Thickness(0, 4, 0, 0) };
-            ToolTip.SetTip(a, SideChoiceModel.AllianceTip(g));
+            ToolTip.SetTip(a, SideChoiceModel.OfferedAllianceTip(g));
             _alliances.Add((a, g));
             panel.Children.Add(a);
             a.PropertyChanged += (_, e) =>
