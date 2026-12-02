@@ -122,10 +122,11 @@ public class B20Tests
     [Fact]
     public void Ask_side_from_global_is_valid_in_a_sideless_once_entry()
     {
-        var ok = Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" }));
-        Assert.DoesNotContain(ok, m => m.Contains("Dawn") && m.Contains("entry 1"));
-        var end = Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" }, end: true));
-        Assert.DoesNotContain(end, m => m.Contains("Dawn") && m.Contains("entry 1"));
+        // (an alliance pack: the only note is the Labels warning, tested below)
+        static IEnumerable<string> Errors(RulesPack p) => RulesValidator.Validate(p).Where(i => i.Severity == RulesIssueSeverity.Error).Select(i => i.Message);
+        Assert.DoesNotContain(Errors(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" })), m => m.Contains("Dawn") && m.Contains("entry 1"));
+        Assert.DoesNotContain(Errors(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" }, end: true)), m => m.Contains("Dawn") && m.Contains("entry 1"));
+        Assert.DoesNotContain(Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" })), m => m.Contains("Dawn") && m.Contains("entry 1") && !m.Contains("Labels table"));
     }
 
     [Fact]
@@ -171,5 +172,25 @@ public class B20Tests
         Assert.Contains(RulesValidator.Validate(withEntry), i => i.Severity == RulesIssueSeverity.Warning && i.Message == text);
         var open = withEntry with { Phases = withEntry.Phases.Select(ph => ph.Id == "ph-dawn" ? ph with { OnEnd = new() { entry with { UnitFilter = "Strength > 1" } } } : ph).ToList() };
         Assert.DoesNotContain(Messages(open), m => m == text);
+    }
+
+    [Fact]
+    public void Ask_side_from_warns_on_positions_in_an_alliance_pack_and_on_labels_naming_no_side()
+    {
+        const string pos = "Phase \"Dawn\": start entry 1 asks the side given by \"Lead\" by its place in the Sides list; give it a Labels table naming the sides, so adding or moving sides keeps the same side";
+        var plain = RulesValidator.Validate(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" }));
+        Assert.Contains(plain, i => i.Severity == RulesIssueSeverity.Warning && i.Message == pos);
+        var noAlliance = WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" });
+        noAlliance = noAlliance with { Sides = noAlliance.Sides.Select(s => s with { AllianceId = null }).ToList() };
+        Assert.DoesNotContain(Messages(noAlliance), m => m == pos);
+        var labelled = WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" });
+        labelled = labelled with
+        {
+            Properties = labelled.Properties.Select(p => p.Id == "p-lead" ? p with { Labels = "t-lead" } : p).ToList(),
+            Tables = new() { new TableDef { Id = "t-lead", Name = "Leads", Kind = TableKind.OneD, RowKeys = new() { "1", "2" }, ColumnKeys = new() { "Value" }, Cells = new() { new() { "north" }, new() { "Nobody" } } } },
+        };
+        var msgs = Messages(labelled);
+        Assert.DoesNotContain(msgs, m => m == pos);
+        Assert.Contains("Phase \"Dawn\": start entry 1 asks the side given by \"Lead\", whose label \"Nobody\" names no side", msgs);
     }
 }

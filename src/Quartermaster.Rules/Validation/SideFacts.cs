@@ -72,6 +72,16 @@ public static class SideFacts
     }
 
     /// <summary>True when some side has an alliance.</summary>
+    /// <summary>B20 review (#78): the side a label names: a side id first, then a side name, case ignored; null when none.</summary>
+    public static SideDef? Named(RulesPack? pack, string? text)
+    {
+        var x = text?.Trim();
+        if (pack == null || string.IsNullOrEmpty(x)) return null;
+        var sides = pack.Sides.Where(s => s != null && !string.IsNullOrEmpty(s.Id)).ToList();
+        return sides.FirstOrDefault(s => string.Equals(s.Id, x, StringComparison.OrdinalIgnoreCase))
+            ?? sides.FirstOrDefault(s => string.Equals(s.Name?.Trim(), x, StringComparison.OrdinalIgnoreCase));
+    }
+
     public static bool HasAlliances(RulesPack? pack) => pack != null && pack.Sides.Any(s => Alliance(s) != null);
 
     /// <summary>

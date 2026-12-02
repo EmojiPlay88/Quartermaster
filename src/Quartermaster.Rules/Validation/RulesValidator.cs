@@ -781,8 +781,23 @@ public static class RulesValidator
                 var g = pack.ById<PropertyDef>(e.AskSideFrom!);
                 if (g is null || g.Scope == PropertyScope.Pieces || (g.KeyedBy != null && KeyedFacts.IsKeyed(g)) || (g.Holders != null && !g.Holders.Contains(HolderDef.GlobalId)))
                     Err($"{who}: {kind} entry {n} asks the side given by \"{e.AskSideFrom}\", which is not a global property");
-                else if (!PropertyFacts.IsPublic(pack, g))
-                    Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{(string.IsNullOrWhiteSpace(g.Name) ? g.Id : g.Name)}\", which is not Public: every player learns its value from who is asked");
+                else
+                {
+                    var gName = string.IsNullOrWhiteSpace(g.Name) ? g.Id : g.Name;
+                    if (!PropertyFacts.IsPublic(pack, g))
+                        Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{gName}\", which is not Public: every player learns its value from who is asked");
+                    // B20 review: a value names a side through the global's labels; without them it is a place in the Sides list, which
+                    // moves when sides are added (an alliance pack splitting a side into role sides).
+                    if (string.IsNullOrWhiteSpace(g.Labels) || pack.ById<TableDef>(g.Labels!) is not { } labels)
+                    {
+                        if (SideFacts.HasAlliances(pack))
+                            Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{gName}\" by its place in the Sides list; give it a Labels table naming the sides, so adding or moving sides keeps the same side");
+                    }
+                    else
+                        foreach (var cell in labels.Cells.SelectMany(r => r ?? new()).Select(c => (c ?? "").Trim()).Where(c => c.Length > 0).Distinct())
+                            if (SideFacts.Named(pack, cell) is null)
+                                Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{gName}\", whose label \"{cell}\" names no side");
+                }
             }
             if (e.AskOwner)
             {
