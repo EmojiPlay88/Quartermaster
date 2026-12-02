@@ -45,6 +45,8 @@ The rows of **On start** run strictly from top to bottom, in every difficulty. T
 
 If you press **Next Phase** while rows have not run yet, the game moves on and the log says `not run: {formula names}`, in row order, for example `not run: Fuel supply, Ammo supply`. Runs that were open are logged as skipped, as before.
 
+The game remembers the formula of the row that waits, not only its place. If the rules pack is changed while rows wait (rows added or removed above it), or a save taken then is opened with a newer pack, the rows go on from that formula's row. Saves made before this remembered only the place, so they go on from the same place in the list as before.
+
 ### Asked runs
 
 A phase with no side can give a start (or end) row **Asks side**: a side by name, or the side a global numbers when the row runs (**Side numbered by {global}**). The run is queued for that side in every difficulty and shows in the open list as `{formula} — {side name} answers`. Only a player holding that side or an ally of it sees and applies it (in a solo game, anyone); another player who tries is told `That calculation belongs to a side you don't hold.` Its window opens by itself only for the player holding the asked side; an ally finds it in the phase panel's open list and may open and answer it from there. The rows after it wait for the answer.

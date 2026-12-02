@@ -82,4 +82,33 @@ public sealed record PendingRun(string Id, string FormulaId, string FormulaName,
 /// Where the phase's start entries stopped (spec #32): at position <paramref name="At"/>, entry <paramref name="Next"/> (0-based) is the next
 /// to run once nothing started there is waiting. A <paramref name="Next"/> past the entries counts as done.
 /// </summary>
-public sealed record StartCursor(PhasePosition At, int Next);
+public sealed record StartCursor(PhasePosition At, int Next)
+{
+    /// <summary>B20 #103: the formula id of the entry at <see cref="Next"/> when the cursor was set, so a pack whose entry list changed
+    /// resumes at that entry (<see cref="StartCursors.NextIndex"/>). Null in older saves (resume by index). Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NextFormulaId { get; init; }
+}
+
+/// <summary>B20 #103: where a phase's start entries resume.</summary>
+public static class StartCursors
+{
+    /// <summary>The cursor for the entries of <paramref name="entries"/> waiting at <paramref name="next"/> (with its formula id).</summary>
+    public static StartCursor At(PhasePosition at, IReadOnlyList<StartEntry?> entries, int next) =>
+        new(at, next) { NextFormulaId = next >= 0 && next < entries.Count && entries[next] is { FormulaId: { Length: > 0 } id } ? id : null };
+
+    /// <summary>
+    /// The index of the next start entry of <paramref name="phase"/>: <see cref="StartCursor.Next"/> without an id (an old save) or when the
+    /// entry there still has the id; else the entry with that formula id nearest to it (the lower on a tie); no such entry: the index.
+    /// </summary>
+    public static int NextIndex(PhaseDef phase, StartCursor cursor)
+    {
+        var list = phase?.OnStart ?? new List<StartEntry>();
+        if (cursor.NextFormulaId is not { } id) return cursor.Next;
+        if (cursor.Next >= 0 && cursor.Next < list.Count && list[cursor.Next]?.FormulaId == id) return cursor.Next;
+        var best = -1;
+        for (var i = 0; i < list.Count; i++)
+            if (list[i]?.FormulaId == id && (best < 0 || Math.Abs(i - cursor.Next) < Math.Abs(best - cursor.Next))) best = i;
+        return best < 0 ? cursor.Next : best;
+    }
+}

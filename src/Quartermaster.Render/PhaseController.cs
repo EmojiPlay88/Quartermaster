@@ -974,14 +974,14 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         if (s.Game?.State is not { StartCursor: { } cursor } st || cursor.At != st.Position) return new();
         if (st.Pending.Any(r => r is { Trigger: "start" })) return new();
         if (s.IsGuest || s.IsViewerCopy || s.IsReplaying || CurrentPhase() is not { } phase || phase.Id != cursor.At.PhaseId) return new();
-        return AsTrigger(phase, () => RunEntries(phase, phase.OnStart, "start", cursor.Next), hostView: true);
+        return AsTrigger(phase, () => RunEntries(phase, phase.OnStart, "start", StartCursors.NextIndex(phase, cursor)), hostView: true);   // B20 #103: by formula id
     }
 
     /// <summary>Before leaving a phase whose start entries stopped: names the entries that never ran (Calc, no working, trigger stamp).</summary>
     private void LogNotRun(PhaseDef phase, PhasePosition at)
     {
         if (s.Game?.State.StartCursor is not { } cursor || cursor.At != s.Game.State.Position || cursor.At.PhaseId != at.PhaseId) return;
-        var left = (phase.OnStart ?? new()).Skip(Math.Max(0, cursor.Next)).Where(e => e != null)
+        var left = (phase.OnStart ?? new()).Skip(Math.Max(0, StartCursors.NextIndex(phase, cursor))).Where(e => e != null)
             .Select(e => s.Rules!.ById<FormulaDef>(e.FormulaId)?.Name ?? e.FormulaId).ToList();
         if (left.Count == 0) return;   // a cursor past the end (a rules edit) counts as done
         AsTrigger(phase, () => { Calc("not run: " + string.Join(", ", left), formulaId: LogKind.NoWorking); return 0; });
@@ -1181,7 +1181,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                 // B7 #53: every side answers in secret; the entry counts as one, done once every run of its group is resolved.
                 if (ApplySealed(f, queued) && i + 1 < list.Count)
                 {
-                    Exec(new SetStartCursor(new StartCursor(s.Game.State.Position!, i + 1)));
+                    Exec(new SetStartCursor(StartCursors.At(s.Game.State.Position!, list, i + 1)));
                     return queued;
                 }
                 continue;
@@ -1191,7 +1191,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                 // B20 #79: one run per owning side of the units, in side order, each asked of that side; units of no side run unasked.
                 if (ApplyByOwner(pack, phase, f, e, trigger, queued) && start && i + 1 < list.Count)
                 {
-                    Exec(new SetStartCursor(new StartCursor(s.Game.State.Position!, i + 1)));
+                    Exec(new SetStartCursor(StartCursors.At(s.Game.State.Position!, list, i + 1)));
                     return queued;
                 }
                 continue;
@@ -1211,7 +1211,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             }
             if (Apply(f, trigger, units, queued, ask, queue: asked) && start && i + 1 < list.Count)
             {
-                Exec(new SetStartCursor(new StartCursor(s.Game.State.Position!, i + 1)));
+                Exec(new SetStartCursor(StartCursors.At(s.Game.State.Position!, list, i + 1)));
                 return queued;
             }
         }
