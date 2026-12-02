@@ -69,6 +69,8 @@ public static class BoardCells
             if (z.ZoneGrids(a, b) is { A: { } ga, B: { } gb })
             {
                 if (!LineUp(ga, gb)) { misaligned = true; return null; }
+                // b is in the second zone: its own grid gives its cell centre, which then lies well inside one cell of the first grid.
+                b = gb.Snap(b);
                 grid = ga;
             }
             else grid = z.GridFor(a, b);
@@ -89,38 +91,42 @@ public static class BoardCells
     }
 
     /// <summary>
-    /// True when every cell centre of <paramref name="b"/> is a cell centre of <paramref name="a"/>, so a point of either grid has the same cell
-    /// in both: two hex grids of the same width, height (within 0.01 px) and orientation, or two square grids of the same cell size, whose
-    /// origins differ by whole cells (the origin of <paramref name="b"/> is within 1 px of a centre of <paramref name="a"/>). Zones of one board
-    /// share its coordinates, so this is "the offset known from the zone positions".
+    /// True when every cell centre of <paramref name="b"/> lies well inside one cell of <paramref name="a"/>, so a cell of either grid is a
+    /// cell of the other: two hex grids of the same orientation, or two square grids, whose cell sizes agree within 0.1 % and whose origins
+    /// differ by whole cells give or take a quarter of a cell in each direction (the origin of <paramref name="b"/> is within Dx/4 and Dy/4
+    /// of a centre of <paramref name="a"/>, which is inside that cell for hexes and squares alike). Zone grids are placed by hand, so their
+    /// origins are usually a few pixels off the neighbouring lattice; half a cell off (or a different size) is a different lattice.
+    /// Zones of one board share its coordinates, so this is "the offset known from the zone positions".
     /// </summary>
     internal static bool LineUp(IMapGrid a, IMapGrid b)
     {
-        const double Size = 0.01, Px = 1.0;
         switch (a, b)
         {
             case (HexGrid ha, HexGrid hb):
-                if (Math.Abs(ha.Dx - hb.Dx) > Size || Math.Abs(ha.Dy - hb.Dy) > Size || ha.Sideways != hb.Sideways) return false;
-                if (!(ha.Dx > 0 && ha.Dy > 0)) return false;
+                if (ha.Sideways != hb.Sideways || !SameSize(ha.Dx, ha.Dy, hb.Dx, hb.Dy)) return false;
                 {
-                    // In the unrotated frame the origin of b is the centre of its column 0 (an even column); it must be a centre of a.
+                    // In the (rotated) frame the origin of b is the centre of its column 0 (an even column); it must be near a centre of a.
                     double ox = hb.OriginX - ha.OriginX, oy = hb.OriginY - ha.OriginY;
                     var col = Math.Round(ox / ha.Dx);
-                    if (Math.Abs(ox - col * ha.Dx) > Px) return false;
+                    if (Math.Abs(ox - col * ha.Dx) > ha.Dx / 4) return false;
                     var shift = ((long)col & 1) == 1 ? ha.Dy / 2 : 0;
-                    var rows = (oy - shift) / ha.Dy;
-                    return Math.Abs(oy - shift - Math.Round(rows) * ha.Dy) <= Px;
+                    var rows = Math.Round((oy - shift) / ha.Dy);
+                    return Math.Abs(oy - shift - rows * ha.Dy) <= ha.Dy / 4;
                 }
             case (SquareGrid sa, SquareGrid sb):
-                if (Math.Abs(sa.Dx - sb.Dx) > Size || Math.Abs(sa.Dy - sb.Dy) > Size || !(sa.Dx > 0 && sa.Dy > 0)) return false;
+                if (!SameSize(sa.Dx, sa.Dy, sb.Dx, sb.Dy)) return false;
                 {
                     double ox = sb.OriginX - sa.OriginX, oy = sb.OriginY - sa.OriginY;
-                    return Math.Abs(ox - Math.Round(ox / sa.Dx) * sa.Dx) <= Px && Math.Abs(oy - Math.Round(oy / sa.Dy) * sa.Dy) <= Px;
+                    return Math.Abs(ox - Math.Round(ox / sa.Dx) * sa.Dx) <= sa.Dx / 4 && Math.Abs(oy - Math.Round(oy / sa.Dy) * sa.Dy) <= sa.Dy / 4;
                 }
             default:
                 return false;
         }
     }
+
+    // Same cell size within 0.1 % (a drift of a quarter cell takes 250 cells to build up).
+    private static bool SameSize(double ax, double ay, double bx, double by) =>
+        ax > 0 && ay > 0 && Math.Abs(ax - bx) <= ax / 1000 && Math.Abs(ay - by) <= ay / 1000;
 
     // Odd columns sit half a cell lower ("odd-q").
     private static (int X, int Y, int Z) ToCube(int col, int row)
