@@ -1150,6 +1150,20 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         return kept;
     }
 
+    /// <summary>
+    /// B16 review I1: true when a Fully automatic unit with a result must still be queued because whether it needs an Input depends on an
+    /// "Only when" over data some side cannot see: the run as that side is shown it (<see cref="FormulaMasking.Guarded"/>: guard boxes asked,
+    /// guarded bindings undecided) has no result. Re-runs on the real run's dice and never rolls; false (no extra run) when nothing is guarded.
+    /// </summary>
+    private bool NeedsInputOnAnyView(FormulaDef f, Unit u, FormulaTrace real)
+    {
+        if (s.Runner is not { } runner || s.Game?.State is not { } st) return false;
+        var none = new Dictionary<string, string>();
+        var req = new RunRequest(f.Id, u.PieceId, none, none, real.RollsByKey, u.Moved, true, (_, n, _) => Enumerable.Repeat(1, n).ToList());
+        if (FormulaMasking.Guarded(f, FormulaMasking.HiddenFromAnySide(s, f, u.PieceId), req) is not { } shown) return false;
+        return runner.Run(st, shown).Result == null;
+    }
+
     /// <summary>Each unit's roll group (<see cref="RollGroups.Assign"/>) for a <see cref="FormulaDef.GroupRoll"/> formula; null otherwise.</summary>
     private IReadOnlyList<string?>? Groups(FormulaDef f, List<Unit> units) =>
         f.GroupRoll && s.Game is { } g && s.Rules is { } pack ? RollGroups.Assign(g.State, pack, s.Model, units.Select(u => u.PieceId).ToList()) : null;
@@ -1219,7 +1233,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                     var shared = group != null && groupDice.TryGetValue(group, out var drawn) ? drawn : null;
                     var trace = s.Runner.Run(state, new RunRequest(f.Id, u.PieceId, none, none, noRolls, u.Moved, true) { SharedRolls = shared });
                     if (trace.Error != null) { Calc($"{f.Name}: {u.Label}: {trace.Error}", u.PieceId, f.Id, error: true); continue; }   // hidden like its working
-                    if (trace.Result == null) { needInput.Add((u, group)); continue; }
+                    if (trace.Result == null || NeedsInputOnAnyView(f, u, trace)) { needInput.Add((u, group)); continue; }
                     var executed = FormulaApply.Execute(s, s.Runner.Commands(trace, null, "auto", u.Label, Stamp()), Exec);
                     LogWorking(trace, u.Label, "auto");
                     s.Runner.AfterApply(executed);

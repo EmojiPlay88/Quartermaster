@@ -416,12 +416,12 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 deferred.Add((names[i], by));
         foreach (var n in names)
             if (!deferred.Exists(d => d.Name == n)) run.Resolve(n);
-        foreach (var (n, by) in deferred)
-        {
-            if (run.Cached(n) != null) continue;   // already read by a taken binding (an auto value, a lookup)
-            if (by.All(x => run.Cached(x) is { Skipped: true } && r.UndecidedWhen?.Contains(x) != true)) run.NotUsed(n);
-            else run.Resolve(n);
-        }
+        // First every deferred Input that is still needed (its auto value may read another deferred Input), then the rest are "not used".
+        bool Unused((string Name, List<string> By) d) => d.By.All(x => run.Cached(x) is { Skipped: true } && r.UndecidedWhen?.Contains(x) != true);
+        foreach (var d in deferred)
+            if (run.Cached(d.Name) == null && !Unused(d)) run.Resolve(d.Name);
+        foreach (var d in deferred)
+            if (run.Cached(d.Name) == null) run.NotUsed(d.Name);   // not read by anything resolved (an auto value, a lookup) either
         var states = names.Select(run.Resolve).ToList();
         var rolls = run.Rolls;
 

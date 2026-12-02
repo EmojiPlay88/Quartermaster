@@ -44,6 +44,17 @@ public class B16UnusedInputRenderTests : IDisposable
                 new VariableBinding { Variable = "T", Kind = BindingKind.Input }, N, Salvo("A > T"),
             },
             Outputs = new() { B7FormulaMaskingTests.ToWater },
+        },
+        new FormulaDef
+        {
+            // the guarded roll has a fixed dice count: no Input can be "not used" through it
+            Id = "f-fixed", Name = "Fixed salvo", Text = "W + if(A > 5, Salvo, 0)",
+            Bindings = new()
+            {
+                W, new VariableBinding { Variable = "A", Kind = BindingKind.Holder, HolderId = "reddepot", Property = "plans" },
+                new VariableBinding { Variable = "Salvo", Kind = BindingKind.Roll, DiceCount = 2, DiceSides = 6, When = "A > 5" },
+            },
+            Outputs = new() { B7FormulaMaskingTests.ToWater },
         });
 
     private static FormulaDialogModel Dialog(ModuleSession s, string formulaId)
@@ -85,5 +96,16 @@ public class B16UnusedInputRenderTests : IDisposable
             seen.Add($"{box.Text}:{box.Enabled}:{box.Tooltip}:{v.Status}:{v.CanApply}");
         }
         Assert.Equal(seen[0], seen[1]);
+    }
+
+    [Fact]
+    public void No_second_run_when_no_input_can_be_left_unused()
+    {
+        var s = Open();
+        s.SetViewSides(B7FormulaMaskingTests.Blue);
+        Assert.Null(Dialog(s, "f-fixed").Evaluate(s.Game!.State).Shown);
+        var m = Dialog(s, "f-hidden");
+        m.SetBoxText("T", "0");
+        Assert.NotNull(m.Evaluate(s.Game!.State).Shown);
     }
 }

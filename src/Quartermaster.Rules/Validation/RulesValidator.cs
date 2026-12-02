@@ -1427,7 +1427,7 @@ public static class RulesValidator
                     var rb = f.Bindings.FirstOrDefault(b => b.Variable == rv.Name && b.Kind == BindingKind.Roll);
                     if (rb is null) err($"{c.Function}() needs a roll binding, not {rv.Name}");
                     // B16 #87: pairs need an even number of dice; a fixed dice count is known now (an expression only when the formula runs)
-                    else if (c.Function == "countpairs" && string.IsNullOrWhiteSpace(rb.DiceCountExpr) && rb.DiceCount is { } dn && dn > 0 && dn % 2 != 0)
+                    else if (c.Function == "countpairs" && string.IsNullOrWhiteSpace(rb.DiceCountExpr) && (rb.DiceCount ?? 1) is var dn && dn > 0 && dn % 2 != 0)   // no count: one die, as the run reads it
                         err($"countpairs() needs an even number of dice, but roll {rv.Name} has {dn}");
                 }
                 if (c.Function == "holder" && c.Args is [VarRef hn, VarRef hp])

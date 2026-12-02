@@ -41,5 +41,8 @@ public class B16CountPairsValidatorTests
         Assert.Empty(Errors(Pack("countpairs(R, 2, 12)", Roll("R", 4))));
         // a dice count expression is known only when the formula runs
         Assert.Empty(Errors(Pack("countpairs(R, 2, 12)", Roll("R", 3, "2 * 2"))));
+        // no dice count set: one die, as the run reads it
+        Assert.Contains("Formula \"Refit\": countpairs() needs an even number of dice, but roll R has 1",
+            Errors(Pack("countpairs(R, 2, 12)", new VariableBinding { Variable = "R", Kind = BindingKind.Roll, DiceSides = 6 })));
     }
 }

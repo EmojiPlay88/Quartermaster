@@ -22,15 +22,7 @@ public static class MissingInputs
     private static RunRequest Shown(ModuleSession s, FormulaDef f, PendingUnit u, IReadOnlyDictionary<string, string> typed)
     {
         var req = Real(s, f, u, typed);
-        var hidden = FormulaMasking.HiddenFor(s, f, u.PieceId);
-        if (hidden.Count == 0) return req;
-        var guards = FormulaMasking.GuardsOnHidden(f, hidden);
-        if (guards.Count == 0) return req;
-        HashSet<string>? force = null;
-        foreach (var b in f.Bindings)
-            if ((b is { Kind: BindingKind.Input } || FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b)) && b.Variable is { } v && !hidden.Contains(v) && guards.Contains(v))
-                (force ??= new HashSet<string>(StringComparer.Ordinal)).Add(v);
-        return req with { IgnorePrecondition = guards.Contains(FormulaMasking.PreconditionGuard), ForceWhen = force, UndecidedWhen = FormulaMasking.UndecidedWhen(guards) };
+        return FormulaMasking.Guarded(f, FormulaMasking.HiddenFor(s, f, u.PieceId), req) ?? req;
     }
 
     /// <summary>The run that is applied for one unit: the full state's values, with the chooser's sides (B7).</summary>

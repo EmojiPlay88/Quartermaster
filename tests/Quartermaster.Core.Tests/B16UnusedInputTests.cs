@@ -93,4 +93,38 @@ public class B16UnusedInputTests
         Assert.True(N(t).Skipped);
         Assert.Equal(0, t.Result!.Value.Number);
     }
+
+    [Fact]
+    public void An_unused_input_read_by_another_inputs_auto_value_is_resolved_not_an_error()
+    {
+        // X feeds only Salvo (skipped); Y feeds only Volley (waiting: Q not typed) and its auto value reads X.
+        var pack = new RulesPack
+        {
+            Format = 4,
+            Formulas = new()
+            {
+                new FormulaDef
+                {
+                    Id = "f", Name = "Two salvos", Text = "if(Use == 1, Salvo, 0) + if(Q > 0, Volley, 0)",
+                    Bindings = new()
+                    {
+                        new() { Variable = "Use", Kind = BindingKind.Input, Min = 0, Max = 1 },
+                        new() { Variable = "Q", Kind = BindingKind.Input, Min = 0, Max = 6 },
+                        new() { Variable = "X", Kind = BindingKind.Input, Min = 1, Max = 6, AutoValue = "2" },
+                        new() { Variable = "Y", Kind = BindingKind.Input, Min = 1, Max = 9, AutoValue = "X + 1" },
+                        new() { Variable = "Salvo", Kind = BindingKind.Roll, DiceCount = 1, DiceSides = 6, DiceCountExpr = "X", When = "Use == 1" },
+                        new() { Variable = "Volley", Kind = BindingKind.Roll, DiceCount = 1, DiceSides = 6, DiceCountExpr = "Y", When = "Q > 0" },
+                    },
+                },
+            },
+        };
+        var t = new FormulaRunner(pack, Model, (n, _) => Enumerable.Repeat(2, n).ToList())
+            .Run(new GameState(), new RunRequest("f", null, new Dictionary<string, string> { ["Use"] = "0" },
+                new Dictionary<string, string>(), new Dictionary<string, IReadOnlyList<int>>(), UseAutoValues: true));
+        Assert.True(t.Error == null, t.Error);
+        var y = Assert.Single(t.Variables, v => v.Variable == "Y");
+        Assert.True(y.Value != null, y.MissingReason);
+        Assert.Equal(3, y.Value!.Value.Number);
+        Assert.Null(t.Result);   // Volley waits for Q
+    }
 }

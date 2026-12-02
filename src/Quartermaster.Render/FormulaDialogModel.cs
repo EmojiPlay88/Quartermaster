@@ -460,7 +460,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         foreach (var b in formula.Bindings)
             if (b?.Variable is { } v && IsGuardBox(v)) (force ??= new HashSet<string>(StringComparer.Ordinal)).Add(v);
         var pre = guards.Contains(FormulaMasking.PreconditionGuard);
-        var undecided = FormulaMasking.UndecidedWhen(guards);   // B16 #100: an Input fed by such a binding stays asked either way
+        var undecided = FormulaMasking.UndecidedWhen(formula, guards);   // B16 #100: an Input fed by such a binding stays asked either way
         return force == null && !pre && undecided == null ? null : real with { IgnorePrecondition = pre, ForceWhen = force, UndecidedWhen = undecided };
     }
 
