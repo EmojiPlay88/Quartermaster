@@ -52,6 +52,7 @@ public static class RulesValidator
                 }
             foreach (var p in pack.Properties) CheckComputed(pack, p, issues);
             foreach (var p in pack.Properties) CheckStartingValue(pack, p, issues);
+            foreach (var p in pack.Properties) CheckDefaultWhen(pack, p, issues);
             CheckResets(pack, issues);
             CheckComputedCycles(pack, issues);
             CheckOverrides(pack, issues);
@@ -278,6 +279,27 @@ public static class RulesValidator
                     break;
             }
         }
+    }
+
+    /// <summary>B17 #97: a "default when" condition (<see cref="PropertyDef.DefaultWhen"/>) is read as a starting value is, on a stored, unkeyed
+    /// piece property; on a Public property over hidden values, the moment its value appears tells other players when the condition held.</summary>
+    private static void CheckDefaultWhen(RulesPack pack, PropertyDef p, List<RulesIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(p.DefaultWhen)) return;
+        void Err(string m) => Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, m);
+        if (PropertyFacts.IsComputed(p)) Err($"Property \"{p.Name}\" has a \"default when\" condition but is computed");
+        if (p.Scope == PropertyScope.Holders) Err($"Property \"{p.Name}\" has a \"default when\" condition but is not a piece property");
+        if (p.KeyedBy != null && KeyedFacts.IsKeyed(p)) Err($"Property \"{p.Name}\" has a \"default when\" condition but is keyed");
+        if (ParseProblem(p.DefaultWhen!) is { } pe)
+        {
+            Err($"Property \"{p.Name}\": the \"default when\" condition does not parse: {pe}");
+            return;
+        }
+        foreach (var u in FilterRefProblems(p.DefaultWhen!, pack)) Err($"Property \"{p.Name}\": \"default when\" {u}");
+        foreach (var fn in StartingValueCalls(Parser.Parse(p.DefaultWhen!))) Err($"Property \"{p.Name}\": {fn}() is not available in a \"default when\" condition");
+        if (p.Visibility == Visibility.Public && PropertyFacts.ReadsHidden(pack, p with { Id = p.Id + "#default-when", Expr = p.DefaultWhen }))
+            Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name,
+                $"Property \"{p.Name}\" is Public but its \"default when\" reads values another side may not see; other players learn when it holds");
     }
 
     private static void CheckResets(RulesPack pack, List<RulesIssue> issues)

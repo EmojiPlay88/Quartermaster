@@ -258,7 +258,7 @@ public static class RulesPackIo
         // Packs older than format 4 had no visibility setting: everything stays visible.
         Properties = (p.Properties ?? new()).Where(x => x != null)
             .Select(x => x with { Name = x.Name ?? "", Expr = string.IsNullOrWhiteSpace(x.Expr) ? null : x.Expr, OverridesTable = string.IsNullOrWhiteSpace(x.OverridesTable) ? null : x.OverridesTable, OverridesColumn = string.IsNullOrWhiteSpace(x.OverridesColumn) ? null : x.OverridesColumn, Visibility = p.Format < 4 ? Visibility.Public : x.Visibility,
-                RuleRefId = Blank(x.RuleRefId), Labels = Blank(x.Labels), DefaultExpr = Blank(x.DefaultExpr), ResetTo = Blank(x.ResetTo), KeyedBy = Blank(x.KeyedBy)?.Trim(),
+                RuleRefId = Blank(x.RuleRefId), Labels = Blank(x.Labels), DefaultExpr = Blank(x.DefaultExpr), DefaultWhen = Blank(x.DefaultWhen), ResetTo = Blank(x.ResetTo), KeyedBy = Blank(x.KeyedBy)?.Trim(),
                 ResetAt = x.ResetAt?.Select(h => h?.Trim()).Where(h => !string.IsNullOrEmpty(h)).Select(h => h!).Distinct(StringComparer.Ordinal).ToList() is { Count: > 0 } rs ? rs : null,
                 Holders = x.Holders?.Select(h => h?.Trim()).Where(h => !string.IsNullOrEmpty(h)).Select(h => h!).Distinct(StringComparer.Ordinal).ToList() is { Count: > 0 } hs ? hs : null }).ToList(),
         MapOwners = (p.MapOwners ?? new()).Where(x => x != null)

@@ -94,11 +94,27 @@ public static class LedgerSeeder
     {
         // Nothing to seed: skip every piece (workbench commits re-seed often and a game can hold thousands of pieces).
         if (!pack.Properties.Any(Seeded)) return null;
+        return Build(s, pack, appliesTo, model, log, onlyWhen: false);
+    }
+
+    /// <summary>
+    /// B17 #97: seeds for the properties with a "default when" condition (<see cref="PropertyDef.DefaultWhen"/>) whose condition now holds on a
+    /// piece that has no stored value for them, in piece then pack order. Run when an action closes (<see cref="GameSession.ActionClosing"/>).
+    /// Null, at once, when the pack has no such property, or when nothing is due.
+    /// </summary>
+    public static SeedLedger? BuildWhenSeeds(GameState s, RulesPack pack, ModuleModel? model, DiagnosticLog? log = null)
+    {
+        if (!pack.Properties.Any(p => Seeded(p) && HasWhen(p))) return null;
+        return Build(s, pack, _ => true, model, log, onlyWhen: true);
+    }
+
+    private static SeedLedger? Build(GameState s, RulesPack pack, Func<PieceInstance, bool> appliesTo, ModuleModel? model, DiagnosticLog? log, bool onlyWhen)
+    {
         var seeds = new List<LedgerSeed>();
         foreach (var piece in s.Pieces.Values)
         {
             if (!appliesTo(piece)) continue;
-            try { SeedPiece(s, pack, piece, model, seeds, log); }
+            try { SeedPiece(s, pack, piece, model, seeds, log, onlyWhen); }
             catch (Exception ex)
             {
                 log?.AddOnce("seed:" + piece.Id, DiagnosticSeverity.Warning, "rules",
@@ -116,7 +132,11 @@ public static class LedgerSeeder
     /// earlier starting value). An error or a result that is not a number seeds the Default, with a "rules" warning once per property, so
     /// each piece is worked out once. Seeds keep pack order.
     /// </summary>
-    private static void SeedPiece(GameState s, RulesPack pack, PieceInstance piece, ModuleModel? model, List<LedgerSeed> seeds, DiagnosticLog? log)
+    /// <remarks>B17 #97: a property with a "default when" condition is left to a last pass: when its applies-to and its condition hold (read
+    /// with the values accepted so far, as a starting value), it gets its sheet value, else its starting value expression, else its Default.
+    /// <paramref name="onlyWhen"/> seeds only those.</remarks>
+    private static void SeedPiece(GameState s, RulesPack pack, PieceInstance piece, ModuleModel? model, List<LedgerSeed> seeds, DiagnosticLog? log,
+        bool onlyWhen = false)
     {
         var key = LedgerKey.Piece(piece.Id);
         var traits = PieceInfo.TypeOf(piece).Traits;
@@ -124,6 +144,7 @@ public static class LedgerSeeder
         foreach (var prop in pack.Properties)
         {
             if (!Seeded(prop)) continue;
+            if (onlyWhen && !HasWhen(prop)) continue;
             if (Ledger.Get(s, key, prop.Id) != null) continue;
             if (!string.IsNullOrWhiteSpace(prop.AppliesTo) && model == null)
             {
@@ -135,14 +156,17 @@ public static class LedgerSeeder
         }
         var accepted = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach (var (prop, v) in candidates)
-            if (v != null && string.IsNullOrWhiteSpace(prop.AppliesTo)) accepted[prop.Id] = v.Value;
+            if (v != null && !HasWhen(prop) && string.IsNullOrWhiteSpace(prop.AppliesTo)) accepted[prop.Id] = v.Value;
         foreach (var (prop, v) in candidates)
-            if (v != null && !string.IsNullOrWhiteSpace(prop.AppliesTo)
+            if (v != null && !HasWhen(prop) && !string.IsNullOrWhiteSpace(prop.AppliesTo)
                 && PieceFilter.MatchesWithPending(prop.AppliesTo, piece, s, pack, accepted)) accepted[prop.Id] = v.Value;
         foreach (var (prop, v) in candidates)
-            if (v == null && !string.IsNullOrWhiteSpace(prop.DefaultExpr)
+            if (v == null && !HasWhen(prop) && !string.IsNullOrWhiteSpace(prop.DefaultExpr)
                 && PieceFilter.MatchesWithPending(prop.AppliesTo, piece, s, pack, accepted))
                 accepted[prop.Id] = StartingValue(s, pack, piece, prop, accepted, log);
+        foreach (var (prop, v) in candidates)
+            if (HasWhen(prop) && PieceFilter.MatchesWithPending(prop.AppliesTo, piece, s, pack, accepted) && WhenHolds(s, pack, piece, prop, accepted))
+                accepted[prop.Id] = v ?? (string.IsNullOrWhiteSpace(prop.DefaultExpr) ? prop.Default : StartingValue(s, pack, piece, prop, accepted, log));
         foreach (var (prop, _) in candidates)
             if (accepted.TryGetValue(prop.Id, out var v)) seeds.Add(new LedgerSeed(key, prop.Id, v));
         // a piece that fails midway contributes nothing (nothing is added before the last loop)
@@ -194,8 +218,28 @@ public static class LedgerSeeder
     /// <summary>A stored piece property bound to a sheet row or with a starting value expression (a computed property is never seeded: its
     /// Sheet field and starting value are ignored).</summary>
     private static bool Seeded(PropertyDef p) =>
-        p.Scope != PropertyScope.Holders && (!string.IsNullOrWhiteSpace(p.SheetField) || !string.IsNullOrWhiteSpace(p.DefaultExpr))
+        p.Scope != PropertyScope.Holders && (!string.IsNullOrWhiteSpace(p.SheetField) || !string.IsNullOrWhiteSpace(p.DefaultExpr) || HasWhen(p))
         && !PropertyFacts.IsComputed(p) && !KeyedFacts.IsKeyed(p);   // a keyed property is never seeded (it has no single value)
+
+    /// <summary>B17 #97: the property has a "default when" condition.</summary>
+    private static bool HasWhen(PropertyDef p) => !string.IsNullOrWhiteSpace(p.DefaultWhen);
+
+    /// <summary>Parsed "default when" per property record (records are replaced on edit, so this never goes stale).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PropertyDef, ParsedExpr> WhenCache = new();
+
+    /// <summary>B17 #97: whether the property's "default when" holds on the piece, read as a starting value is (deterministic: no dice(),
+    /// holder(), runs() or piece sums). An error, a missing value or a condition that does not parse is false: the piece is tried again later.</summary>
+    private static bool WhenHolds(GameState s, RulesPack pack, PieceInstance piece, PropertyDef prop, IReadOnlyDictionary<string, double> pending)
+    {
+        var parsed = WhenCache.GetValue(prop, d =>
+        {
+            try { return new ParsedExpr(Quartermaster.Rules.Expr.Parser.Parse(d.DefaultWhen!), null); }
+            catch (Exception ex) { return new ParsedExpr(null, ex.Message); }
+        });
+        if (parsed.Expr == null) return false;
+        try { return PieceFilter.EvaluateWithPending(parsed.Expr, piece, s, pack, pending).IsTruthy; }
+        catch (Exception) { return false; }
+    }
 
     /// <summary>Parsed starting value per property record (records are replaced on edit, so this never goes stale).</summary>
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<PropertyDef, ParsedExpr> ExprCache = new();

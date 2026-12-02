@@ -124,4 +124,24 @@ public sealed class B17WorkbenchTests : IDisposable
         Pump();
         Assert.False(s.Rules!.Formulas.Single(f => f.Id == "f-rev").OnCounterMenu);
     }
+
+    [AvaloniaFact]
+    public void Default_when_column_commits()
+    {
+        var s = Session(Reveal());
+        var tab = Host(new PropertiesTab(s, _dialogs));
+        var g = tab.PropertyGrid;
+        Assert.Equal(18, PropertiesTab.DefaultWhenColumn);
+        Assert.Equal("Default when", g.HeaderText(PropertiesTab.DefaultWhenColumn));
+        Assert.Equal(PropertiesTab.DefaultWhenTip, g.HeaderToolTip(PropertiesTab.DefaultWhenColumn));
+        Assert.Equal(PropertiesTab.DefaultWhenTip, g.CellToolTip(0, PropertiesTab.DefaultWhenColumn));
+        Assert.Equal("", g.Cell(0, PropertiesTab.DefaultWhenColumn));
+        Type(g, 0, PropertiesTab.DefaultWhenColumn, " Strength > 1 ");
+        Assert.Equal("Strength > 1", s.Rules!.Properties[0].DefaultWhen);
+        Type(g, 0, PropertiesTab.DefaultWhenColumn, "1 +");
+        Assert.Equal("1 +", s.Rules!.Properties[0].DefaultWhen);   // kept as typed, shown as a problem
+        Assert.StartsWith("Default when: ", tab.Status.Text);
+        Type(g, 0, PropertiesTab.DefaultWhenColumn, " ");
+        Assert.Null(s.Rules!.Properties[0].DefaultWhen);
+    }
 }

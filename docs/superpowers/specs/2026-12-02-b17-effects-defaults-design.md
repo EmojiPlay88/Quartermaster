@@ -91,7 +91,7 @@ DefaultWhen and only a Default is seeded too (it stores its Default then).
 - Hidden information: a Public property whose DefaultWhen reads a value another side may not see would tell that side when it became
   true: validator warning `Property "{p}" is Public but its "default when" reads values another side may not see`.
 - Validator: only on a stored piece property (not computed, not keyed, not holder-only); it must parse and name known properties.
-- Workbench: a "Default when" column after "Starting value".
+- Workbench: a "Default when" column, last in the property grid (after "Resets to") so the older columns keep their places.
 
 ## Compatibility
 `CurrentFormat` stays 4; the new fields (`FormulaOutput.When`, `FormulaDef.OnCounterMenu`, `PropertyDef.DefaultWhen`) are omitted when
