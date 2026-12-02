@@ -1768,6 +1768,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         public double Segment() => run.State.Position?.Inner ?? 0;
         public Value Side() => PieceFilter.SideValue(run.Piece, run.Pack, run.Sides);
         public Value PhaseSide() => PieceFilter.PhaseSideValue(run.Pack, Sequencer.Current(run.Pack, run.State));
+        public Value Alliance() => PieceFilter.AllianceValue(run.Piece, run.Pack, run.Sides);
+        public Value PhaseAlliance() => PieceFilter.PhaseAllianceValue(run.Pack, Sequencer.Current(run.Pack, run.State));
         public Value AskSide() => Value.Of(AskSideName(run.Pack, run.AskSideId));
         public Value Result() => run.OutputResult ?? throw new EvalError(IEvalContext.ResultOutsideWhen);
         public Value MapName() => PieceFilter.MapValue(run.Piece);

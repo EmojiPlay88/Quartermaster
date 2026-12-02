@@ -54,6 +54,15 @@ sealed class DesktopPhaseUi(MainWindow host, ModuleSession s, Func<PhaseRunDispa
         return answer switch { 0 => true, 1 => false, _ => null };
     }
 
+    public const string DiscardCaption = "Next Phase";
+    public const string DiscardText = "Discard and go on";
+    public const string WaitText = "Wait";
+
+    /// <summary>B20 review: the confirm before a press that discards another side's open rows: Discard and go on = true; Wait (the
+    /// default) or closing = false.</summary>
+    public async Task<bool> ConfirmDiscardAsks(string question) =>
+        await host.Dialogs.ChooseAsync(host, question, DiscardCaption, new[] { DiscardText, WaitText }, 1) == 0;
+
     /// <summary>The Next Phase question (B5 #6): Another {label} = true, Continue (the default) = false, Cancel or closing = null.</summary>
     public async Task<bool?> AskRepeat(RepeatAsk ask)
     {

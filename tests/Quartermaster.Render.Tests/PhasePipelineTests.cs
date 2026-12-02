@@ -153,7 +153,7 @@ public class PhasePipelineTests : IDisposable
         c.Advance();
         var run = Assert.Single(s.Game!.State.Pending);
         Assert.Equal("f-water", run.FormulaId);
-        Assert.Equal(new StartCursor(Pos(s), 1), s.Game.State.StartCursor);
+        Assert.Equal(new StartCursor(Pos(s), 1) { NextFormulaId = "f-thirst" }, s.Game.State.StartCursor);
 
         Assert.True(c.ApplyFormula(run.Id, "r1", Trace(s, "f-water", "r1"), false));
         Assert.Equal("f-water", Assert.Single(s.Game.State.Pending).FormulaId);   // Red 2 still waits: Thirst not picked yet
@@ -420,7 +420,7 @@ public class PhasePipelineTests : IDisposable
         Assert.Null(Assert.Single(run.Units).PieceId);
         Assert.Null(River(s));
         Assert.Empty(s.Game.Log.OfType<RollDice>());   // the Weather roll after it waits
-        Assert.Equal(new StartCursor(Pos(s), 1), s.Game.State.StartCursor);
+        Assert.Equal(new StartCursor(Pos(s), 1) { NextFormulaId = "f-weather" }, s.Game.State.StartCursor);
     }
 
     [Fact]

@@ -341,9 +341,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
         if (s.Game?.State is { EndPending: not null }) return IntentResult.Refused(PhaseController.EndPendingText);
         if (PhaseGate(sides) is { } why) return IntentResult.Refused(why);
         // The host checks every guest intent: another side's open answer holds the press (the text names the side, never what it answers).
-        if (s.Game!.State is { } st && PhaseController.OpenAskFor(st, sides) is { } open && Sequencer.Current(pack, st) is { } cur
-            && pack.ById<SideDef>(open.AskSideId!) is { } asked)
-            return IntentResult.Refused($"{(string.IsNullOrWhiteSpace(asked.Name) ? asked.Id : asked.Name)} is playing {cur.Name}; wait for your phase.");
+        if (PhaseController.WaitText(pack, s.Game!.State, sides) is { } wait) return IntentResult.Refused(wait);
         if (repeat && PhaseController.RepeatAskOf(pack, s.Game!.State) == null) return IntentResult.Refused(NotUnderstoodText);
         string? pass;
         using (c.ActingFor(sides, who, _own))

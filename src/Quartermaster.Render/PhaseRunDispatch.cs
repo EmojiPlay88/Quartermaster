@@ -46,6 +46,13 @@ public interface IPhaseUi
     /// ends the game, as before.
     /// </summary>
     Task<bool?> AskEnd(EndAsk ask) => Task.FromResult<bool?>(true);
+
+    /// <summary>
+    /// B20 review: the confirm before a local press that another side's open ask rows hold (<paramref name="question"/> is
+    /// <see cref="PhaseController.DiscardAsksQuestion"/>): true = discard their rows and go on (logged), false = wait. The default (a UI
+    /// written before) waits.
+    /// </summary>
+    Task<bool> ConfirmDiscardAsks(string question) => Task.FromResult(false);
 }
 
 /// <summary>
@@ -109,12 +116,21 @@ public sealed class PhaseRunDispatch(ModuleSession s, PhaseController c, History
             if (v.NoPhases) return;
             if (v.GameOverText != null) { ui.Status(PhaseController.GameOverText); return; }
             if (v.EndAsk is { } pending) { await AnswerEnd(pending); return; }   // B12: any player at the screen answers the confirm
-            if (v.PlayingText is { } playing) { ui.Status(playing); return; }   // hot-seat: another side's phase
+            // hot-seat: another side's phase. Only other sides' open rows holding the press: the confirm below decides (B20 review).
+            if (v.PlayingText is { } playing && !v.MayDiscardAsks) { ui.Status(playing); return; }
             if (v.BeforeStart)
             {
                 port().NextPhase();
                 Advanced?.Invoke();
                 return;
+            }
+            // B20 review: another side still answers its own rows. The local player (hot-seat, the online host, a turn-file player) may
+            // go on only by confirming; a guest's press is refused by the host instead.
+            var discard = false;
+            if (!s.IsGuest && c.OtherSideAsking() is { } wait)
+            {
+                if (c.WaitingSideName() is not { } who || !await ui.ConfirmDiscardAsks(PhaseController.DiscardAsksQuestion(who))) { ui.Status(wait); return; }
+                discard = true;
             }
             if (v.Decisions.Count > 0 && !await ui.ConfirmOpenDecisions(v.Decisions)) return;
             var repeat = false;
@@ -123,7 +139,7 @@ public sealed class PhaseRunDispatch(ModuleSession s, PhaseController c, History
                 if (await ui.AskRepeat(ask) is not { } choice) return;   // Cancel
                 repeat = choice;
             }
-            if (port().NextPhase(repeat) is { } pass) ui.Status(pass);
+            if ((discard ? port().NextPhase(repeat, true) : port().NextPhase(repeat)) is { } pass) ui.Status(pass);
             Advanced?.Invoke();
             if (c.View().EndAsk is { } proposed) await AnswerEnd(proposed);   // the press proposed the end: ask at once
         }

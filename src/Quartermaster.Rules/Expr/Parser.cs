@@ -62,6 +62,9 @@ public static class Parser
         ["countpairs"] = (3, 3),
         // B17: an effect output's condition reads the result
         ["result"] = (0, 0),
+        // B20: alliances
+        ["alliance"] = (0, 0),
+        ["phasealliance"] = (0, 0),
     };
 
     public static Expr Parse(string text)

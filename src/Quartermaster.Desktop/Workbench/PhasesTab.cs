@@ -23,7 +23,7 @@ public sealed class PhasesTab : UserControl, IRuleRefEditor
     const string MissingText = "(missing)";
     const string PhasesTitle = "Phases";
     internal const string SealedTip = "Every side answers this row in secret; the answers are applied together, in side order, once every side has answered.";
-    internal const string AsksSideTip = "The side whose player answers this run, in every difficulty. Only in a phase without a side, with For each = Once. (none) = no one is asked.";
+    internal const string AsksSideTip = "The side whose player answers this run, in every difficulty. Only in a phase without a side, with For each = Once. (none) = no one is asked. Side numbered by a global: the global's value, 1 for the first side, picks the side when the row runs. Each unit's own side: a row run for each unit asks each side for its own units.";
     internal const string AllianceTip = "Sides with the same alliance see what each other sees, may act on each other's units and in each other's phases, and a phase's formulas for each unit and on move reach every allied side's counters. Blank = no alliance.";
     internal const string FormerIdsTip = "Ids this side had in older versions of the pack, separated by commas. Saved games that use them read as this side.";
     const string NoSide = "(none)";
@@ -1061,25 +1061,10 @@ public sealed class PhasesTab : UserControl, IRuleRefEditor
         }
     }
 
-    string AskSideText(StartEntry e) =>
-        e.AskSideId is not { Length: > 0 } id ? NoSide : _s.Rules?.Sides.FirstOrDefault(x => x.Id == id)?.Name ?? MissingText;
+    // B20: the Asks side cell offers no one, a side, or the side a global numbers (AskChoices); picking one clears the others.
+    string AskSideText(StartEntry e) => AskChoices.Text(_s.Rules, e);
 
-    List<string> SideChoices(StartEntry e)
-    {
-        var items = new List<string> { NoSide };
-        items.AddRange(_s.Rules?.Sides.Select(x => x.Name) ?? []);
-        if (AskSideText(e) == MissingText) items.Add(MissingText);
-        return items;
-    }
-
-    /// <summary>The side id for a picked name; "(none)" gives null. False for a name that is no side.</summary>
-    bool TryAskSide(string text, out string? id)
-    {
-        id = null;
-        if (text == NoSide) return true;
-        id = _s.Rules?.Sides.FirstOrDefault(x => x.Name == text)?.Id;
-        return id != null;
-    }
+    List<string> SideChoices(StartEntry e) => AskChoices.Items(_s.Rules, e).ToList();
 
     static void SetExprError(EditGrid g, int row, int col) => g.SetCellError(row, col, FormulaEdit.SyntaxProblem(g.Cell(row, col)));
 
@@ -1105,8 +1090,8 @@ public sealed class PhasesTab : UserControl, IRuleRefEditor
                 edit = e => e with { UnitFilter = filter };
                 break;
             case 3:
-                if (!TryAskSide(text, out var ask)) return;
-                edit = e => e with { AskSideId = ask };
+                if (text == MissingText) return;
+                edit = e => AskChoices.TryApply(_s.Rules, e, text, out var asked) ? asked : e;
                 break;
             case 4:
                 var sealedOn = string.Equals(text, "True", StringComparison.OrdinalIgnoreCase);
@@ -1137,8 +1122,8 @@ public sealed class PhasesTab : UserControl, IRuleRefEditor
                 edit = e => e with { UnitFilter = filter };
                 break;
             case 3:
-                if (!TryAskSide(text, out var ask)) return;
-                edit = e => e with { AskSideId = ask };
+                if (text == MissingText) return;
+                edit = e => AskChoices.TryApply(_s.Rules, e, text, out var asked) ? asked : e;
                 break;
             default: return;
         }

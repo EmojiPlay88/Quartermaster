@@ -25,6 +25,15 @@ public sealed record StartEntry
     /// <summary>The side whose player answers this run; only in a phase without a side, run once. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AskSideId { get; init; }
+    /// <summary>B20 #78: the id of a global property whose value, a whole number from 1 to the number of sides, names the side (in pack order)
+    /// whose player answers this run; read on the host when the entry runs. Only in a phase without a side, run once; not with
+    /// <see cref="AskSideId"/>. Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AskSideFrom { get; init; }
+    /// <summary>B20 #79: a per-unit entry in a phase without a side queues one run per owning side of its units, each answered by that side.
+    /// False (default) is omitted from the pack JSON.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AskOwner { get; init; }
     /// <summary>Start entries only: every side answers this run in secret; the answers are applied together, in side order, once every side has answered. False (default) is omitted from the pack JSON.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Sealed { get; init; }

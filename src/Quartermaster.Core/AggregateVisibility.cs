@@ -514,6 +514,8 @@ public static class AggregateVisibility
         public double Segment() => inner.Segment();
         public Value Side() => inner.Side();
         public Value PhaseSide() => inner.PhaseSide();
+        public Value Alliance() => inner.Alliance();
+        public Value PhaseAlliance() => inner.PhaseAlliance();
         public Value MapName() => inner.MapName();
         public Value HolderValue(string holder, string property) => inner.HolderValue(holder, property);
         public Value Aggregate(string fn, string? property, string? filter) => inner.Aggregate(fn, property, filter);
@@ -546,6 +548,9 @@ public static class AggregateVisibility
         public double Stage() => PieceFilter.StageAt(s, filters);
         public double Segment() => PieceFilter.SegmentAt(s, filters);
         public Value PhaseSide() => PieceFilter.PhaseSideAt(s, pack, filters);
+        /// <summary>B20 #77: the phantom's alliance, from the side it is known by (the first side of that name).</summary>
+        public Value Alliance() => Value.Of(sideName.Length == 0 ? "" : SideFacts.AllianceText(pack, pack.Sides.FirstOrDefault(x => x != null && x.Name == sideName)));
+        public Value PhaseAlliance() => PieceFilter.PhaseAllianceAt(s, pack, filters);
         public Value Lookup(string tableName, Value row, Value? col) => PieceFilter.LookupTable(pack, Printed(tableName), row, col);
         public Value LookupRange(string table, Value row, Value value) => PieceFilter.LookupRangeTable(pack, Printed(table), row, value);
 

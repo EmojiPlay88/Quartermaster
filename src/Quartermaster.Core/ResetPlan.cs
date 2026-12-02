@@ -46,6 +46,35 @@ public static class ResetPlan
         return new ResetProperties(props.Select(p => p.Id).ToList(), text) { Values = values.Count == 0 ? null : values };
     }
 
+    /// <summary>
+    /// B20 #103: the properties that reset when the game's current phase begins (<see cref="PropertyDef.ResetAt"/>) but were not reset when
+    /// the game last entered its current position: after the log's last <see cref="AdvancePhase"/> to that position, no
+    /// <see cref="ResetProperties"/> (before the next phase change) lists them. That happens when the phase was entered under an older pack.
+    /// Empty when the log does not show the entry (nothing can be told), outside a phase, or when every reset ran. Reads only; changes nothing.
+    /// </summary>
+    public static IReadOnlyList<PropertyDef> NotResetOnEntry(IReadOnlyList<GameCommand> log, GameState s, RulesPack pack)
+    {
+        var none = Array.Empty<PropertyDef>();
+        if (log == null || s?.Position is not { } pos || pack == null) return none;
+        var phase = (pack.Phases ?? new()).FirstOrDefault(p => p != null && p.Id == pos.PhaseId);
+        if (phase == null) return none;
+        var props = (pack.Properties ?? new()).Where(p => p?.ResetAt != null && p.ResetAt.Contains(phase.Id, StringComparer.Ordinal)).ToList();
+        if (props.Count == 0) return none;
+        static bool Same(PhasePosition a, PhasePosition b) => a.PhaseId == b.PhaseId && a.Turn == b.Turn && a.Repeat == b.Repeat && a.Inner == b.Inner;
+        var at = -1;
+        for (var i = log.Count - 1; i >= 0; i--)
+            if (log[i] is AdvancePhase adv && Same(adv.To, pos)) { at = i; break; }
+        if (at < 0) return none;
+        var reset = new HashSet<string>(StringComparer.Ordinal);
+        for (var j = at + 1; j < log.Count && log[j] is not AdvancePhase; j++)
+            if (log[j] is ResetProperties r) foreach (var id in r.PropertyIds ?? Array.Empty<string>()) reset.Add(id);
+        return props.Where(p => !reset.Contains(p.Id)).ToList();
+    }
+
+    /// <summary>B20 #103: the load warning for <see cref="NotResetOnEntry"/>.</summary>
+    public static string NotResetText(string phaseName, IEnumerable<PropertyDef> props) =>
+        $"{phaseName}: this game entered the phase before the rules pack reset {string.Join(", ", props.Select(p => string.IsNullOrWhiteSpace(p.Name) ? p.Id : p.Name))} there, so they were not reset; change them by hand if they should start again.";
+
     /// <summary>True when a stored value of the property is in the state: at a piece key, the Global holder or a holder of the pack.</summary>
     private static bool Held(GameState s, RulesPack pack, string propertyId)
     {

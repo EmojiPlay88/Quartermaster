@@ -382,7 +382,18 @@ public sealed class ModuleSession : IDisposable
         WarnIfSaveRulesDiffer(loaded);
         MapFormerSides();
         SeedLedgers();
+        WarnResetsNotRun();
         AfterGameReplaced();
+    }
+
+    /// <summary>B20 #103: a loaded game standing in a phase whose ResetAt properties (under this pack) were not reset when it was entered
+    /// gets one warning naming them; nothing is reset (values may have been written since the phase began, and a load changes nothing).</summary>
+    private void WarnResetsNotRun()
+    {
+        if (Rules is not { } pack || Game is not { } g || g.State.Position is not { } pos) return;
+        var missing = ResetPlan.NotResetOnEntry(g.Log, g.State, pack);
+        if (missing.Count == 0 || pack.Phases.FirstOrDefault(p => p.Id == pos.PhaseId) is not { } phase) return;
+        Log.Add(DiagnosticSeverity.Warning, "rules", ResetPlan.NotResetText(string.IsNullOrWhiteSpace(phase.Name) ? phase.Id : phase.Name, missing));
     }
 
     public void SaveNative(string path)

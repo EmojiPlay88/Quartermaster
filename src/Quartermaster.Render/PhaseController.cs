@@ -29,6 +29,13 @@ public sealed record PhaseView(bool NoPhases, bool BeforeStart, int Turn, string
 
     /// <summary>B12 #114: set while a game end waits for a player's confirm (<see cref="GameState.EndPending"/>); null otherwise.</summary>
     public EndAsk? EndAsk { get; init; }
+
+    /// <summary>
+    /// B20 review: <see cref="PlayingText"/> is shown only because another side has open ask rows in a phase without a side, and the viewer
+    /// is not a guest (hot-seat, the online host, a turn-file player): Next Phase stays pressable and asks
+    /// <see cref="PhaseController.DiscardAsksQuestion"/> before discarding them. False for another side's phase and for a guest.
+    /// </summary>
+    public bool MayDiscardAsks { get; init; }
 }
 
 /// <summary>B12 #114: the confirm before a game end: the result text it would record, the victory condition met (null: the last turn has
@@ -244,7 +251,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             && OpenAskFor(st, holds)?.AskSideId is { } ask
             && Players.Holding(st, pack, ask) != null && pack.ById<SideDef>(ask) is { } asked)
             return Finish(new PhaseView(false, false, pos.Turn, Sequencer.StageText(pack, pos), null, chips, cur, nextName, none,
-                Array.Empty<WarningHit>(), Notice, $"{SideName(asked)} is playing {cur.Name}"));
+                Array.Empty<WarningHit>(), Notice, $"{SideName(asked)} is playing {cur.Name}") { MayDiscardAsks = !s.IsGuest });
         var seen = s.View ?? st;   // decisions and warnings over what this player may see (a player view: only its own sides' items)
         // A guest of another side gets no PlayingText (the host refuses its press), but it is not asked the question either.
         var mayPress = !s.IsGuest || side == null || s.GuestSides?.Contains(side.Id) == true;
@@ -303,20 +310,60 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     /// sealed run waits for the other sides; it is not answered again). <paramref name="held"/> null: any side; else the asked side must be in
     /// it (<paramref name="inHeld"/> true) or not in it (false).
     /// </summary>
-    private static bool IsOpenAsk(PendingRun? r, IReadOnlySet<string>? held = null, bool inHeld = true) =>
+    /// <remarks>B20 review: a unit whose piece is gone (deleted or removed meanwhile) is no open row: nobody can answer it.</remarks>
+    private static bool IsOpenAsk(GameState st, PendingRun? r, IReadOnlySet<string>? held = null, bool inHeld = true) =>
         r != null && !string.IsNullOrEmpty(r.AskSideId) && r.SealedAnswer == null
         && (held == null || held.Contains(r.AskSideId) == inHeld)
-        && (r.Units ?? Array.Empty<PendingUnit>()).Any(u => u is { Applied: false });
+        && (r.Units ?? Array.Empty<PendingUnit>()).Any(u => u is { Applied: false } && (u.PieceId == null || st.Pieces.ContainsKey(u.PieceId)));
 
     /// <summary>The side asked by the first open ask run (<see cref="IsOpenAsk"/>), else null.</summary>
-    public static string? OpenAskSide(GameState st) => (st.Pending ?? new()).FirstOrDefault(r => IsOpenAsk(r))?.AskSideId;
+    public static string? OpenAskSide(GameState st) => OpenAskSides(st).FirstOrDefault();
+
+    /// <summary>The sides asked by open ask runs (<see cref="IsOpenAsk"/>), each once, in queue order.</summary>
+    public static IReadOnlyList<string> OpenAskSides(GameState st) =>
+        (st.Pending ?? new()).Where(r => IsOpenAsk(st, r)).Select(r => r.AskSideId!).Distinct(StringComparer.Ordinal).ToList();
 
     /// <summary>The first open ask run (<see cref="IsOpenAsk"/>) of a side not in <paramref name="sides"/> (B7): what another side is
     /// answering while the holder of <paramref name="sides"/> waits; null when there is none.</summary>
     public static PendingRun? OpenAskFor(GameState st, IReadOnlySet<string> sides) =>
-        (st.Pending ?? new()).FirstOrDefault(r => IsOpenAsk(r, sides, inHeld: false));
+        (st.Pending ?? new()).FirstOrDefault(r => IsOpenAsk(st, r, sides, inHeld: false));
 
-    private static bool HasOpenAsk(GameState st, IReadOnlySet<string> sides) => (st.Pending ?? new()).Any(r => IsOpenAsk(r, sides));
+    private static bool HasOpenAsk(GameState st, IReadOnlySet<string> sides) => (st.Pending ?? new()).Any(r => IsOpenAsk(st, r, sides));
+
+    /// <summary>
+    /// B20 review: the refusal of a Next Phase press while a side the presser does not hold has open ask rows ("{Side} is playing {phase};
+    /// wait for your phase."), else null. Only where seats are kept apart (hot-seat, an online host, a turn-file game: the press's sides are
+    /// known); a solo player plays every side. The host may still go on with <see cref="Advance(bool, bool)"/> and discardOpenAsks.
+    /// </summary>
+    public string? OtherSideAsking() =>
+        s.Game?.State is { } st && s.Rules is { } pack && ActorSides is { } held ? WaitText(pack, st, held) : null;
+
+    /// <summary>The text of a press refused while another side answers (also the host's refusal of a guest's press), else null.</summary>
+    public static string? WaitText(RulesPack pack, GameState st, IReadOnlySet<string> sides) =>
+        OpenAskFor(st, sides) is { } open && Sequencer.Current(pack, st) is { } cur && pack.ById<SideDef>(open.AskSideId!) is { } asked
+            ? $"{SideName(asked)} is playing {cur.Name}; wait for your phase."
+            : null;
+
+    /// <summary>B20 review: the host's confirm before a press that discards another side's open ask rows.</summary>
+    public static string DiscardAsksQuestion(string sideName) => $"{sideName} has not answered yet. Discard their open rows and go on?";
+
+    /// <summary>B20 review: the public log line of that override.</summary>
+    public static string DiscardedAsksText(string sideName) => $"Next Phase pressed before {sideName} answered: their open rows were discarded";
+
+    /// <summary>The name of the side whose open ask holds a press by the holder of the current sides (for <see cref="DiscardAsksQuestion"/>).</summary>
+    public string? WaitingSideName() =>
+        s.Game?.State is { } st && s.Rules is { } pack && ActorSides is { } held && OpenAskFor(st, held) is { } open
+            ? (pack.ById<SideDef>(open.AskSideId!) is { } d ? SideName(d) : open.AskSideId)
+            : null;
+
+    /// <summary>
+    /// B20 review: the hand-over check after rows closed outside an answer (a piece of an open row was removed or deleted): raises
+    /// <see cref="AskTurnChanged"/> when an ask is still open, so hot-seat hands the screen to its side if the player at it is done.
+    /// </summary>
+    public void RecheckAskTurn()
+    {
+        if (s.Game?.State is { } st && OpenAskSide(st) != null) AskTurnChanged?.Invoke();
+    }
 
     // ---- sealed answers (B7 #53) ----
 
@@ -455,18 +502,29 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     /// <c>Advance()</c> (Continue) needs two presses to leave the block.
     /// </summary>
     /// <returns>"Pass to {side} player" when the acting side changed, else null (also when the press stopped or ended the game).</returns>
-    public string? Advance(bool repeat)
+    public string? Advance(bool repeat) => Advance(repeat, false);
+
+    /// <summary>
+    /// As <see cref="Advance(bool)"/>. B20 review: a press is refused while a side the presser does not hold has open ask rows
+    /// (<see cref="OtherSideAsking"/>; the notice says who). <paramref name="discardOpenAsks"/> true is the host's explicit override after
+    /// <see cref="DiscardAsksQuestion"/>: the press goes on, the rows are discarded as any open run is, and the log says so.
+    /// </summary>
+    public string? Advance(bool repeat, bool discardOpenAsks)
     {
         if (!HasPhases) return null;
         if (s.Game!.State.GameOver != null) { SetNotice(GameOverText); return null; }
         if (s.Game.State.EndPending != null) { SetNotice(EndPendingText); return null; }
         if (s.Game.State.Position == null) { Start(); return null; }
+        var wait = OtherSideAsking();
+        if (wait != null && !discardOpenAsks) { SetNotice(wait); return null; }
+        var waiting = wait == null ? null : WaitingSideName();
         var pack = s.Rules!;
         string? pass = null;
         List<PendingRun> queued;
         var stopped = false;
         using (s.Game.BeginAction("Next Phase"))
         {
+            if (waiting != null) PublicLine(DiscardedAsksText(waiting));
             var relocated = Reconcile();
             if (Resolved(out _) is not { } cur) return null;
             var from = pack.Phases[cur.PhaseIndex];
@@ -841,6 +899,10 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             if (runId != null || swept) queued.AddRange(ContinueEntries());   // inside the answer's action: one undo takes back the answer and what it released
         }
         RaiseQueued(queued);
+        // B20 #79: the answer closed this side's last open ask while another side's is open: that side answers next (hot-seat hands over).
+        // Not while this side still has rows (several entries queue a run per side each): one hand-over per side, no back and forth.
+        if (!string.IsNullOrEmpty(ask) && !HasOpenAsk(s.Game.State, new HashSet<string>(StringComparer.Ordinal) { ask })
+            && OpenAskSide(s.Game.State) is { } next && next != ask) AskTurnChanged?.Invoke();
         return true;
     }
 
@@ -972,14 +1034,14 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         if (s.Game?.State is not { StartCursor: { } cursor } st || cursor.At != st.Position) return new();
         if (st.Pending.Any(r => r is { Trigger: "start" })) return new();
         if (s.IsGuest || s.IsViewerCopy || s.IsReplaying || CurrentPhase() is not { } phase || phase.Id != cursor.At.PhaseId) return new();
-        return AsTrigger(phase, () => RunEntries(phase, phase.OnStart, "start", cursor.Next), hostView: true);
+        return AsTrigger(phase, () => RunEntries(phase, phase.OnStart, "start", StartCursors.NextIndex(phase, cursor)), hostView: true);   // B20 #103: by formula id
     }
 
     /// <summary>Before leaving a phase whose start entries stopped: names the entries that never ran (Calc, no working, trigger stamp).</summary>
     private void LogNotRun(PhaseDef phase, PhasePosition at)
     {
         if (s.Game?.State.StartCursor is not { } cursor || cursor.At != s.Game.State.Position || cursor.At.PhaseId != at.PhaseId) return;
-        var left = (phase.OnStart ?? new()).Skip(Math.Max(0, cursor.Next)).Where(e => e != null)
+        var left = (phase.OnStart ?? new()).Skip(Math.Max(0, StartCursors.NextIndex(phase, cursor))).Where(e => e != null)
             .Select(e => s.Rules!.ById<FormulaDef>(e.FormulaId)?.Name ?? e.FormulaId).ToList();
         if (left.Count == 0) return;   // a cursor past the end (a rules edit) counts as done
         AsTrigger(phase, () => { Calc("not run: " + string.Join(", ", left), formulaId: LogKind.NoWorking); return 0; });
@@ -1179,7 +1241,17 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                 // B7 #53: every side answers in secret; the entry counts as one, done once every run of its group is resolved.
                 if (ApplySealed(f, queued) && i + 1 < list.Count)
                 {
-                    Exec(new SetStartCursor(new StartCursor(s.Game.State.Position!, i + 1)));
+                    Exec(new SetStartCursor(StartCursors.At(s.Game.State.Position!, list, i + 1)));
+                    return queued;
+                }
+                continue;
+            }
+            if (e.AskOwner && e.ForEach == ForEachMode.Units && Sequencer.ActingSide(pack, phase) == null)
+            {
+                // B20 #79: one run per owning side of the units, in side order, each asked of that side; units of no side run unasked.
+                if (ApplyByOwner(pack, phase, f, e, trigger, queued) && start && i + 1 < list.Count)
+                {
+                    Exec(new SetStartCursor(StartCursors.At(s.Game.State.Position!, list, i + 1)));
                     return queued;
                 }
                 continue;
@@ -1187,14 +1259,46 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             var units = e.ForEach == ForEachMode.Once
                 ? new List<Unit> { new(null, f.Name, null) }
                 : Sequencer.UnitsFor(pack, s.Game.State, phase, f, e.UnitFilter, s.Model).Select(p => new Unit(p.Id, PieceInfo.Name(p), null)).ToList();
-            if (Apply(f, trigger, units, queued, e.AskSideId) && start && i + 1 < list.Count)
+            var ask = e.AskSideId;
+            var asked = false;
+            if (!string.IsNullOrEmpty(e.AskSideFrom))
             {
-                Exec(new SetStartCursor(new StartCursor(s.Game.State.Position!, i + 1)));
+                // B20 #78: the side a global numbers, read now on the host; a value naming no side still queues (asked of nobody).
+                asked = true;
+                ask = AskedSides.Numbered(s.Game.State, pack, s.Model, e.AskSideFrom);
+            }
+            var before = queued.Count;
+            var waits = Apply(f, trigger, units, queued, ask, queue: asked);
+            // B20 #78: a value naming no side is said only when a run was queued (asked of nobody); nothing queued says nothing.
+            if (asked && ask == null && queued.Count > before)
+                Calc(AskedSides.NoSideText(f.Name, pack.ById<PropertyDef>(e.AskSideFrom!) is { } g && !string.IsNullOrWhiteSpace(g.Name) ? g.Name : e.AskSideFrom!), formulaId: LogKind.NoWorking);
+            if (waits && start && i + 1 < list.Count)
+            {
+                Exec(new SetStartCursor(StartCursors.At(s.Game.State.Position!, list, i + 1)));
                 return queued;
             }
         }
         if (start && s.Game.State.StartCursor != null) Exec(new SetStartCursor(null));
         return queued;
+    }
+
+    /// <summary>
+    /// B20 #79: the entry's units grouped by owning side (<see cref="Ownership.PieceSides"/>, first matching side filter), one
+    /// <see cref="Apply"/> per side in pack order with that side asked; the units of no side last, unasked (as without the option).
+    /// </summary>
+    /// <returns>True when any run was queued.</returns>
+    private bool ApplyByOwner(RulesPack pack, PhaseDef phase, FormulaDef f, StartEntry e, string trigger, List<PendingRun> queued)
+    {
+        var pieces = Sequencer.UnitsFor(pack, s.Game!.State, phase, f, e.UnitFilter, s.Model);
+        if (pieces.Count == 0) return false;
+        var owner = Ownership.PieceSides(s.Game.State, pack);
+        var order = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var k = 0; k < pack.Sides.Count; k++)
+            if (pack.Sides[k]?.Id is { Length: > 0 } id) order.TryAdd(id, k);
+        var any = false;
+        foreach (var group in pieces.GroupBy(p => owner(p)).OrderBy(g => g.Key != null && order.TryGetValue(g.Key, out var k) ? k : int.MaxValue).ToList())
+            any |= Apply(f, trigger, group.Select(p => new Unit(p.Id, PieceInfo.Name(p), null)).ToList(), queued, group.Key);
+        return any;
     }
 
     /// <summary>Executes one move gesture (any number of pieces), then fires the current phase's OnMove entries for the moved pieces.</summary>
@@ -1376,12 +1480,13 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     /// <param name="applied">B18 #111: receives the units applied here and now (Fully automatic).</param>
     /// <param name="rowId">B18 review I1: the schedule row of a chained run (set as <see cref="PendingRun.RowId"/> with <paramref name="then"/>).</param>
     private bool Apply(FormulaDef f, string trigger, List<Unit> units, List<PendingRun> queued, string? askSideId = null,
-        IReadOnlyList<string>? then = null, List<Unit>? applied = null, string? rowId = null)
+        IReadOnlyList<string>? then = null, List<Unit>? applied = null, string? rowId = null, bool queue = false)
     {
         if (units.Count == 0 || s.Game == null) return false;
         var mode = s.Game.State.Difficulty;
         var ask = string.IsNullOrWhiteSpace(askSideId) ? null : askSideId;
-        if (mode != Difficulty.FullyAuto || s.Runner == null || ask != null)
+        // An asked entry always queues; so does one whose asked side was to be found and was not (B20 #78: queue).
+        if (mode != Difficulty.FullyAuto || s.Runner == null || ask != null || queue)
         {
             if (mode != Difficulty.FullyAuto && trigger is "start" or "schedule") units = Applicable(f, units);   // a schedule formula runs as a start entry (spec #62)
             if (units.Count == 0) return false;   // every unit refused: the entry counts as done

@@ -21,6 +21,8 @@ public sealed class PlayersEditor : UserControl
         public required StackPanel Panel;
         public required TextBox Name;
         public required CheckBox[] Sides;
+        /// <summary>B20 #76: one tick per alliance of the pack (<see cref="PlayersEditModel.Alliances"/>); indeterminate when partly held.</summary>
+        public required CheckBox[] Alliances;
         public required Button Remove;
     }
 
@@ -66,6 +68,8 @@ public sealed class PlayersEditor : UserControl
     internal IReadOnlyList<TextBox> NameBoxes => _list.Select(r => r.Name).ToList();
     internal IReadOnlyList<IReadOnlyList<CheckBox>> SideBoxes => _list.Select(r => (IReadOnlyList<CheckBox>)r.Sides).ToList();
     internal IReadOnlyList<Button> RemoveButtons => _list.Select(r => r.Remove).ToList();
+    /// <summary>B20 #76: the rows' alliance ticks (in alliance order), in player order.</summary>
+    internal IReadOnlyList<IReadOnlyList<CheckBox>> AllianceBoxes => _list.Select(r => (IReadOnlyList<CheckBox>)r.Alliances).ToList();
 
     Row MakeRow(PlayerRow pr)
     {
@@ -77,9 +81,16 @@ public sealed class PlayersEditor : UserControl
             Content = string.IsNullOrWhiteSpace(s.Name) ? s.Id : s.Name, Margin = new Thickness(3, 3, 3, 3), VerticalAlignment = VerticalAlignment.Center,
         }).ToArray();
         foreach (var c in checks) panel.Children.Add(c);
+        var allies = Model.Alliances.Select(g =>
+        {
+            var b = new CheckBox { Content = SideChoiceModel.AllianceLabel(g), Margin = new Thickness(8, 3, 3, 3), VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(b, SideChoiceModel.AllianceTip(g));
+            return b;
+        }).ToArray();
+        foreach (var c in allies) panel.Children.Add(c);
         var remove = new Button { Content = "Remove", Margin = new Thickness(8, 2, 3, 2), VerticalAlignment = VerticalAlignment.Center };
         panel.Children.Add(remove);
-        var row = new Row { Model = pr, Panel = panel, Name = box, Sides = checks, Remove = remove };
+        var row = new Row { Model = pr, Panel = panel, Name = box, Sides = checks, Alliances = allies, Remove = remove };
 
         // TextChanged is posted through the dispatcher; the Text property changes synchronously.
         box.OnTextSet(() => { if (!_syncing) Model.SetName(pr, box.Text ?? ""); });
@@ -89,6 +100,16 @@ public sealed class PlayersEditor : UserControl
             checks[i].PropertyChanged += (_, e) =>
             {
                 if (e.Property == CheckBox.IsCheckedProperty && !_syncing) Model.SetSide(pr, at, checks[at].IsChecked == true);
+            };
+        }
+        for (var i = 0; i < allies.Length; i++)
+        {
+            var at = i;
+            // A click on an indeterminate or clear tick gives the whole alliance; on a full one it takes it back.
+            allies[i].PropertyChanged += (_, e) =>
+            {
+                // (A click turns an indeterminate tick off: from indeterminate it still gives the rest.)
+                if (e.Property == CheckBox.IsCheckedProperty && !_syncing) Model.SetAlliance(pr, at, allies[at].IsChecked == true || e.OldValue is null);
             };
         }
         remove.Click += (_, _) => Model.Remove(pr);
@@ -128,6 +149,7 @@ public sealed class PlayersEditor : UserControl
             {
                 if ((r.Name.Text ?? "") != r.Model.Name) r.Name.Text = r.Model.Name;
                 for (var i = 0; i < r.Sides.Length; i++) r.Sides[i].IsChecked = i < r.Model.Held.Length && r.Model.Held[i];
+                for (var i = 0; i < r.Alliances.Length; i++) r.Alliances[i].IsChecked = Model.AllianceHeld(r.Model, i);
                 r.Remove.IsEnabled = Model.CanRemove;
             }
             AddButton.IsEnabled = Model.CanAdd;

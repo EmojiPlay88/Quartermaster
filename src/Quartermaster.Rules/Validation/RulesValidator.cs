@@ -702,18 +702,19 @@ public static class RulesValidator
         }
     }
 
-    /// <summary>True when the expression text parses and contains a side() call.</summary>
-    private static bool UsesSide(string text)
+    /// <summary>The first side() or alliance() (B20) call of the expression text, as "side()" or "alliance()"; null when it has none or does not parse.</summary>
+    private static string? UsesSide(string text)
     {
-        try { return Has(Parser.Parse(text)); }
-        catch (ParseError) { return false; }
+        try { return Find(Parser.Parse(text)); }
+        catch (ParseError) { return null; }
 
-        static bool Has(AstExpr e) => e switch
+        static string? Find(AstExpr e) => e switch
         {
-            Unary u => Has(u.Operand),
-            Binary b => Has(b.Left) || Has(b.Right),
-            Call c => c.Function == "side" || c.Args.Any(Has),
-            _ => false,
+            Unary u => Find(u.Operand),
+            Binary b => Find(b.Left) ?? Find(b.Right),
+            Call c when c.Function is "side" or "alliance" => c.Function + "()",
+            Call c => c.Args.Select(Find).FirstOrDefault(x => x != null),
+            _ => null,
         };
     }
 
@@ -759,8 +760,8 @@ public static class RulesValidator
         CheckPhaseExpr(pack, s.UnitFilter, $"Side \"{s.Name}\"", "unit filter",
             m => Add(issues, RulesIssueSeverity.Error, s.Id, s.Name, m));
         // A side's filter decides who owns a piece, so it cannot depend on the owning side.
-        if (!string.IsNullOrWhiteSpace(s.UnitFilter) && UsesSide(s.UnitFilter!))
-            Add(issues, RulesIssueSeverity.Error, s.Id, s.Name, $"Side \"{s.Name}\": unit filter may not use side()");
+        if (!string.IsNullOrWhiteSpace(s.UnitFilter) && UsesSide(s.UnitFilter!) is { } sideCall)
+            Add(issues, RulesIssueSeverity.Error, s.Id, s.Name, $"Side \"{s.Name}\": unit filter may not use {sideCall}");
         // A player's view strips Private values, so there a filter reading one cannot place another side's pieces; a computed property that is
         // Private in effect is hidden only on pieces of a side the viewer does not hold, so it would show on those pieces.
         if (!string.IsNullOrWhiteSpace(s.UnitFilter) && ParseProblem(s.UnitFilter!) == null
@@ -844,8 +845,44 @@ public static class RulesValidator
             WarnOutsidePhases(ph, f, kind, issues);
             n++;
             if (e.Sealed) CheckSealedEntry(pack, ph, e, f, n, kind, issues);
-            if (string.IsNullOrEmpty(e.AskSideId)) continue;
-            if (pack.ById<SideDef>(e.AskSideId!) is null) Err($"{who}: {kind} entry {n} asks side \"{e.AskSideId}\", which does not exist");
+            // B20 #78 / #79: a side named by a global, or each unit's own side
+            var ways = (string.IsNullOrEmpty(e.AskSideId) ? 0 : 1) + (string.IsNullOrEmpty(e.AskSideFrom) ? 0 : 1) + (e.AskOwner ? 1 : 0);
+            if (ways > 1) Err($"{who}: {kind} entry {n} asks a side in more than one way; keep one");
+            if (!string.IsNullOrEmpty(e.AskSideFrom))
+            {
+                var g = pack.ById<PropertyDef>(e.AskSideFrom!);
+                if (g is null || g.Scope == PropertyScope.Pieces || (g.KeyedBy != null && KeyedFacts.IsKeyed(g)) || (g.Holders != null && !g.Holders.Contains(HolderDef.GlobalId)))
+                    Err($"{who}: {kind} entry {n} asks the side given by \"{e.AskSideFrom}\", which is not a global property");
+                else
+                {
+                    var gName = string.IsNullOrWhiteSpace(g.Name) ? g.Id : g.Name;
+                    if (!PropertyFacts.IsPublic(pack, g))
+                        Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{gName}\", which is not Public: every player learns its value from who is asked");
+                    // B20 review: a value names a side through the global's labels; without them it is a place in the Sides list, which
+                    // moves when sides are added (an alliance pack splitting a side into role sides).
+                    if (string.IsNullOrWhiteSpace(g.Labels) || pack.ById<TableDef>(g.Labels!) is not { } labels)
+                    {
+                        if (SideFacts.HasAlliances(pack))
+                            Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{gName}\" by its place in the Sides list; give it a Labels table naming the sides, so adding or moving sides keeps the same side");
+                    }
+                    else
+                        foreach (var cell in labels.Cells.SelectMany(r => r ?? new()).Select(c => (c ?? "").Trim()).Where(c => c.Length > 0).Distinct())
+                            if (SideFacts.Named(pack, cell) is null)
+                                Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{gName}\", whose label \"{cell}\" names no side");
+                }
+            }
+            if (e.AskOwner)
+            {
+                if (e.ForEach != ForEachMode.Units) Err($"{who}: {kind} entry {n} asks each unit's side, so it must run for each unit");
+                if (!string.IsNullOrEmpty(ph.SideId)) Err($"{who}: {kind} entry {n} asks a side, but only a phase without a side may ask one");
+                // Who is asked shows to every player (the phase panel, a refused press), so a filter over hidden values would tell which
+                // sides have units it picks.
+                if ((!string.IsNullOrWhiteSpace(e.UnitFilter) && FilterMayReadHidden(pack, e.UnitFilter!))
+                    || (!string.IsNullOrWhiteSpace(f?.Precondition) && FilterMayReadHidden(pack, f!.Precondition!)))
+                    Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks each unit's side, but its filter reads values another side may not see: every player learns which sides have units it picks");
+            }
+            if (string.IsNullOrEmpty(e.AskSideId) && string.IsNullOrEmpty(e.AskSideFrom)) continue;
+            if (!string.IsNullOrEmpty(e.AskSideId) && pack.ById<SideDef>(e.AskSideId!) is null) Err($"{who}: {kind} entry {n} asks side \"{e.AskSideId}\", which does not exist");
             if (e.ForEach != ForEachMode.Once) Err($"{who}: {kind} entry {n} asks a side, so it must run once, not for each unit");
             if (!string.IsNullOrEmpty(ph.SideId)) Err($"{who}: {kind} entry {n} asks a side, but only a phase without a side may ask one");
         }
@@ -860,7 +897,7 @@ public static class RulesValidator
         if (kind != "start") { Err($"{kind} entry {n} is sealed; only a start entry can be sealed"); return; }
         if (e.ForEach != ForEachMode.Once) Err($"start entry {n} is sealed, so it must run once, not for each unit");
         if (!string.IsNullOrEmpty(ph.SideId)) Err($"start entry {n} is sealed, but only a phase without a side may have one");
-        if (!string.IsNullOrEmpty(e.AskSideId)) Err($"start entry {n} is sealed, so it asks every side; leave Asks side empty");
+        if (!string.IsNullOrEmpty(e.AskSideId) || !string.IsNullOrEmpty(e.AskSideFrom) || e.AskOwner) Err($"start entry {n} is sealed, so it asks every side; leave Asks side empty");
         if (f is not null)
         {
             if (f.Bindings.Any(b => b.Kind == BindingKind.Roll) || FormulaCallsDice(f)) Err($"start entry {n} is sealed, but formula \"{f.Name}\" rolls dice");
@@ -896,7 +933,7 @@ public static class RulesValidator
         catch (ParseError) { return false; }
     }
 
-    private static readonly string[] ForbiddenConditionFunctions = { "name", "marker", "layer", "has", "dice", "side", "map", "holder", "runs", "row", "hexsum", "hexcount", "hexmax", "hexmin", "attachedsum", "attachedcount", "attachedmax", "attachedmin", "hex", "distance" };
+    private static readonly string[] ForbiddenConditionFunctions = { "name", "marker", "layer", "has", "dice", "side", "alliance", "map", "holder", "runs", "row", "hexsum", "hexcount", "hexmax", "hexmin", "attachedsum", "attachedcount", "attachedmax", "attachedmin", "hex", "distance" };
 
     /// <summary>A phase's run condition reads only global properties, tables, turn()/stage(), constants and pure functions.</summary>
     private static void CheckPhaseCondition(RulesPack pack, PhaseDef ph, List<RulesIssue> issues)
