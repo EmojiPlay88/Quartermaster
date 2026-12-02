@@ -35,6 +35,9 @@ public sealed class PropertiesTab : UserControl
     internal const int ResetsToColumn = 17;
     /// <summary>B17 #97: column index of "Default when" (last, so the older columns keep their places).</summary>
     internal const int DefaultWhenColumn = 18;
+    /// <summary>B19 #91: column index of "Place side" (last, so the older columns keep their places).</summary>
+    internal const int PlaceSideColumn = 19;
+    internal const string PlaceSideTip = "For a place (Keyed by Hex): the side that owns its values. If the property is Private, players holding that side (and its allies) see them and everyone else does not; a Public place is seen by every player. Blank = no owner.";
     internal const string DefaultWhenTip = "A condition on the counter, e.g. InPlay == 1: the starting value (sheet value, Starting value or Default) is stored the first time it holds, at the end of the action that makes it true. It reads the counter as a starting value does; no dice. Blank = stored at once, as before.";
     internal const string ResetsToTip = "What a reset sets instead of clearing: a number or an expression worked out on each counter the property applies to, from its values before the reset, e.g. 50 or Max - Damage. No dice. Blank = the reset clears the value.";
     internal const string KeyedByTip = "Keep one value per key instead of one value: per row of a table, per turn (keys of past turns are dropped when a new turn starts) or per hex (place values, kept by the Global holder). Read a value with keyed(Property, key); an output's Key chooses the key it writes.";
@@ -82,6 +85,7 @@ public sealed class PropertiesTab : UserControl
             new EditColumn("Keyed by", EditColumnKind.Combo, Weight: 90),
             new EditColumn("Resets to", Weight: 90),
             new EditColumn("Default when", Weight: 100),
+            new EditColumn("Place side", EditColumnKind.Combo, Weight: 80),
         ]);
         _holders.SetColumns([new EditColumn("Name", Weight: 80), new EditColumn("Notes", Weight: 200), new EditColumn("Rule ref", EditColumnKind.Combo, Weight: 100)]);
         _props.SetHeaderToolTip(3, SheetTip);
@@ -97,6 +101,7 @@ public sealed class PropertiesTab : UserControl
         _props.SetHeaderToolTip(KeyedByColumn, KeyedByTip);
         _props.SetHeaderToolTip(ResetsToColumn, ResetsToTip);
         _props.SetHeaderToolTip(DefaultWhenColumn, DefaultWhenTip);
+        _props.SetHeaderToolTip(PlaceSideColumn, PlaceSideTip);
 
         var propsBox = Box("Properties", _props, Bar(_bAddProp, _bDelProp));
         var holdersBox = Box("Holders (the built-in \"global\" holder always exists)", _holders, Bar(_bAddHolder, _bDelHolder));
@@ -228,6 +233,20 @@ public sealed class PropertiesTab : UserControl
 
     // ---------- build ----------
 
+    /// <summary>B19: a side's shown name in the Place side column (its id when it has no name).</summary>
+    static string SideName(SideDef side) => string.IsNullOrWhiteSpace(side.Name) ? side.Id : side.Name;
+
+    /// <summary>B19: a side as the Place side cell shows it: its name, or "name (id)" when another side has the same name.</summary>
+    static string SideLabel(RulesPack pack, SideDef side)
+    {
+        var name = SideName(side);
+        return pack.Sides.Count(x => x != null && SideName(x) == name) > 1 ? $"{name} ({side.Id})" : name;
+    }
+
+    /// <summary>B19: the Place side cell: the owning side's label (<see cref="SideLabel"/>); a side the pack lacks shows its id; blank for none.</summary>
+    static string PlaceSideText(RulesPack pack, string? sideId) =>
+        string.IsNullOrWhiteSpace(sideId) ? "" : pack.Sides.FirstOrDefault(x => x != null && x.Id == sideId) is { } side ? SideLabel(pack, side) : sideId;
+
     void Rebuild()
     {
         var pack = _s.Rules;
@@ -251,6 +270,7 @@ public sealed class PropertiesTab : UserControl
             KeyedFacts.Display(pack!, p.KeyedBy),
             p.ResetTo ?? "",
             p.DefaultWhen ?? "",
+            PlaceSideText(pack!, p.PlaceSideId),
         }).ToList());
         var tableNames = new List<string> { "" };
         tableNames.AddRange((pack?.Tables ?? new List<TableDef>()).Select(t => t.Name));
@@ -290,6 +310,11 @@ public sealed class PropertiesTab : UserControl
             _props.SetCellError(i, ResetsToColumn, FormulaEdit.SyntaxProblem(props[i].ResetTo));
             _props.SetCellToolTip(i, DefaultWhenColumn, DefaultWhenTip);
             _props.SetCellError(i, DefaultWhenColumn, FormulaEdit.SyntaxProblem(props[i].DefaultWhen));
+            var sideItems = new List<string> { "" };
+            if (pack != null) sideItems.AddRange(pack.Sides.Where(x => x != null).Select(x => SideLabel(pack, x)));
+            if (_props.Cell(i, PlaceSideColumn) is { Length: > 0 } shownSide && !sideItems.Contains(shownSide)) sideItems.Add(shownSide);   // a missing side shows its id
+            _props.SetCellItems(i, PlaceSideColumn, sideItems);
+            _props.SetCellToolTip(i, PlaceSideColumn, PlaceSideTip);
         }
         ApplySheetItems();
         var rows = new List<IReadOnlyList<string>> { new[] { HolderDef.GlobalId, "Built in; always exists.", "" } };
@@ -504,6 +529,15 @@ public sealed class PropertiesTab : UserControl
                 var svProblem = FormulaEdit.SyntaxProblem(sv);
                 if (svProblem != null) _status.Text = "Starting value: " + svProblem;
                 _props.SetCellError(row, StartingValueColumn, svProblem);
+                break;
+            }
+            case PlaceSideColumn:
+            {
+                var shown = text.Trim();
+                var side = shown.Length == 0 ? null
+                    : pack.Sides.FirstOrDefault(x => x != null && SideLabel(pack, x) == shown)?.Id   // a side's label (its id when names repeat)
+                      ?? pack.Sides.FirstOrDefault(x => x != null && x.Id == shown)?.Id ?? shown;   // else a side's id, else the id as typed
+                Commit(p => Edit(p, id, x => PropertyEdit.WithPlaceSide(x, side)));
                 break;
             }
             case KeyedByColumn:

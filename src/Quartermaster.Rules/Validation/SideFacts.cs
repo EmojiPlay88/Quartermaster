@@ -147,8 +147,11 @@ public static class SideFacts
         var owners = pack.MapOwners.Any(o => M(o.SideId) != o.SideId) ? pack.MapOwners.Select(o => o with { SideId = M(o.SideId)! }).ToList() : pack.MapOwners;
         var alerts = pack.Alerts.Any(a => M(a.SideId) != a.SideId) ? pack.Alerts.Select(a => a with { SideId = M(a.SideId) }).ToList() : pack.Alerts;
         var victory = pack.Victory != null && pack.Victory.Any(v => M(v.SideId) != v.SideId) ? pack.Victory.Select(v => v with { SideId = M(v.SideId) }).ToList() : pack.Victory;
-        _ = Pick(pack.Holders, holders); _ = Pick(pack.MapOwners, owners); _ = Pick(pack.Alerts, alerts); _ = Pick(pack.Victory, victory);
-        return changed ? pack with { Phases = phases, Holders = holders, MapOwners = owners, Alerts = alerts, Victory = victory } : pack;
+        // B19 #91: a place's owning side
+        var properties = pack.Properties.Any(p => p != null && M(p.PlaceSideId) != p.PlaceSideId)
+            ? pack.Properties.Select(p => p != null && M(p.PlaceSideId) != p.PlaceSideId ? p with { PlaceSideId = M(p.PlaceSideId) } : p!).ToList() : pack.Properties;
+        _ = Pick(pack.Holders, holders); _ = Pick(pack.MapOwners, owners); _ = Pick(pack.Alerts, alerts); _ = Pick(pack.Victory, victory); _ = Pick(pack.Properties, properties);
+        return changed ? pack with { Phases = phases, Holders = holders, MapOwners = owners, Alerts = alerts, Victory = victory, Properties = properties } : pack;
     }
 }
 

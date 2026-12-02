@@ -546,6 +546,8 @@ Warnings, alerts and Ledger filters are worked out on what each player can see. 
 
 An output still writes its result where the formula says: if a formula writes a piece sum (or anything worked out from one) into a Public property, every player sees that value, and so learns the total. Write such results into a Private property, or a holder of the side that owns them, when the total should stay hidden.
 
+Working this out reads the counters once per player and filter: several piece sums with the same filter (and the same hex or display, for the `hex` and `attached` ones), such as six totals of one side's counters, cost one look at the counters, and opening or recalculating a Formula dialog again before anything in the game changes costs none.
+
 ### hex()
 
 The name of the hex the counter is in, as text, such as `"0412"`: the same name a Location binding and `hexsum` use. It takes no arguments.

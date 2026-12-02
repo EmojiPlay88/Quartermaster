@@ -90,6 +90,13 @@ public sealed record PropertyDef
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? KeyedBy { get; init; }
+    /// <summary>
+    /// B19 #91: the side that owns a place property (<see cref="KeyedBy"/> <c>hex</c>). A place that is not Public and has an owner is seen by
+    /// the players holding that side (and so its allies, whose held set holds it) and hidden from everyone else; a Public place is public
+    /// whatever its owner. Null = no owner (a Private place is then seen only in a full view). Omitted from the pack JSON when null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PlaceSideId { get; init; }
 }
 
 /// <summary>Marks a map as belonging to one side; other players do not see its pieces.</summary>

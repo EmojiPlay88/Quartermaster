@@ -31,7 +31,9 @@ namespace Quartermaster.Core;
 /// cleared the same way, so <c>runs()</c> cannot count another side's runs from the view (it refuses such counts in a view anyway). B15 #84:
 /// a redacted line's formula id becomes the neutral <see cref="LogKind.NoWorking"/>, and so does a hidden roll's and a formula history
 /// entry's whose line is not shown (which also loses its rule reference), so hidden runs of different formulas look the same.</item>
-/// <item>Dice of a formula with PrivateRolls follow the line's owner; hidden rolls lose their results and read "{Side} rolled dice". A roll
+/// <item>Dice of a formula with PrivateRolls follow the line's owner; hidden rolls lose their results and their count (B19) and read
+/// "{Side} rolled dice". B19 #104: a die such a formula's "Only when" skipped is logged as "{purpose}: not rolled" with no results, so in
+/// another side's view it is redacted exactly as a rolled die (same line, same entry, same place). A roll
 /// carries the id of its formula (B7 #74d): it is private exactly when that formula is, whatever its current name, and an id the pack no
 /// longer has is private; only a roll without an id (an older log) follows the formula-name prefix.</item>
 /// <item>A Turn line with a side stamp (a checklist tick or an acknowledged warning of that side's phase, B7) is kept only for a viewer
@@ -43,8 +45,9 @@ namespace Quartermaster.Core;
 /// (<see cref="PendingRun.SealedAnswer"/>, B7 #53) follows the ask-run rule: it stays only on the asked side's run, so another side never
 /// holds it before release (once the game is over every view is the full state).</item>
 /// <item>Keyed values (<see cref="GameState.Keyed"/>, B6) are filtered exactly as Ledgers (a whole ledger key hidden, else per property). A place
-/// property (keyed by hex, kept by the Global holder) has no side: a Public one is shown to every player, any other only in a full view, so a
-/// player view drops its values and history entries and redacts its log lines. A formula whose keyed() reads may be hidden (a place that is
+/// property (keyed by hex, kept by the Global holder) has no side: a Public one is shown to every player, any other only in a full view (or,
+/// B19 #91, in a view holding the place's owning side, its allies included), so another player view drops its values and history entries
+/// and redacts its log lines. A formula whose keyed() reads may be hidden (a place that is
 /// not Public, a named holder the viewer may not see) never shows its working.</item>
 /// <item>A game that is over (B7 #73, <see cref="GameState.GameOver"/>) hides nothing: every player gets the full state
 /// (<see cref="GameState.IsPlayerView"/> false, <see cref="GameState.ViewSides"/> null), as a player holding every side and a state
@@ -179,7 +182,8 @@ public static class PlayerView
         /// (H ∋ s ⇒ H ⊇ the alliance of s). An entry without <c>SeenBy</c> (older saves) stays hidden.
         /// </summary>
         private readonly HashSet<string> _aggregateOnlyFormulas = new(StringComparer.Ordinal);
-        /// <summary>Place properties (keyed by hex) that are not Public: only a full view has their values (B6).</summary>
+        /// <summary>Place properties (keyed by hex) hidden from this viewer: not Public and (B19) not owned by a held side; only a full view,
+        /// or a view holding the owner, has their values (B6).</summary>
         private readonly HashSet<string> _privatePlaces = new(StringComparer.Ordinal);
         private readonly Regex? _names;
 
@@ -197,7 +201,7 @@ public static class PlayerView
                     if (p.Id != null) _props.TryAdd(p.Id, p);
                 }
             foreach (var p in pack.Properties ?? new())
-                if (p?.Id != null && KeyedFacts.IsPlace(p) && PropPrivate(p.Id)) _privatePlaces.Add(p.Id);
+                if (p?.Id != null && KeyedFacts.IsPlace(p) && PropPrivate(p.Id) && HiddenValues.PlaceHidden(pack, p, _holds)) _privatePlaces.Add(p.Id);   // B19: an owned place is its owner's
             foreach (var ph in pack.Phases ?? new())
             {
                 if (ph == null) continue;
@@ -605,7 +609,9 @@ public static class PlayerView
                     var text = line < 0 ? $"{Unknown} rolled dice"
                         : outcomes[line].Outcome == Outcome.Redact ? outcomes[line].Text!
                         : $"{Label(ExplicitOwner(log[line], out var owner) ? owner : null)} rolled dice";   // line dropped
-                    result.Add(d with { Purpose = text, Results = new List<int>(), FormulaId = LogKind.NoWorking });   // B15 #84: as its line
+                    // B15 #84: as its line. B19 #104: no count either, so a rolled die and one its "Only when" skipped (logged with no
+                    // results) read the same, and a count worked out from hidden data does not show.
+                    result.Add(d with { Purpose = text, Count = 0, Sides = 0, Results = new List<int>(), FormulaId = LogKind.NoWorking });
                 }
                 else if (!shown || NameHit(d.Purpose)) result.Add(d with { Purpose = "Dice roll", FormulaId = null });   // B15 #84: no formula named
                 else result.Add(d);

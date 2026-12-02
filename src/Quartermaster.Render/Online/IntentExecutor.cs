@@ -538,7 +538,7 @@ internal static class FormulaIntentRunner
         // The same masking as the sender's own dialog: hidden boxes are filled by the engine and never typed (FormulaMasking).
         // B11: one aggregate verdict cache per intent (a batch shares one over its rows: they are all masked on the full state).
         // A batch row after the first of a formula that changes pieces runs on the chain: its aggregates by the static rule (I1).
-        var hidden = FormulaMasking.HiddenVariables(pack, s.Model, full, f, i.PieceId, sides, cache ?? new AggregateVisibility.Cache(full, pack, s.Model),
+        var hidden = FormulaMasking.HiddenVariables(pack, s.Model, full, f, i.PieceId, sides, cache ?? AggregateVisibility.Shared(full, pack, s.Model),
             staticAggregates);
         // A Piece binding's label is resolved among the candidates the sender sees (its sides' view of the full state).
         var model = new FormulaDialogModel(runner, f, i.PieceId)

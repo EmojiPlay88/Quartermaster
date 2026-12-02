@@ -36,7 +36,7 @@ public static class HiddenValues
     /// <summary>
     /// True when the value of <paramref name="property"/> (null: the whole ledger key) kept by the holder <paramref name="holderId"/> is
     /// hidden from a viewer holding the sides <paramref name="holds"/> accepts. In this order: a place property (keyed by hex) that is not
-    /// Public is hidden; the Global holder's values are seen; a holder missing from the pack is hidden (fail closed); a holder of no (existing)
+    /// Public is hidden unless the viewer holds its owning side (B19, <see cref="PlaceHidden"/>); the Global holder's values are seen; a holder missing from the pack is hidden (fail closed); a holder of no (existing)
     /// side is seen; a held owner's values are seen; the whole key of another side's holder is hidden; else the value is hidden unless the
     /// property is Public (B7 #74a: a Public value of another side's holder is seen).
     /// </summary>
@@ -56,7 +56,7 @@ public static class HiddenValues
     internal static bool HolderValueHidden(RulesPack pack, string holderId, PropertyDef? property, Func<string, bool> holds,
         Func<PropertyDef, bool>? isPublic, Func<string, string?>? holderSide = null)
     {
-        if (PrivatePlace(pack, property, isPublic)) return true;
+        if (PrivatePlace(pack, property, isPublic, holds)) return true;
         if (holderId == HolderDef.GlobalId) return false;
         if (!HolderExists(pack, holderId)) return true;
         // A Public value is seen whoever owns the holder (every step below gives false for it), so its owner is not worked out.
@@ -80,7 +80,7 @@ public static class HiddenValues
     internal static bool PieceValueHidden(RulesPack pack, PropertyDef? property, string? pieceSide, Func<string, bool> holds,
         Func<PropertyDef, bool>? isPublic)
     {
-        if (PrivatePlace(pack, property, isPublic)) return true;
+        if (PrivatePlace(pack, property, isPublic, holds)) return true;
         if (pieceSide == null || holds(pieceSide)) return false;
         if (property == null) return true;
         return !Public(pack, property, isPublic);
@@ -94,7 +94,7 @@ public static class HiddenValues
     internal static bool PieceValueHidden(RulesPack pack, PropertyDef? property, PieceInstance piece, Lazy<Func<PieceInstance, string?>> sides,
         Func<string, bool> holds)
     {
-        if (PrivatePlace(pack, property, null)) return true;
+        if (PrivatePlace(pack, property, null, holds)) return true;
         if (property != null && PropertyFacts.IsPublic(pack, property)) return false;
         return PieceValueHidden(pack, property, sides.Value(piece), holds, null);
     }
@@ -114,9 +114,19 @@ public static class HiddenValues
     private static bool Public(RulesPack pack, PropertyDef property, Func<PropertyDef, bool>? isPublic) =>
         isPublic?.Invoke(property) ?? PropertyFacts.IsPublic(pack, property);
 
-    /// <summary>A place property (keyed by hex; <see cref="KeyedFacts.IsPlace"/>) that is not Public: only a full view has its values.</summary>
-    private static bool PrivatePlace(RulesPack pack, PropertyDef? property, Func<PropertyDef, bool>? isPublic) =>
-        property != null && KeyedFacts.IsPlace(property) && !Public(pack, property, isPublic);
+    /// <summary>
+    /// B19 #91: true when the values of the place property <paramref name="property"/> (keyed by hex) are hidden from a viewer holding the
+    /// sides <paramref name="holds"/> accepts: a place that is not Public, unless it has an owning side (<see cref="PropertyDef.PlaceSideId"/>)
+    /// the viewer holds (its allies hold it too, through the B8 held set). False for a property that is not a place and for a Public place.
+    /// A full view (solo, every side held, game over) is never asked (<see cref="SeesEverything"/>).
+    /// </summary>
+    public static bool PlaceHidden(RulesPack pack, PropertyDef? property, Func<string, bool> holds) => PrivatePlace(pack, property, null, holds);
+
+    /// <summary>A place property (keyed by hex; <see cref="KeyedFacts.IsPlace"/>) that is not Public and whose owning side (B19) the viewer
+    /// does not hold: only a full view, or a view holding its owner, has its values.</summary>
+    private static bool PrivatePlace(RulesPack pack, PropertyDef? property, Func<PropertyDef, bool>? isPublic, Func<string, bool> holds) =>
+        property != null && KeyedFacts.IsPlace(property) && !Public(pack, property, isPublic)
+        && !(property.PlaceSideId is { Length: > 0 } owner && holds(owner.Trim()));
 
     private static bool HolderExists(RulesPack pack, string holderId)
     {
