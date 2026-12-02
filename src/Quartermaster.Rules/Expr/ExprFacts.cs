@@ -221,6 +221,15 @@ public static class ExprFacts
         _ => false,
     };
 
+    /// <summary>B21 #96: true when the expression calls runs() with a run key (a third argument): a count over every counter's runs.</summary>
+    public static bool CallsKeyedRuns(AstExpr e) => e switch
+    {
+        Unary u => CallsKeyedRuns(u.Operand),
+        Binary b => CallsKeyedRuns(b.Left) || CallsKeyedRuns(b.Right),
+        Call c => (c.Function == "runs" && c.Args.Count > 2) || c.Args.Any(CallsKeyedRuns),
+        _ => false,
+    };
+
     /// <summary>A formula that needs a unit (a Unit binding, a same-hex Piece or Draw binding or a Unit output) or is offered on counter menus (B17 #95),
     /// as <c>PieceFilter.FormulasFor</c> tests it: its runs are counted per counter.</summary>
     private static bool NeedsUnit(FormulaDef? f) =>

@@ -550,6 +550,9 @@ public static class FormulaEdit
     /// <summary>B6: the key a Write output of a keyed property writes (an expression, e.g. <c>hex()</c>); blank is null.</summary>
     public static FormulaOutput WithKey(FormulaOutput o, string? key) => o with { Key = Blank(key) };
 
+    /// <summary>B21 #96: the formula's run key (an expression such as <c>hex()</c>, read by <c>runs(id, period, key)</c>); blank is null.</summary>
+    public static FormulaDef WithRunKey(FormulaDef f, string? runKey) => f with { RunKey = Blank(runKey) };
+
     /// <summary>B21 #89: the second key of a Write to a property whose key has two parts (an expression); blank is null.</summary>
     public static FormulaOutput WithKey2(FormulaOutput o, string? key2) => o with { Key2 = Blank(key2) };
 

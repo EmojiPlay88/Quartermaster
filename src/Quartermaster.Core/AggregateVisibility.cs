@@ -501,6 +501,8 @@ public static class AggregateVisibility
             if (side == null || !holds(side)) throw new HiddenRead();
             return inner.Runs(formulaId, period);
         }
+        /// <summary>B21 #96: a keyed runs() counts other counters' runs: a hidden read.</summary>
+        public double RunsBy(string formulaId, string period, string key) => throw new HiddenRead();
         public Value Lookup(string tableName, Value row, Value? col) => inner.Lookup(tableName, row, col);
         public Value LookupRange(string table, Value row, Value value) => inner.LookupRange(table, row, value);
         public IReadOnlyList<int> RollDice(int n, int sides) => inner.RollDice(n, sides);
@@ -563,6 +565,7 @@ public static class AggregateVisibility
         public Value Aggregate(string fn, string? property, string? filter) => throw Unknown();
         public Value AggregateBy(string fn, string? property, string? filter, string relation) => throw Unknown();
         public double Runs(string formulaId, string period) => throw Unknown();
+        public double RunsBy(string formulaId, string period, string key) => throw Unknown();
         public Value Row() => throw Unknown();
         public Value Hex() => throw Unknown();
         public double Distance(string a, string b) => throw Unknown();

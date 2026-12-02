@@ -277,7 +277,8 @@ public static class FormulaMasking
             hidden.Add(AggregateCallInput);
         // B15 #102: runs() counts the run piece's applied runs, which a view keeps only for a visible piece of a held side (the view refuses
         // the count otherwise), so the count is the host's to decide as RunIndex decides it on a view.
-        if (FormulaVariables.CallsRuns(f) && RunsHidden()) hidden.Add(RunsCallInput);
+        // B21 #96: a keyed runs() counts other counters' runs, so a player view never works it out
+        if (FormulaVariables.CallsRuns(f) && (RunsHidden() || FormulaVariables.CallsKeyedRuns(f))) hidden.Add(RunsCallInput);
         bool RunsHidden()
         {
             if (pieceId == null || !state.Pieces.TryGetValue(pieceId, out var p) || p == null || !access.CanSee(pieceId)) return true;

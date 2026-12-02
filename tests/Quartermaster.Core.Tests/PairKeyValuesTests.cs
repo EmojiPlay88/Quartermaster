@@ -112,6 +112,17 @@ public class PairKeyValuesTests
     }
 
     [Fact]
+    public void Drop_with_a_part_no_pair_has_reads_the_whole_key()
+    {
+        var s = new GameState();
+        PlacesKit.Put(s, PlacesKit.Global, "p-plan", K("1", "Barge"), 1);
+        PlacesKit.Put(s, PlacesKit.Global, "p-due", "1", 5);
+        s.Apply(new DropPastTurns(new[] { "p-plan", "p-due" }, 4) { Parts = new[] { 7, -1 } });   // a hand-made command never throws
+        Assert.Equal(new[] { K("1", "Barge") }, KeyedValues.Keys(s, PlacesKit.Global, "p-plan"));
+        Assert.Empty(KeyedValues.Keys(s, PlacesKit.Global, "p-due"));
+    }
+
+    [Fact]
     public void Drop_without_pairs_has_no_parts() =>
         Assert.Null(KeyedValues.DropCommand(PlacesKit.State(), Pack(), 3)!.Parts);
 

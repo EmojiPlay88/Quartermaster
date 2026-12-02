@@ -329,7 +329,17 @@ runs("f-bridge-repair", "turn") < 1
 
 True when Bridge repair has not yet been applied to this counter this turn: as an **Only runs when** condition it allows one run a turn.
 
-It works in formulas, bindings, preconditions, outputs, entry filters, warnings and alerts, but not in a property's applies-to, a computed property, a starting value, a side's unit filter or a phase condition. The validator reports `runs() needs a formula id in quotes`, `runs() names formula "{id}", which does not exist` and `runs() period must be "stage", "turn" or "game"`. In a player's view of the game, `runs()` on a counter the player does not hold (or with no counter) cannot be counted (`runs() cannot be counted in this view`): a guest's condition that uses it is decided by the host.
+It works in formulas, bindings, preconditions, outputs, entry filters, warnings and alerts, but not in a property's applies-to, a computed property, a starting value, a side's unit filter or a phase condition. The validator reports `runs() needs a formula id in quotes`, `runs() names formula "{id}", which does not exist` and `runs() period must be "stage", "turn", "game", "phase" or "stages:N"`. In a player's view of the game, `runs()` on a counter the player does not hold (or with no counter) cannot be counted (`runs() cannot be counted in this view`): a guest's condition that uses it is decided by the host.
+
+**More periods.** `"phase"` counts the runs in this phase only: the same turn, pass of the block, phase and inner pass (a run logged before this period existed is matched by its phase name). `"stages:N"` (N from 1 to 1000) counts the runs in the current stage and the N − 1 stages before it, across turns: `runs("f-ferry", "stages:3") < 2` allows two ferry runs in any three stages running. Stages are numbered in play order through the pack's one block of phases: (turn − 1) × its repeat count, plus the pass of the block (a phase before the block counts as the first pass, a phase after it as the last). It needs exactly one outermost block with a fixed number of repeats, else `runs(): "stages:N" needs one block of phases with a fixed number of repeats` (reported by the Workbench, and by the run). There is no calendar period such as a month.
+
+**Runs per key.** `runs("formula-id", "period", key)` counts the runs of that formula by **any** counter in the period whose **run key** equals `key` (text, capitals ignored; a number compares as its digits). Give the formula a **Run key** on the Formulas tab, an expression worked out when each run is applied, such as `hex()`:
+
+```formula
+runs("f-cross-ford", "turn", hex()) < 3
+```
+
+True while fewer than three crossings were made at this counter's hex this turn, whoever made them. A formula without a run key cannot be counted this way: `runs() counts formula "f-raid" per key, but it has no run key`. A run key that fails stops the run with `Run key: ...`. Because it counts every side's runs, a player's view never works it out: a guest's condition or formula that uses it is decided by the host, and other players see that formula's working as `calculated (inputs hidden)`.
 
 ### row()
 

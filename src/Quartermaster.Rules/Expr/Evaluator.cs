@@ -59,6 +59,8 @@ public interface IEvalContext
     Value AggregateBy(string fn, string? property, string? filter, string relation) => throw new EvalError($"{fn}() is not available here");
     /// <summary>How many times a formula has run in a period ("stage", "turn" or "game", lower-case).</summary>
     double Runs(string formulaId, string period) => throw new EvalError("runs() is not available here");
+    /// <summary>B21 #96: how many times a formula has run in a period by any counter, counting the runs whose run key is <paramref name="key"/>.</summary>
+    double RunsBy(string formulaId, string period, string key) => throw new EvalError("runs() is not available here");
     /// <summary>The row key being tested by a choices filter (a number when the key is numeric, else text).</summary>
     Value Row() => throw new EvalError("row() can only be used in a choices filter");
     // B6: places and keyed values
@@ -349,10 +351,10 @@ public static class Evaluator
                 string period = "game";
                 if (a.Count > 1)
                 {
-                    if (a[1] is not TextLit pl || !(pl.Value.Trim().ToLowerInvariant() is "stage" or "turn" or "game"))
-                        throw new EvalError("runs() period must be \"stage\", \"turn\" or \"game\"", c);
-                    period = pl.Value.Trim().ToLowerInvariant();
+                    // B21 #96: also "phase" and "stages:N"
+                    period = (a[1] is TextLit pl ? RunPeriods.Normalise(pl.Value) : null) ?? throw new EvalError(RunPeriods.PeriodError, c);
                 }
+                if (a.Count > 2) return Num(ctx.RunsBy(id.Value, period, RunPeriods.KeyText(Eval(a[2], ctx))), c);   // B21 #96: per run key
                 return Num(ctx.Runs(id.Value, period), c);
             }
             case "mod":

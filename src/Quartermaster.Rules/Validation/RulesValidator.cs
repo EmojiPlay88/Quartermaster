@@ -599,8 +599,11 @@ public static class RulesValidator
     {
         if (c.Args.Count == 0 || c.Args[0] is not TextLit id) yield return "runs() needs a formula id in quotes";
         else if (pack.ById<FormulaDef>(id.Value) is null) yield return $"runs() names formula \"{id.Value}\", which does not exist";
-        if (c.Args.Count > 1 && !(c.Args[1] is TextLit pl && pl.Value.Trim().ToLowerInvariant() is "stage" or "turn" or "game"))
-            yield return "runs() period must be \"stage\", \"turn\" or \"game\"";
+        var period = c.Args.Count > 1 ? (c.Args[1] is TextLit pl ? RunPeriods.Normalise(pl.Value) : null) : "game";
+        if (period == null) yield return RunPeriods.PeriodError;
+        else if (RunPeriods.StageWindow(period) != null && RunPeriods.StagesBlock(pack) == null) yield return RunPeriods.StagesBlockError;   // B21 #96
+        if (c.Args.Count > 2 && c.Args[0] is TextLit kid && pack.ById<FormulaDef>(kid.Value) is { } kf && string.IsNullOrWhiteSpace(kf.RunKey))
+            yield return $"runs() counts formula \"{kid.Value}\" per key, but it has no run key";
     }
 
     /// <summary>Problems in a holder(H, P) call, as message tails: an unknown holder, an unknown property, a property that is not a holder property.</summary>
@@ -1507,6 +1510,7 @@ public static class RulesValidator
             return g;
         }
         var pre = ParseGuard(f.Precondition, "precondition");
+        ParseGuard(f.RunKey, "run key");   // B21 #96
         foreach (var b in f.Bindings) ParseGuard(b.When, $"variable \"{b.Variable}\" only-when");
         foreach (var b in f.Bindings.Where(b => b.Kind == BindingKind.Draw)) ParseGuard(b.DrawCount, $"variable \"{b.Variable}\" draw count");
         foreach (var b in f.Bindings.Where(b => b.Kind != BindingKind.Roll && !string.IsNullOrWhiteSpace(b.DiceCountExpr)))

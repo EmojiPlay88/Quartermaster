@@ -120,6 +120,29 @@ public sealed class FormulasTabTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void FormulasTab_run_key_commits_and_clears()
+    {
+        // B21 #96: the key runs() counts a formula's runs under
+        var s = Session(true, Attack(), Defend());
+        var tab = Tab(s);
+        Assert.Equal("", tab.RunKeyBox.Text ?? "");
+        Assert.Equal(FormulasTab.RunKeyTip, ToolTip.GetTip(tab.RunKeyBox));
+        tab.RunKeyBox.Text = " hex() ";
+        Debounce(tab);
+        Assert.Equal("hex()", F(s, "f-att").RunKey);
+        Assert.Null(F(s, "f-def").RunKey);
+        tab.SelectFormula("f-def");
+        Pump();
+        Assert.Equal("", tab.RunKeyBox.Text ?? "");
+        tab.SelectFormula("f-att");
+        Pump();
+        Assert.Equal("hex()", tab.RunKeyBox.Text);
+        tab.RunKeyBox.Text = "  ";
+        Debounce(tab);
+        Assert.Null(F(s, "f-att").RunKey);
+    }
+
+    [AvaloniaFact]
     public void FormulasTab_precondition_commits_and_clears()
     {
         var s = Session(true, Attack(), Defend());

@@ -91,6 +91,7 @@ public static class FormulaVariables
     {
         yield return f?.Text;
         yield return f?.Precondition;
+        yield return f?.RunKey;   // B21 #96
         foreach (var o in f?.Outputs ?? new List<FormulaOutput>())
         {
             if (o == null) continue;
@@ -147,6 +148,14 @@ public static class FormulaVariables
         if (string.IsNullOrWhiteSpace(src) || !src.Contains("runs", StringComparison.OrdinalIgnoreCase)) return false;   // cheap: most formulas never call it
         try { return ExprFacts.CallsFunction(Parser.Parse(src), "runs"); }
         catch (ParseError) { return false; }   // never runs
+    });
+
+    /// <summary>B21 #96: true when any expression of the formula calls runs() with a run key.</summary>
+    public static bool CallsKeyedRuns(FormulaDef f) => ExpressionSources(f).Any(src =>
+    {
+        if (string.IsNullOrWhiteSpace(src) || !src.Contains("runs", StringComparison.OrdinalIgnoreCase)) return false;
+        try { return ExprFacts.CallsKeyedRuns(Parser.Parse(src)); }
+        catch (ParseError) { return false; }
     });
 
     public static List<string?> TablesRead(FormulaDef f) => Collect(f, ExprFacts.LookupTables).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

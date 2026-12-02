@@ -211,7 +211,7 @@ public sealed class GameState
             case ResolveRun rr: DoResolve(rr); break;
             case AddLogLine al:
             {
-                var line = LogBuilder.Line(this, al.Kind ?? LogKind.System, al.Text ?? "", al.Who, al.At, al.PieceId, al.SideId, al.FormulaId, al.Error, al.AppliedRun);
+                var line = LogBuilder.Line(this, al.Kind ?? LogKind.System, al.Text ?? "", al.Who, al.At, al.PieceId, al.SideId, al.FormulaId, al.Error, al.AppliedRun, al.RunKey);
                 Log.Add(al.SeenBy == null ? line : line with { SeenBy = al.SeenBy.ToList() });
                 break;
             }
@@ -424,7 +424,7 @@ public sealed class GameState
             int part = i < dp.Parts.Count ? dp.Parts[i] : 0;
             RemoveKeyed(new HashSet<string>(StringComparer.Ordinal) { list[i] }, k =>
             {
-                if (part == 0) return Past(k, dp.Turn);
+                if (part is not (1 or 2)) return Past(k, dp.Turn);   // 0 (or a part no pair has): the whole key   // 0 (or a part no pair has): the whole key
                 var bits = k.Split(KeyedValues.PairSeparator);
                 return bits.Length == 2 && Past(bits[part - 1], dp.Turn);
             });

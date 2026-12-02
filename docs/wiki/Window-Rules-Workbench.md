@@ -59,6 +59,7 @@ The list on the left holds the pack's formulas, with **New…**, **Rename…** a
 | **Only in phases** | A checkbox for each phase. Tick the phases in which a player may start this formula from the counter menu or the formula dialog; the hint reads "None checked = any phase." See [Phases](Window-Phases#formulas-limited-to-phases) |
 | **Only runs when** | A condition that must be true for the formula to run, for example `Fuel > 0`. Empty = always. It cannot use a Roll variable or `dice()`. See [Formulas that can refuse to run](Making-a-Rules-Pack#formulas-that-can-refuse-to-run) |
 | **Refusal message** | The reason shown when that condition is false. Empty = `{formula name} cannot be run now` |
+| **Run key** | (under **Refusal message**) An expression worked out when each run is applied, such as `hex()`: the key `runs("formula-id", "period", key)` counts this formula's runs by (see [runs()](Formula-Reference#runsformula-id-or-runsformula-id-period)). Blank = none |
 | **Roll once for the group** | A check box under the phase list. Dice are rolled once for a group: for a phase entry, one roll per hex and side; in a batch, the first run rolls and the others reuse its dice. See [Rolling once for a group](Making-a-Rules-Pack#rolling-once-for-a-group) |
 | **Rule ref:** | See above |
 | **Notes** | Shown as a tooltip on the formula title in the formula dialog |

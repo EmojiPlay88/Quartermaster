@@ -221,6 +221,7 @@ public static class PlayerView
                     || FormulaVariables.HolderReads(f).Any(r => r.Holder == null || pack.HolderByName(r.Holder) is not { } h
                         || ValueHidden(LedgerKey.Holder(h.Id), pack.PropertyByName(r.Property ?? "")?.Id, out _))
                     || FormulaVariables.ComputedReadsHidden(pack, f)   // a computed value built from hidden data, even on a held piece or the global holder
+                    || FormulaVariables.CallsKeyedRuns(f)   // B21 #96: a keyed runs() counts every counter's runs, other sides' too
                     || FormulaVariables.PieceBindingsHidden(pack, f, piecesMayHide).Any()   // a picked piece's non-Public value, or any once a pick may be masked
                     || (hasKeyed && KeyedReadsOf(f).Any(r => KeyedReadHidden(r.Property, r.Holder)))   // B6: a keyed() read the viewer may not see
                     || (_privatePlaces.Count > 0 && (f.Outputs ?? new()).Any(o => o?.Property != null && _privatePlaces.Contains(o.Property))))   // B6: its working names a hidden place value
@@ -484,11 +485,11 @@ public static class PlayerView
                              && FormulaHidesInput(line.FormulaId, line.SeenBy))
                         // An output-less run's working line, or an unpaired formula/calc line (legacy lines without a formula id fail closed).
                         line = line with { Text = HiddenWorkingText(line.FormulaId) };
-                    lines.Add(line.SeenBy == null ? line : line with { SeenBy = null });
+                    lines.Add(line.SeenBy == null && line.RunKey == null ? line : line with { SeenBy = null, RunKey = null });   // B21 #96: run keys are the host's
                 }
                 // The flag would tell a failure apart; the formula id (B15 #84) which formula ran: every redacted line carries the neutral id.
                 else if (o == Outcome.Redact)
-                    lines.Add(log[i] with { Text = text!, PieceId = null, Error = false, AppliedRun = null, Stage = null, SeenBy = null, FormulaId = LogKind.NoWorking });
+                    lines.Add(log[i] with { Text = text!, PieceId = null, Error = false, AppliedRun = null, Stage = null, RunPhase = null, Segment = null, RunKey = null, SeenBy = null, FormulaId = LogKind.NoWorking });
             }
             v.Log = lines;
 

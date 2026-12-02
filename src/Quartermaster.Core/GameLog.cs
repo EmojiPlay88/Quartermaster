@@ -21,6 +21,21 @@ public sealed record LogEntry(long Seq, string Kind, string Text, string? Who, s
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int? Stage { get; init; }
 
+    /// <summary>B21 #96: the phase id (<see cref="PhasePosition.PhaseId"/>) the run was applied in; set only with <see cref="AppliedRun"/>.
+    /// Null on a stamp written before B21 (its <see cref="LogEntry.Phase"/> name is used). Omitted when null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunPhase { get; init; }
+
+    /// <summary>B21 #96: the inner block's repeat (<see cref="PhasePosition.Inner"/>) the run was applied in, when not 0; set only with
+    /// <see cref="AppliedRun"/>. Omitted when null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public int? Segment { get; init; }
+
+    /// <summary>B21 #96: the run's key (<c>FormulaDef.RunKey</c> worked out when the run was applied), read by <c>runs(id, period, key)</c>;
+    /// set only with <see cref="AppliedRun"/>. <see cref="PlayerView"/> clears it on every line. Omitted when null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunKey { get; init; }
+
     /// <summary>B11: on a run's working line, the sides whose alliance saw every piece aggregate of the run (<see cref="LedgerDelta.SeenBy"/>,
     /// <see cref="AddLogLine.SeenBy"/>); null for a line made before B11 or of a formula without such aggregates. Omitted when null.</summary>
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -101,17 +116,22 @@ static class LogBuilder
         if (!string.IsNullOrEmpty(d.Tag)) text += $" ({d.Tag})";
         var kind = d.Tag != null ? LogKind.Calc : d.Source == "formula" ? LogKind.Formula : LogKind.Ledger;
         string? pieceId = LedgerKey.TryParse(d.Key, out var isPiece, out var id) && isPiece ? id : d.PieceId;
-        var e = Stamp(s, Make(s, kind, text, d.Who, d.At, pieceId, sideId: d.SideId), d.AppliedRun);
+        var e = Stamp(s, Make(s, kind, text, d.Who, d.At, pieceId, sideId: d.SideId), d.AppliedRun, d.RunKey);
         return d.SeenBy == null ? e : e with { SeenBy = d.SeenBy.ToList() };
     }
 
     public static LogEntry Line(GameState s, string kind, string text, string? who, DateTimeOffset? at, string? pieceId = null, string? sideId = null,
-        string? formulaId = null, bool error = false, string? appliedRun = null) =>
-        Stamp(s, Make(s, kind, text, who, at, pieceId, sideId: sideId, formulaId: formulaId, error: error), appliedRun);
+        string? formulaId = null, bool error = false, string? appliedRun = null, string? runKey = null) =>
+        Stamp(s, Make(s, kind, text, who, at, pieceId, sideId: sideId, formulaId: formulaId, error: error), appliedRun, runKey);
 
-    /// <summary>The run stamp (<see cref="LogEntry.AppliedRun"/>, with the current stage) when the command carries one.</summary>
-    static LogEntry Stamp(GameState s, LogEntry e, string? appliedRun) =>
-        string.IsNullOrWhiteSpace(appliedRun) ? e : e with { AppliedRun = appliedRun, Stage = s.Position?.Repeat };
+    /// <summary>The run stamp (<see cref="LogEntry.AppliedRun"/>, with the current stage; B21 #96: phase id, segment and run key) when the
+    /// command carries one.</summary>
+    static LogEntry Stamp(GameState s, LogEntry e, string? appliedRun, string? runKey = null) =>
+        string.IsNullOrWhiteSpace(appliedRun) ? e : e with
+        {
+            AppliedRun = appliedRun, Stage = s.Position?.Repeat, RunPhase = s.Position?.PhaseId,
+            Segment = s.Position is { Inner: not 0 } p ? p.Inner : null, RunKey = string.IsNullOrWhiteSpace(runKey) ? null : runKey,
+        };
 
     /// <summary>A line stamped with the given turn and phase instead of the game's current ones (a skipped phase's own place).</summary>
     public static LogEntry LineAt(GameState s, string kind, string text, string? who, DateTimeOffset? at, int turn, string? phase) =>

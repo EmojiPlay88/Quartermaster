@@ -385,6 +385,8 @@ public static class PieceFilter
             startingValue ? throw NotInStartingValue(fn) : PieceAggregates.Evaluate(fn, property, filter, p, filters, relation);
         public double Runs(string formulaId, string period) =>
             startingValue ? throw NotInStartingValue("runs") : RunIndex.Count(s, pack, formulaId, p.Id, period, sides);
+        public double RunsBy(string formulaId, string period, string key) =>
+            startingValue ? throw NotInStartingValue("runs") : RunIndex.CountBy(s, pack, formulaId, period, key);
         // B6: places and keyed values (without a module model, as while seeding, hex() and distance() are not available)
         public Value Hex() => startingValue ? throw NotInStartingValue("hex") : KeyedValues.Hex(p, filters.Model);
         public double Distance(string a, string b) => startingValue ? throw NotInStartingValue("distance") : KeyedValues.Distance(filters.Model, p, a, b);
@@ -437,6 +439,7 @@ public static class PieceFilter
             PieceAggregates.Evaluate(fn, property, filter, null, Filters);
         /// <summary>No piece: the formula's runs made without a unit (hidden in a player view).</summary>
         public double Runs(string formulaId, string period) => RunIndex.Count(s, pack, formulaId, null, period);
+        public double RunsBy(string formulaId, string period, string key) => RunIndex.CountBy(s, pack, formulaId, period, key);
         // B6: places and keyed values (no piece: a Pieces property, or a Both one, has no unit to read)
         public Value Hex() => KeyedValues.Hex(null, model);
         public double Distance(string a, string b) => KeyedValues.Distance(model, null, a, b);

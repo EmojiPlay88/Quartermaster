@@ -133,6 +133,11 @@ public sealed record FormulaDef
     /// <summary>Expression that must be true for the formula to run; false refuses the run. May not read a Roll binding or call dice(). Null = no guard (the Workbench stores null, never "").</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Precondition { get; init; }
+    /// <summary>B21 #96: expression giving the key a run of this formula is counted under (for example <c>hex()</c>), read by
+    /// <c>runs("id", period, key)</c>; worked out when the run is applied and stamped on its log line. Null = none (never ""). Omitted from the
+    /// pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunKey { get; init; }
     /// <summary>Text shown when the precondition refuses a run. Null = "{formula name} cannot be run now".</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RefusalMessage { get; init; }

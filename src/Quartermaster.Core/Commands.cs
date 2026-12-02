@@ -63,6 +63,10 @@ public sealed record LedgerDelta(string Key, string PropertyId, double Before, d
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AppliedRun { get; init; }
 
+    /// <summary>B21 #96: the applied run's key (<c>FormulaDef.RunKey</c>), stamped with <see cref="AppliedRun"/>. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunKey { get; init; }
+
     /// <summary>The value key of a keyed property (B6: a hex name, a turn number or a table row key): when set, the reducer writes
     /// <see cref="GameState.Keyed"/> instead of <see cref="GameState.Ledgers"/>. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -135,6 +139,10 @@ public sealed record AddLogLine(string Kind, string Text, string? PieceId = null
     /// <summary>The formula id when this line records an applied run that has no outputs (its working line; spec #71). Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AppliedRun { get; init; }
+
+    /// <summary>B21 #96: the applied run's key (<c>FormulaDef.RunKey</c>), stamped with <see cref="AppliedRun"/>. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunKey { get; init; }
 
     /// <summary>B11: on a run's working line, the sides (pack order) whose alliance saw every piece aggregate of the run
     /// (<see cref="FormulaTrace.AggregateSeenBy"/>), so <see cref="PlayerView"/> shows them the working. Omitted when null.</summary>
