@@ -29,6 +29,13 @@ public sealed record PhaseView(bool NoPhases, bool BeforeStart, int Turn, string
 
     /// <summary>B12 #114: set while a game end waits for a player's confirm (<see cref="GameState.EndPending"/>); null otherwise.</summary>
     public EndAsk? EndAsk { get; init; }
+
+    /// <summary>
+    /// B20 review: <see cref="PlayingText"/> is shown only because another side has open ask rows in a phase without a side, and the viewer
+    /// is not a guest (hot-seat, the online host, a turn-file player): Next Phase stays pressable and asks
+    /// <see cref="PhaseController.DiscardAsksQuestion"/> before discarding them. False for another side's phase and for a guest.
+    /// </summary>
+    public bool MayDiscardAsks { get; init; }
 }
 
 /// <summary>B12 #114: the confirm before a game end: the result text it would record, the victory condition met (null: the last turn has
@@ -244,7 +251,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             && OpenAskFor(st, holds)?.AskSideId is { } ask
             && Players.Holding(st, pack, ask) != null && pack.ById<SideDef>(ask) is { } asked)
             return Finish(new PhaseView(false, false, pos.Turn, Sequencer.StageText(pack, pos), null, chips, cur, nextName, none,
-                Array.Empty<WarningHit>(), Notice, $"{SideName(asked)} is playing {cur.Name}"));
+                Array.Empty<WarningHit>(), Notice, $"{SideName(asked)} is playing {cur.Name}") { MayDiscardAsks = !s.IsGuest });
         var seen = s.View ?? st;   // decisions and warnings over what this player may see (a player view: only its own sides' items)
         // A guest of another side gets no PlayingText (the host refuses its press), but it is not asked the question either.
         var mayPress = !s.IsGuest || side == null || s.GuestSides?.Contains(side.Id) == true;

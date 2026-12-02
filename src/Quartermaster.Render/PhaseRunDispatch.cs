@@ -116,7 +116,8 @@ public sealed class PhaseRunDispatch(ModuleSession s, PhaseController c, History
             if (v.NoPhases) return;
             if (v.GameOverText != null) { ui.Status(PhaseController.GameOverText); return; }
             if (v.EndAsk is { } pending) { await AnswerEnd(pending); return; }   // B12: any player at the screen answers the confirm
-            if (v.PlayingText is { } playing) { ui.Status(playing); return; }   // hot-seat: another side's phase
+            // hot-seat: another side's phase. Only other sides' open rows holding the press: the confirm below decides (B20 review).
+            if (v.PlayingText is { } playing && !v.MayDiscardAsks) { ui.Status(playing); return; }
             if (v.BeforeStart)
             {
                 port().NextPhase();

@@ -262,4 +262,41 @@ public class B20AskOwnerTests : IDisposable
             Assert.Equal(new[] { BlueWaits }, ui.Statuses);
         }
     }
+
+    [Fact]
+    public async Task A_host_with_no_rows_of_its_own_may_press_next_and_is_asked_before_discarding()
+    {
+        var (s, c, hs, _, _) = Make();
+        ToSupplyEnd(c);
+        hs.TakeOver(Alice);
+        var red = s.Game!.State.Pending.Single(r => r.AskSideId == "red");
+        Assert.True(Answer(s, c, red, PhaseFixture.RedOne));
+        Assert.True(Answer(s, c, red, PhaseFixture.RedTwo));
+        s.SetViewSides(new HashSet<string> { "red" });   // the host (or the player at the screen) holds Red; Blue's rows are open
+        var v = c.View();
+        Assert.Equal("Blue is playing Supply", v.PlayingText);
+        Assert.True(v.MayDiscardAsks);
+        Assert.True(PhaseTexts.Panel(v, "red").NextEnabled);   // Next stays pressable: the confirm decides
+        Func<GameCommand, GameState, GameCommand> prepare = (cmd, _) => cmd;
+        var h = new HistoryController(s, c, prepare);
+        var port = new LocalActions(s, c, h, prepare);
+        var ui = new DiscardUi(true);
+        await new PhaseRunDispatch(s, c, h, () => port, ui, null, () => DateTimeOffset.UnixEpoch).NextPhase();
+        Assert.Equal(new[] { PhaseController.DiscardAsksQuestion("Blue") }, ui.Asked);
+        Assert.NotEqual("ph-supply", s.Game.State.Position!.PhaseId);
+        Assert.Contains(s.Game.State.Log, l => l.Text == PhaseController.DiscardedAsksText("Blue"));
+    }
+
+    [Fact]
+    public void Another_sides_phase_stays_unpressable()
+    {
+        var (s, c, _, _, _) = Make();
+        ToSupplyEnd(c);
+        c.Advance(false, discardOpenAsks: true);   // on to Movement, Red's phase
+        s.SetViewSides(new HashSet<string> { "blue" });
+        var v = c.View();
+        Assert.Equal("Red is playing Movement", v.PlayingText);
+        Assert.False(v.MayDiscardAsks);   // only open ask rows may be discarded, never another side's phase
+        Assert.False(PhaseTexts.Panel(v, "blue").NextEnabled);
+    }
 }
