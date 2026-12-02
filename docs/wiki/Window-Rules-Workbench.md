@@ -55,6 +55,7 @@ The list on the left holds the pack's formulas, with **New…**, **Rename…** a
 |---|---|
 | Formula box | The formula text, for example `min(Ammo + Gain, 4)`. A mistake shows a **Go to error** link |
 | **Applies to:** | Which counters the formula is for, for example `has(Ammo)` |
+| **On counter menus** | Offers the formula under **Calculate** on every counter its Applies to matches, even when it binds nothing on that counter; run from a counter it reads that counter (`hex()`, `name()`, `marker()`). Without it a formula is on a counter's menu only when it binds or writes that counter. Ticked with no Applies to, the Workbench warns `is offered on every counter's menu; give it an applies-to` |
 | **Only in phases** | A checkbox for each phase. Tick the phases in which a player may start this formula from the counter menu or the formula dialog; the hint reads "None checked = any phase." See [Phases](Window-Phases#formulas-limited-to-phases) |
 | **Only runs when** | A condition that must be true for the formula to run, for example `Fuel > 0`. Empty = always. It cannot use a Roll variable or `dice()`. See [Formulas that can refuse to run](Making-a-Rules-Pack#formulas-that-can-refuse-to-run) |
 | **Refusal message** | The reason shown when that condition is false. Empty = `{formula name} cannot be run now` |

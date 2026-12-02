@@ -108,4 +108,20 @@ public sealed class B17WorkbenchTests : IDisposable
         Assert.Null(Out(s).When);
         Assert.True(tab.Outputs.IsCellReadOnly(0, 15));
     }
+
+    [AvaloniaFact]
+    public void On_counter_menus_checkbox_commits()
+    {
+        var s = Session(Reveal());
+        var tab = Formulas(s);
+        Assert.Equal("On counter menus", (string)tab.OnMenuCheck.Content!);
+        Assert.Equal(FormulasTab.OnMenuTip, ToolTip.GetTip(tab.OnMenuCheck));
+        Assert.NotEqual(true, tab.OnMenuCheck.IsChecked);
+        tab.OnMenuCheck.IsChecked = true;
+        Pump();
+        Assert.True(s.Rules!.Formulas.Single(f => f.Id == "f-rev").OnCounterMenu);
+        tab.OnMenuCheck.IsChecked = false;
+        Pump();
+        Assert.False(s.Rules!.Formulas.Single(f => f.Id == "f-rev").OnCounterMenu);
+    }
 }

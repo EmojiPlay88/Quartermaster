@@ -1263,6 +1263,8 @@ public static class RulesValidator
             if (ParseProblem(f.AppliesTo!) is { } ape) Err($"applies-to {ape}");
             else foreach (var u in FilterRefProblems(f.AppliesTo!, pack)) Err($"applies-to {u}");
         }
+        // B17 #95: an explicit menu attachment with nothing to limit it reaches every counter (markers, terrain...)
+        if (f.OnCounterMenu && string.IsNullOrWhiteSpace(f.AppliesTo)) Warn("is offered on every counter's menu; give it an applies-to");
         if (!string.IsNullOrEmpty(f.RuleRefId) && pack.ById<RuleRef>(f.RuleRefId) is null)
             Err($"rule reference \"{f.RuleRefId}\" does not exist");
 

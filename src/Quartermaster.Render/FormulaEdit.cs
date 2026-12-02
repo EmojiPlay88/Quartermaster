@@ -575,6 +575,9 @@ public static class FormulaEdit
     /// <summary>The formula's "roll once for the group" switch.</summary>
     public static FormulaDef WithGroupRoll(FormulaDef f, bool on) => f with { GroupRoll = on };
 
+    /// <summary>B17 #95: offered on the menus of the counters its Applies to matches, whatever it binds.</summary>
+    public static FormulaDef WithOnCounterMenu(FormulaDef f, bool on) => f with { OnCounterMenu = on };
+
     /// <summary>Sets the output's value expression; blank is null (the formula's result), never "".</summary>
     public static FormulaDef SetOutputValue(FormulaDef f, int index, string? expr) =>
         SetOutput(f, index, o => o with { Expr = string.IsNullOrWhiteSpace(expr) ? null : expr.Trim() });

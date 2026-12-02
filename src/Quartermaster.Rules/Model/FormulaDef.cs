@@ -135,4 +135,8 @@ public sealed record FormulaDef
     /// <summary>Roll the formula's dice once for a group of runs (same hex and side): in a batch the first run rolls and the others reuse its dice; for a phase entry, one roll per hex and side. False (default) is omitted from the pack.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool GroupRoll { get; init; }
+    /// <summary>B17 #95: offered on the menu of every counter its <see cref="AppliesTo"/> matches, whatever it binds; run from a menu it reads
+    /// that counter (hex(), name(), marker()...). False = the menu follows the bindings and outputs, as before. Omitted from the pack JSON when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool OnCounterMenu { get; init; }
 }
