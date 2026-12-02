@@ -96,14 +96,19 @@ public class B7NextPhaseGateTests : IDisposable
     }
 
     [Fact]
-    public void Host_press_unchanged()
+    public void Host_press_waits_for_another_side_unless_the_host_overrides()
     {
         var (s, c, _) = Open();
         c.Start();
         Queue(s, Ask("r1", "north"));
         var before = s.Game!.State.Position!.PhaseId;
-        c.Advance();   // the host's own press is not gated by the guest rule
+        s.SetViewSides(South);   // the host holds South (B20 review: the host's press is gated like a guest's)
+        c.Advance();
+        Assert.Equal(before, s.Game.State.Position!.PhaseId);
+        Assert.EndsWith("; wait for your phase.", c.View().Notice);
+        c.Advance(false, discardOpenAsks: true);   // the explicit override (logged)
         Assert.NotEqual(before, s.Game.State.Position!.PhaseId);
+        s.SetViewSides(null);
     }
 
     [Fact]

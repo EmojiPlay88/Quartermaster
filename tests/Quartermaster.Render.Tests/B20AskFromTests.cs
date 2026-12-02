@@ -25,11 +25,12 @@ public class B20AskFromTests : IDisposable
         try { Directory.Delete(_tmp, true); } catch (IOException) { }
     }
 
-    private static RulesPack Pack(string sha, double lead)
+    private static RulesPack Pack(string sha, double lead, bool neverApplies = false)
     {
         var p = PhaseFixture.Pack(sha);
         return p with
         {
+            Formulas = neverApplies ? p.Formulas.Select(f => f.Id == "f-weather" ? f with { Precondition = "turn() > 99" } : f).ToList() : p.Formulas,
             Format = 4,
             Properties = p.Properties.Append(new PropertyDef { Id = "lead", Name = "Lead", Scope = PropertyScope.Holders, Default = lead, Visibility = Visibility.Public }).ToList(),
             Phases = p.Phases.Select(x => x.Id == "ph-weather"
@@ -38,16 +39,16 @@ public class B20AskFromTests : IDisposable
         };
     }
 
-    private (ModuleSession S, PhaseController C, HotSeat HS, IntentExecutor X) Make(double lead, bool players = true)
+    private (ModuleSession S, PhaseController C, HotSeat HS, IntentExecutor X) Make(double lead, bool players = true, bool neverApplies = false, Difficulty mode = Difficulty.FullyAuto)
     {
         var fx = PhaseFixture.Module();
         _fixtures.Add(fx);
         var s = ModuleSession.Open(fx.Build(), Path.Combine(_tmp, "cache" + _sessions.Count), Path.Combine(_tmp, "root" + _sessions.Count));
         _sessions.Add(s);
         s.SetRoller((n, _) => Enumerable.Repeat(3, n).ToList());
-        s.LoadSetup(s.Model.Setups[0], Difficulty.FullyAuto);
+        s.LoadSetup(s.Model.Setups[0], mode);
         s.NewRules("t");
-        s.UpdateRules(_ => Pack(s.Archive.Sha256, lead));
+        s.UpdateRules(_ => Pack(s.Archive.Sha256, lead, neverApplies));
         if (players) s.Game!.Execute(new SetPlayers(new[] { Alice, Bob }));
         Func<GameCommand, GameState, GameCommand> prepare = (c, _) => c;
         var phases = new PhaseController(s, prepare);
@@ -109,5 +110,14 @@ public class B20AskFromTests : IDisposable
         s.Game!.Execute(new LedgerDelta(LedgerKey.Holder(HolderDef.GlobalId), "lead", 1, 2, "TEST", null, null, null, null));
         c.Start();
         Assert.Equal("blue", Assert.Single(s.Game.State.Pending).AskSideId);
+    }
+
+    [Fact]
+    public void Nothing_queued_means_no_names_no_side_line()
+    {
+        var (s, c, _, _) = Make(0, neverApplies: true, mode: Difficulty.SemiAuto);
+        c.Start();
+        Assert.Empty(s.Game!.State.Pending);
+        Assert.DoesNotContain(s.Game.State.Log, l => l.Text.Contains("names no side"));
     }
 }

@@ -38,8 +38,8 @@ public sealed class LocalActions(ModuleSession s, PhaseController c, HistoryCont
     {
         if (Blocked || s.Game is not { } g || command == null) return;
         // An add and its seeds (a clone's copied values) are one undoable action; anything else keeps its own (a folding command none).
-        using var scope = command is AddPiece ? g.BeginAction() : null;
-        Exec(g, command);
+        using (command is AddPiece ? g.BeginAction() : null) Exec(g, command);
+        if (command is RemovePiece) c.RecheckAskTurn();   // B20 review: a removed piece may close a side's last open row
     }
 
     public void PieceCommands(IReadOnlyList<GameCommand> commands)
@@ -62,6 +62,8 @@ public sealed class LocalActions(ModuleSession s, PhaseController c, HistoryCont
             Exec(g, cmd);
         }
         FlushMoves();
+        scope.Dispose();
+        if (commands.Any(x => x is RemovePiece)) c.RecheckAskTurn();   // B20 review: a removed piece may close a side's last open row
     }
 
     public FormulaVerdict ApplyFormula(FormulaIntent intent) =>
@@ -126,7 +128,9 @@ public sealed class LocalActions(ModuleSession s, PhaseController c, HistoryCont
 
     public string? NextPhase() => NextPhase(false);
 
-    public string? NextPhase(bool repeat)
+    public string? NextPhase(bool repeat) => NextPhase(repeat, false);
+
+    public string? NextPhase(bool repeat, bool discardOpenAsks)
     {
         if (Blocked || s.Game == null) return null;
         var v = c.View();
@@ -134,7 +138,7 @@ public sealed class LocalActions(ModuleSession s, PhaseController c, HistoryCont
         if (v.BeforeStart) { c.Start(); return null; }
         // The repeat choice holds only where the game's own state still asks it: a dialog awaited before this press may have seen another
         // position (a guest's intent on a host moved the game meanwhile).
-        return c.Advance(repeat && s.Rules is { } pack && PhaseController.RepeatAskOf(pack, s.Game.State) != null);
+        return c.Advance(repeat && s.Rules is { } pack && PhaseController.RepeatAskOf(pack, s.Game.State) != null, discardOpenAsks);
     }
 
     public string? ActOnSchedule(string rowId) => Blocked ? BlockedText : c.ActOnSchedule(rowId);

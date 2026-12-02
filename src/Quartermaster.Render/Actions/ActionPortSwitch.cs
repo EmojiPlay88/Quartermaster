@@ -34,6 +34,7 @@ public sealed class ActionPortSwitch(IActionPort inner) : IActionPort
     public void Ack(int warningIndex) => _inner.Ack(warningIndex);
     public string? NextPhase() => _inner.NextPhase();
     public string? NextPhase(bool repeat) => _inner.NextPhase(repeat);
+    public string? NextPhase(bool repeat, bool discardOpenAsks) => _inner.NextPhase(repeat, discardOpenAsks);
     public string? ActOnSchedule(string rowId) => _inner.ActOnSchedule(rowId);
     public string? DismissSchedule(string rowId) => _inner.DismissSchedule(rowId);
     public string? DismissOverdue() => _inner.DismissOverdue();
