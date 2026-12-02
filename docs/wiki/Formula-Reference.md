@@ -222,6 +222,16 @@ contains(name(), "Armour")
 
 True for "NL 4 Armour" and "SC 3 Armour".
 
+### concat(a, b, ...)
+
+Joins its arguments into one text, in order: text as it is, and a number written as a whole number (`4` gives `4`). It takes one argument or more. Use it to build a hex name, a table key or any other text from parts, such as a map letter, a column and a row read from Inputs or table cells:
+
+```formula
+distance(hex(), concat("0", Col, Row)) <= 3
+```
+
+With Col 4 and Row 12 this measures to hex `0412`. The result is text, so it works wherever a quoted text does: `distance()`, a `keyed()` key, an output's **Key**, `==` (capitals ignored). `+` still adds numbers only (`"0" + Col` stops with `'+' needs numbers, got text`). A number that is not whole, or true/false, stops the run with `concat() joins text and whole numbers, got 2.5`; the Rules Workbench reports a constant one before the game. A leading zero is yours to add: `if(Col < 10, concat("0", Col), concat(Col))`.
+
 ### name()
 
 The name of the counter the formula is about, as text. Takes 0 arguments: write `name()` with nothing between the brackets. It needs a unit; used with no unit it is an error.
@@ -736,6 +746,7 @@ Most of these end with "at position N", where N counts characters from the start
 | 'and' needs true/false or a number, got text | `and`, `or`, `not` or `if` was given text. | Compare first: `marker("Kind") == "Unit"` gives true/false. |
 | 'startsWith' needs text, got a number | `startswith`, `contains`, `marker` or `has` was given a number or true/false. | Put the value in quotes, or compare instead. |
 | 'dice' count must be a whole number from 1 to 100 | Also `'dice' sides must be a whole number from 2 to 1000` and `'round' digits must be a whole number from 0 to 10`. | Use a whole number within the range. |
+| concat() joins text and whole numbers, got 2.5 | `concat` was given a number that is not whole, or true/false (the message shows it). The Rules Workbench reports it for a constant argument. | Round the number first (`round(x)`), or compare to make text. |
 | 'clamp' low limit is above the high limit | The second argument of `clamp` is bigger than the third. | Swap them. |
 | Division by zero | The right side of `/` was 0. | Guard it: `if(Hexes == 0, 0, Fuel / Hexes)`. |
 | Result is not a finite number | A sum overflowed. | Check for huge values. |

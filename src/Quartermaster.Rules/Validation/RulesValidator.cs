@@ -215,6 +215,20 @@ public static class RulesValidator
         return found.Distinct(StringComparer.Ordinal).ToList();
     }
 
+    /// <summary>B16 #90: problems in a concat() call, as message tails: an argument with a constant value that is true/false or a number that
+    /// is not whole (the run would fail on it).</summary>
+    private static List<string> ConcatProblems(Call c)
+    {
+        var found = new List<string>();
+        foreach (var arg in c.Args)
+        {
+            if (Fold(arg) is not { } v) continue;
+            try { Evaluator.ConcatPart(v); }
+            catch (EvalError ex) { found.Add(ex.Message); }
+        }
+        return found.Distinct(StringComparer.Ordinal).ToList();
+    }
+
     private static void CheckComputed(RulesPack pack, PropertyDef p, List<RulesIssue> issues)
     {
         if (!PropertyFacts.IsComputed(p)) return;
@@ -468,6 +482,7 @@ public static class RulesValidator
                     else if (ExprFacts.IsAggregate(c.Function)) found.AddRange(AggregateProblems(c, pack));
                     else if (c.Function == "keyed") { found.AddRange(KeyedProblems(c, pack)); if (c.Args.Count > 1) Walk(c.Args[1]); }
                     else if (c.Function == "distance") { found.AddRange(DistanceProblems(c)); foreach (var a in c.Args) Walk(a); }
+                    else if (c.Function == "concat") { found.AddRange(ConcatProblems(c)); foreach (var a in c.Args) Walk(a); }
                     else if (c.Function != "holder") foreach (var a in c.Args) Walk(a);
                     break;
             }
@@ -1418,6 +1433,7 @@ public static class RulesValidator
                 if (c.Function == "row") err(RowOutsideFilterTail);
                 if (c.Function == "keyed") foreach (var u in KeyedProblems(c, pack)) err(u);
                 if (c.Function == "distance") foreach (var u in DistanceProblems(c)) err(u);
+                if (c.Function == "concat") foreach (var u in ConcatProblems(c)) err(u);
                 if (ExprFacts.IsAggregate(c.Function))
                 {
                     foreach (var u in AggregateProblems(c, pack)) err(u);

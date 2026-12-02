@@ -201,6 +201,8 @@ public static class Evaluator
         "hex", "distance", "keyed",
         // B7: visibility
         "askside",
+        // B16: text from parts, pairs of dice
+        "concat",
     };
 
     /// <summary>Every binary and unary operator the formula language accepts ('-' is both binary and unary).</summary>
@@ -208,6 +210,20 @@ public static class Evaluator
     {
         "+", "-", "*", "/", "<", "<=", ">", ">=", "==", "!=", "and", "or", "not",
     };
+
+    /// <summary>B16 #90: one argument of concat() as text: text as it is, a whole number written as an integer (invariant, no separators);
+    /// a number that is not whole, or true/false, is an error, so no rounding ever makes a name silently wrong.</summary>
+    public static string ConcatPart(Value v, AstExpr? at = null)
+    {
+        switch (v.Kind)
+        {
+            case ValueKind.Text: return v.Text ?? "";
+            case ValueKind.Number when double.IsFinite(v.Number) && v.Number == Math.Floor(v.Number) && Math.Abs(v.Number) < 1e15:
+                return ((long)v.Number).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            default:
+                throw new EvalError($"concat() joins text and whole numbers, got {(v.Kind == ValueKind.Bool ? "true/false" : v.Display())}", at);
+        }
+    }
 
     private static Value EvalCall(Call c, IEvalContext ctx)
     {
@@ -358,6 +374,13 @@ public static class Evaluator
             }
             // B7: visibility
             case "askside": return ctx.AskSide();
+            // B16 #90: text from parts
+            case "concat":
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (var arg in a) sb.Append(ConcatPart(Eval(arg, ctx), arg));
+                return Value.Of(sb.ToString());
+            }
             default: throw new EvalError($"Unknown function '{c.Function}'", c);
         }
     }

@@ -77,3 +77,20 @@ public class B15HexNoZoneTests
         Assert.Empty(t.Outputs);
     }
 }
+
+/// <summary>B16 (wishlist 90): a hex name built with concat() is read by keyed() and distance() as a literal one. Invented Riverland data.</summary>
+public class B16ConcatHexTests
+{
+    [Fact]
+    public void Built_name_reads_a_hex_keyed_value_and_measures()
+    {
+        var s = PlacesKit.State();
+        var t = PlacesKit.Eval(s, "keyed(FordDepth, concat(\"0\", 4, 12))", "r1");
+        Assert.True(t.Error == null, t.Error);
+        Assert.Equal(3, t.Result!.Value.Number);
+        var d = PlacesKit.Eval(s, "distance(hex(), concat(\"0\", 4, 12))", "r1");
+        Assert.True(d.Error == null, d.Error);
+        Assert.Equal(0, d.Result!.Value.Number);
+        Assert.Equal("keyed(FordDepth, concat(\"0\", 4, 12)) = 3", t.Working);
+    }
+}

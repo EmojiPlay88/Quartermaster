@@ -55,6 +55,8 @@ public static class Parser
         ["keyed"] = (2, 3),
         // B7: visibility
         ["askside"] = (0, 0),
+        // B16: text from parts, pairs of dice
+        ["concat"] = (1, -1),
     };
 
     public static Expr Parse(string text)
