@@ -1420,9 +1420,14 @@ public static class RulesValidator
             case Call c:
                 if (c.Function is "lookup" or "lookuprange" && c.Args.Count > 0 && c.Args[0] is VarRef tv && pack.TableByName(tv.Name) is null)
                     err($"no table named \"{tv.Name}\"");
-                if (c.Function == "count" && f is not null && c.Args.Count > 0 && c.Args[0] is VarRef rv
-                    && !f.Bindings.Any(b => b.Variable == rv.Name && b.Kind == BindingKind.Roll))
-                    err($"count() needs a roll binding, not {rv.Name}");
+                if (c.Function is "count" or "countpairs" && f is not null && c.Args.Count > 0 && c.Args[0] is VarRef rv)
+                {
+                    var rb = f.Bindings.FirstOrDefault(b => b.Variable == rv.Name && b.Kind == BindingKind.Roll);
+                    if (rb is null) err($"{c.Function}() needs a roll binding, not {rv.Name}");
+                    // B16 #87: pairs need an even number of dice; a fixed dice count is known now (an expression only when the formula runs)
+                    else if (c.Function == "countpairs" && string.IsNullOrWhiteSpace(rb.DiceCountExpr) && rb.DiceCount is { } dn && dn > 0 && dn % 2 != 0)
+                        err($"countpairs() needs an even number of dice, but roll {rv.Name} has {dn}");
+                }
                 if (c.Function == "holder" && c.Args is [VarRef hn, VarRef hp])
                     foreach (var u in HolderCallProblems(hn.Name, hp.Name, pack)) err(u);
                 if (c.Function == "runs")

@@ -26,6 +26,9 @@ public interface IEvalContext
     Value LookupRange(string table, Value row, Value value) => throw new EvalError("lookuprange() is not available here");
     /// <summary>The dice of a Roll binding as drawn (only the formula runner knows them).</summary>
     IReadOnlyList<int> DiceOf(string variable) => throw new EvalError("count() is not available here");
+    /// <summary>B16 #87: the dice of a Roll binding as <paramref name="function"/> (count or countpairs) reads them; its messages name that function.</summary>
+    IReadOnlyList<int> DiceOf(string variable, string function) =>
+        function == "count" ? DiceOf(variable) : throw new EvalError($"{function}() is not available here");
     IReadOnlyList<int> RollDice(int n, int sides);
     bool Has(string property);
     Value PieceName();
@@ -202,7 +205,7 @@ public static class Evaluator
         // B7: visibility
         "askside",
         // B16: text from parts, pairs of dice
-        "concat",
+        "concat", "countpairs",
     };
 
     /// <summary>Every binary and unary operator the formula language accepts ('-' is both binary and unary).</summary>
@@ -280,6 +283,22 @@ public static class Evaluator
                 double lo = NumArg(a[1], ctx, "count"), hi = NumArg(a[2], ctx, "count");
                 int n = 0;
                 foreach (var d in ctx.DiceOf(roll.Name)) if (d >= lo && d <= hi) n++;
+                return Num(n, c);
+            }
+            case "countpairs":
+            {
+                // B16 #87: the dice in pairs, in roll order (1+2, 3+4, ...); a pair counts when its sum is from lo to hi
+                if (a[0] is not VarRef pairRoll) throw new EvalError("countpairs needs a roll name", a[0]);
+                double lo = NumArg(a[1], ctx, "countpairs"), hi = NumArg(a[2], ctx, "countpairs");
+                var dice = ctx.DiceOf(pairRoll.Name, "countpairs");
+                if (dice.Count % 2 != 0)
+                    throw new EvalError($"countpairs() needs an even number of dice; {pairRoll.Name} has {dice.Count}", c);
+                int n = 0;
+                for (int i = 0; i + 1 < dice.Count; i += 2)
+                {
+                    var pair = dice[i] + dice[i + 1];
+                    if (pair >= lo && pair <= hi) n++;
+                }
                 return Num(n, c);
             }
             case "dice":

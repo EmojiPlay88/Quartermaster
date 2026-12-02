@@ -1083,16 +1083,16 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
 
         /// <summary>The dice a Roll binding drew in this run. Reading it resolves the binding first, so a skipped, waiting or missing
         /// binding behaves as for any read.</summary>
-        public IReadOnlyList<int> DiceOf(string name)
+        public IReadOnlyList<int> DiceOf(string name, string function = "count")
         {
             var value = ValueOf(name);
             if (formula.Bindings.FirstOrDefault(x => x.Variable == name) is not { Kind: BindingKind.Roll } rb)
-                throw new EvalError($"count() needs a roll binding, not {name}");
+                throw new EvalError($"{function}() needs a roll binding, not {name}");
             if (_byKey.TryGetValue(name, out var dice)) return dice;
             // A single typed number is not recorded; for a one-die roll it is that die.
             if (DiceCount(rb) == 1 && value.Kind == ValueKind.Number && value.Number == Math.Floor(value.Number) && value.Number >= 1 && value.Number <= (rb.DiceSides ?? 6))
                 return new[] { (int)value.Number };
-            throw new EvalError($"count() needs each die of {name}: type them separated by spaces");
+            throw new EvalError($"{function}() needs each die of {name}: type them separated by spaces");
         }
 
         public VariableState Resolve(string name)
@@ -1531,6 +1531,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             PieceFilter.LookupTable(run.Pack, tableName, row, col, run.Piece, run.State, run.Model, run.Filters, run.Sides);
         public Value LookupRange(string table, Value row, Value value) => PieceFilter.LookupRangeTable(run.Pack, table, row, value);
         public IReadOnlyList<int> DiceOf(string variable) => run.DiceOf(variable);
+        public IReadOnlyList<int> DiceOf(string variable, string function) => run.DiceOf(variable, function);
         public IReadOnlyList<int> RollDice(int n, int sides) => run.Roll(n, sides);
         public bool Has(string property) => PieceFilter.HasProperty(run.State, run.Pack, run.Piece, property, run.Model);
         public Value PieceName() => PieceFilter.NameValue(run.Piece);

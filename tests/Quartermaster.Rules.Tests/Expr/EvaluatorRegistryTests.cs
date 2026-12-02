@@ -30,7 +30,7 @@ public class EvaluatorRegistryTests
         "clamp" => new[] { Num(1), Num(0), Num(2) },
         "lookup" => new AstExpr[] { new VarRef("T", 0, 1), Num(1) },
         "lookuprange" => new AstExpr[] { new VarRef("T", 0, 1), Num(1), Num(2) },
-        "count" => new AstExpr[] { new VarRef("R", 0, 1), Num(1), Num(2) },
+        "count" or "countpairs" => new AstExpr[] { new VarRef("R", 0, 1), Num(1), Num(2) },
         "sum" or "maxof" or "minof" => new AstExpr[] { new VarRef("P", 0, 1), new TextLit("f", 0, 1) },
         "countof" => new AstExpr[] { new TextLit("f", 0, 1) },
         "hexsum" or "hexmax" or "hexmin" => new AstExpr[] { new VarRef("P", 0, 1) },

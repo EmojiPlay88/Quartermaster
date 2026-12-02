@@ -61,8 +61,8 @@ public static class WorkingLine
                     }
                     sb.Append(']');
                     break;
-                case Call c when c.Function == "count":
-                    sb.Append("count(").Append(((VarRef)c.Args[0]).Name);
+                case Call c when c.Function is "count" or "countpairs":
+                    sb.Append(c.Function).Append('(').Append(((VarRef)c.Args[0]).Name);
                     for (int i = 1; i < c.Args.Count; i++)
                     {
                         sb.Append(", ");
