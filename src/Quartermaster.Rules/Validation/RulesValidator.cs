@@ -1183,13 +1183,41 @@ public static class RulesValidator
                 if (row.Action != ScheduleAction.Leave && string.IsNullOrEmpty(row.ZoneMapId)) Err($"{who}: needs a zone map to arrive from");
                 if (!string.IsNullOrEmpty(row.ZoneMapId) && (_module is { } zm ? MapRefs.Find(zm.Maps, row.ZoneMapId) is null : knownMapIds != null && !knownMapIds.Contains(row.ZoneMapId!.Trim())))
                     Err($"{who}: zone map \"{row.ZoneMapId}\" was not found in the module");
-                if (!string.IsNullOrEmpty(row.FormulaId) && pack.ById<FormulaDef>(row.FormulaId!) is null)
-                    Err($"{who}: formula \"{row.FormulaId}\" does not exist");
-                if (row.Action == ScheduleAction.Leave && string.IsNullOrEmpty(row.ZoneMapId) && !string.IsNullOrEmpty(row.FormulaId))
+                var runs = row.RunFormulaIds();
+                foreach (var fid in runs.Distinct(StringComparer.Ordinal))
+                    if (pack.ById<FormulaDef>(fid) is null) Err($"{who}: formula \"{fid}\" does not exist");
+                if (!string.IsNullOrEmpty(row.FormulaId) && row.FormulaIds is { Count: > 0 } && row.FormulaIds.Any(x => !string.IsNullOrWhiteSpace(x)))
+                    Err($"{who}: has both a formula and a formula list; the list is used");
+                if (row.Action == ScheduleAction.Leave && string.IsNullOrEmpty(row.ZoneMapId) && runs.Count > 0)
                     Err($"{who}: deletes its counters, so it cannot run a formula on them; give it a zone map");
+                if (!string.IsNullOrEmpty(row.CheckFormulaId))
+                {
+                    if (row.Action != ScheduleAction.Leave) Err($"{who}: only a Leave row can have a check formula");
+                    if (pack.ById<FormulaDef>(row.CheckFormulaId!) is not { } check) Err($"{who}: check formula \"{row.CheckFormulaId}\" does not exist");
+                    else if (string.IsNullOrWhiteSpace(check.Precondition))
+                        Warn($"{who}: check formula \"{check.Name}\" has no precondition, so it never refuses a counter");
+                    else if (CheckReadsHidden(pack, check))
+                        Warn($"{who}: check formula \"{check.Name}\" reads a value some side cannot see; whether a counter leaves shows every player the check's result");
+                }
                 if (pack.LastTurn is { } last && row.Turn > last) Warn($"{who}: comes after the last turn");
             });
         }
+    }
+
+    /// <summary>
+    /// B18 review M4: true when a Leave row's check formula may decide on a value some side cannot see, in a pack with two or more sides: its
+    /// precondition reads one directly (as <see cref="FilterMayReadHidden"/>), or a binding reads a property that is not Public, or an aggregate
+    /// reads hidden data. Whether the counter leaves is public, so that is a one-bit exposure of the value (a warning, not an error).
+    /// </summary>
+    private static bool CheckReadsHidden(RulesPack pack, FormulaDef check)
+    {
+        if (SideFacts.Groups(pack) < 2) return false;
+        if (!string.IsNullOrWhiteSpace(check.Precondition) && FilterMayReadHidden(pack, check.Precondition)) return true;
+        foreach (var b in check.Bindings ?? new List<VariableBinding>())
+            if (b != null && !string.IsNullOrWhiteSpace(b.Property) && pack.PropertyByName(b.Property) is var named
+                && (named ?? pack.Properties.FirstOrDefault(p => p != null && p.Id == b.Property)) is { } prop && !PropertyFacts.IsPublic(pack, prop))
+                return true;
+        return FormulaVariables.AggregateReadsHidden(pack, check, false);
     }
 
     private static bool InBlock(RulesPack pack, PhaseBlock b, string phaseId)

@@ -29,6 +29,7 @@ public sealed class PhasePanel : UserControl
     readonly TextBlock _reacting = new() { IsVisible = false, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 2) };
     readonly TextBlock _dueCaption = new() { Text = "Due", FontWeight = FontWeight.Bold, Margin = new Thickness(0, 4, 0, 0) };
     readonly StackPanel _dueRows = new();
+    readonly Button _dismissOverdue = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(4, 2, 0, 0) };
     readonly StackPanel _due = new() { IsVisible = false, Name = "DueSection" };
     readonly TextBox _instructions = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock _ref = new() { IsVisible = false, Cursor = new Cursor(StandardCursorType.Hand), Foreground = new SolidColorBrush(Color.FromRgb(0, 0, 0xFF)), TextDecorations = Avalonia.Media.TextDecorations.Underline, Margin = new Thickness(0, 2) };
@@ -56,7 +57,10 @@ public sealed class PhasePanel : UserControl
         Name = "PhasePanel";
         MinWidth = 180;
 
-        _due.Children.Add(_dueCaption);
+        _due.Children.Add(new DockPanel { Children = { _dismissOverdue, _dueCaption } });
+        DockPanel.SetDock(_dismissOverdue, Dock.Right);
+        ToolTip.SetTip(_dismissOverdue, DueModel.DismissOverdueTip);
+        _dismissOverdue.Click += (_, ev) => { ev.Handled = true; DueDismissOverdueRequested?.Invoke(); };
         _due.Children.Add(new ScrollViewer { Content = _dueRows, MaxHeight = 140, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled });
         _body.RowDefinitions = new RowDefinitions("Auto,2*,Auto,Auto,*,Auto,Auto,*,*,Auto,Auto,Auto");
         void Row(Control ctl, int row) { Grid.SetRow(ctl, row); _body.Children.Add(ctl); }
@@ -104,6 +108,12 @@ public sealed class PhasePanel : UserControl
     /// <summary>Raised by a Due row's Place / Withdraw button (the host acts on the schedule row and shows the counters).</summary>
     public event Action<DueEntry>? DueActionRequested;
 
+    /// <summary>B18 #109: raised by a Due row's Dismiss button.</summary>
+    public event Action<DueEntry>? DueDismissRequested;
+
+    /// <summary>B18 #109: raised by the Due section's Dismiss overdue button.</summary>
+    public event Action? DueDismissOverdueRequested;
+
     /// <summary>Raised by the Pop out / Dock button; the host moves the panel.</summary>
     public event Action? PopToggleRequested;
 
@@ -147,7 +157,23 @@ public sealed class PhasePanel : UserControl
     public string? DueButtonTip(int i) => DueButton(i) is { } b ? ToolTip.GetTip(b) as string : null;
     public bool DueButtonEnabled(int i) => DueButton(i)?.IsEnabled == true;
     public string DueRowText(int i) => $"{_dueEntries[i].Label} — {_dueEntries[i].StateText}";
-    Button? DueButton(int i) => DueRowOf(i).Children.OfType<Button>().FirstOrDefault();
+    Button? DueButton(int i) => DueRowOf(i).Children.OfType<Button>().FirstOrDefault(b => !ReferenceEquals(b.Tag, DismissTag));
+    Button? DismissButton(int i) => DueRowOf(i).Children.OfType<Button>().FirstOrDefault(b => ReferenceEquals(b.Tag, DismissTag));
+    static readonly object DismissTag = new();
+    /// <summary>B18 #109: whether Due row <paramref name="i"/>'s Dismiss button is there and enabled.</summary>
+    public bool DueDismissEnabled(int i) => DismissButton(i)?.IsEnabled == true;
+    /// <summary>B18 #109: presses Due row <paramref name="i"/>'s Dismiss button (tests).</summary>
+    public void ClickDismiss(int i)
+    {
+        if (DismissButton(i) is { IsEnabled: true } b) b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
+    /// <summary>B18 #109: the Dismiss overdue button's text; null while it is hidden.</summary>
+    public string? DismissOverdueText => _dismissOverdue.IsVisible ? _dismissOverdue.Content as string : null;
+    /// <summary>B18 #109: presses Dismiss overdue (tests).</summary>
+    public void ClickDismissOverdue()
+    {
+        if (_dismissOverdue is { IsVisible: true, IsEnabled: true }) _dismissOverdue.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    }
     Panel DueRowOf(int i) => (Panel)((Border)_dueRows.Children[i]).Child!;
 
     /// <summary>Presses Due row <paramref name="i"/>'s button as the user would (tests).</summary>
@@ -239,10 +265,20 @@ public sealed class PhasePanel : UserControl
         _dueEntries = DueModel.Rows(_s);
         _dueRows.Children.Clear();
         _due.IsVisible = _dueEntries.Count > 0;
+        var overdue = DueModel.OverdueCount(_dueEntries);
+        _dismissOverdue.IsVisible = overdue > 0;
+        _dismissOverdue.IsEnabled = !replaying;
+        _dismissOverdue.Content = DueModel.DismissOverdueText(overdue);
         foreach (var e in _dueEntries)
         {
             var entry = e;
             var row = new DockPanel { LastChildFill = true };
+            var dismiss = new Button { Content = DueModel.DismissText, Tag = DismissTag, IsEnabled = !replaying, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            ToolTip.SetTip(dismiss, DueModel.DismissTip);
+            ToolTip.SetShowOnDisabled(dismiss, true);
+            dismiss.Click += (_, ev) => { ev.Handled = true; DueDismissRequested?.Invoke(entry); };
+            DockPanel.SetDock(dismiss, Dock.Right);
+            row.Children.Add(dismiss);
             if (e.ButtonText != null)
             {
                 var b = new Button { Content = e.ButtonText, IsEnabled = !replaying, Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };

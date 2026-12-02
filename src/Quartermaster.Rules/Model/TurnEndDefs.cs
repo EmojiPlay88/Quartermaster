@@ -30,6 +30,26 @@ public sealed record ScheduleRow
     /// <summary>Id of a formula run on the counters when the row is done. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FormulaId { get; init; }
+    /// <summary>B18 #111: ids of formulas run in order on the row's counters, each after the previous one applied (a counter refused by one
+    /// is not run through the rest). Wins over <see cref="FormulaId"/> when both are set (the validator reports that). Omitted from the pack
+    /// JSON when null; an empty or all-blank list becomes null on load.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? FormulaIds { get; init; }
+
+    /// <summary>B18 #111: the formulas the row runs, in order: the non-blank ids of <see cref="FormulaIds"/> when there is any, else
+    /// <see cref="FormulaId"/> when set, else none.</summary>
+    public IReadOnlyList<string> RunFormulaIds()
+    {
+        var list = (FormulaIds ?? new()).Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
+        if (list.Count > 0) return list;
+        return string.IsNullOrWhiteSpace(FormulaId) ? Array.Empty<string>() : new[] { FormulaId };
+    }
+
+    /// <summary>B18 #110: a Leave row's check: the id of a formula run on each counter before the move (no inputs, auto values, no dice); a
+    /// counter it refuses (its Precondition false) or cannot decide stays in place and is named in the row's refusal lines. Its outputs are never
+    /// applied. Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CheckFormulaId { get; init; }
     /// <summary>Text shown for the row; null = a default per action. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Label { get; init; }

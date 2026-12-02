@@ -33,6 +33,7 @@ namespace Quartermaster.Core;
 [JsonDerivedType(typeof(EndGame), "endGame")]
 [JsonDerivedType(typeof(ProposeEnd), "proposeEnd")]
 [JsonDerivedType(typeof(MarkScheduled), "markScheduled")]
+[JsonDerivedType(typeof(MarkScheduledRows), "markScheduledRows")]
 [JsonDerivedType(typeof(SealAnswer), "sealAnswer")]
 public abstract record GameCommand;
 
@@ -193,6 +194,13 @@ public sealed record ProposeEnd(string Text, IReadOnlyList<string>? Winners, str
 /// <paramref name="Text"/> (<c>Schedule: {label}</c>: no counter names, no counts). A row already done (or a blank id) is ignored.
 /// </summary>
 public sealed record MarkScheduled(string RowId, string Text, DateTimeOffset? At = null, string? Who = null) : GameCommand;
+
+/// <summary>
+/// B18 #109: marks several schedule rows done at once (Dismiss overdue): adds each id of <paramref name="RowIds"/> not done yet (blank ids and
+/// repeats ignored), in order, to <see cref="GameState.ScheduleDone"/>, and logs one Turn line <paramref name="Text"/> (a count, no counter
+/// names). Nothing (no line) when no id is new.
+/// </summary>
+public sealed record MarkScheduledRows(IReadOnlyList<string> RowIds, string Text, DateTimeOffset? At = null, string? Who = null) : GameCommand;
 
 /// <summary>Removes every value key below <paramref name="Turn"/> of the listed turn-keyed properties, in every ledger (B6, spec #60); a ledger
 /// left empty goes. Logs nothing; ledger history is kept.</summary>

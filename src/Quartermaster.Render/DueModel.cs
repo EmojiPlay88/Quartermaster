@@ -13,7 +13,11 @@ namespace Quartermaster.Render;
 /// <param name="PieceIds">The row's counters the viewer may act on.</param>
 /// <param name="ZoneMapId">The module id of the row's zone map (where arrivals wait, where withdrawals go); null without one.</param>
 public sealed record DueEntry(string RowId, string Label, string StateText, string? ButtonText, string? Tooltip, IReadOnlyList<string> PieceIds,
-    string? ZoneMapId);
+    string? ZoneMapId)
+{
+    /// <summary>B18 #109: the row is reached but not due now (what Dismiss overdue marks done).</summary>
+    public bool Overdue { get; init; }
+}
 
 /// <summary>
 /// The Due section of the phase panel: the schedule rows reached and not done (<see cref="ScheduleDue.For"/>), built from what the viewer
@@ -26,6 +30,16 @@ public static class DueModel
     public const string PlaceText = "Place";
     public const string WithdrawText = "Withdraw";
     public const string RemoveTip = "Remove these counters from the game.";
+    /// <summary>B18 #109: the button on every due row.</summary>
+    public const string DismissText = "Dismiss";
+    public const string DismissTip = "Mark this row done without placing or withdrawing anything (logged; Undo takes it back).";
+    public const string DismissOverdueTip = "Mark every overdue row done at once, for example after loading an older game (logged; Undo takes it back).";
+
+    /// <summary>B18 #109: the Due section's bulk button text.</summary>
+    public static string DismissOverdueText(int n) => $"Dismiss overdue ({n})";
+
+    /// <summary>B18 #109: how many of the rows are overdue.</summary>
+    public static int OverdueCount(IReadOnlyList<DueEntry> rows) => rows.Count(r => r.Overdue);
 
     public static string OverdueText(int turn) => $"Overdue since turn {turn}";
     public static string PlaceTip(string map) => $"Mark these arrivals placed and show the counters on {map}; drag them to their hexes.";
@@ -49,12 +63,12 @@ public static class DueModel
             var when = due.Now ? DueNowText : OverdueText(row.Turn);
             if (due.PieceIds.Count == 0)
             {
-                res.Add(new DueEntry(row.Id, due.Label, $"{when}, {NoCounterText}", null, null, due.PieceIds, zoneId));
+                res.Add(new DueEntry(row.Id, due.Label, $"{when}, {NoCounterText}", null, null, due.PieceIds, zoneId) { Overdue = !due.Now });
                 continue;
             }
             var leave = row.Action == ScheduleAction.Leave;
             var tip = !leave ? PlaceTip(mapName) : zoneId == null ? RemoveTip : WithdrawTip(mapName);
-            res.Add(new DueEntry(row.Id, due.Label, when, leave ? WithdrawText : PlaceText, tip, due.PieceIds, zoneId));
+            res.Add(new DueEntry(row.Id, due.Label, when, leave ? WithdrawText : PlaceText, tip, due.PieceIds, zoneId) { Overdue = !due.Now });
         }
         return res;
     }

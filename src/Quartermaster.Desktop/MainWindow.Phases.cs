@@ -72,6 +72,8 @@ public partial class MainWindow
         _phasePanel.NextRequested += () => Guard(NextPhaseFromUi);
         _phasePanel.DecisionActivated += d => Guard(() => _dispatch?.JumpToDecision(d));
         _phasePanel.DueActionRequested += e => Guard(() => ActOnDue(e));
+        _phasePanel.DueDismissRequested += e => Guard(() => { if (_actions?.DismissSchedule(e.RowId) is { } why) SetStatus(why); });
+        _phasePanel.DueDismissOverdueRequested += () => Guard(() => { if (_actions?.DismissOverdue() is { } why) SetStatus(why); });
         PlacePhases(s, _phasePanel);
         UpdatePhaseUi();
     }
@@ -208,6 +210,24 @@ public partial class MainWindow
     internal void GuardUi(Action a) => Guard(a);
 
     // ---------- schedule rows (B5 #62) ----------
+
+    MenuItem? _markEarlierRows;
+
+    /// <summary>Game > Mark Earlier Schedule Rows Done… (tests).</summary>
+    internal MenuItem? MarkEarlierRowsItem => _markEarlierRows;
+
+    /// <summary>B18 review I2: asks, then marks every schedule row before this position done (host or local game; whoever's counters).</summary>
+    internal async Task MarkEarlierRowsAsync()
+    {
+        if (_actions is not { } port || _session?.Game == null) return;
+        if (_session.IsGuest) { SetStatus(IntentExecutor.HostOnlyText); return; }
+        var n = _phases?.EarlierScheduleRows() ?? 0;
+        if (n == 0) { SetStatus(PhaseController.NothingEarlierText); return; }
+        var rows = n == 1 ? "1 schedule row" : $"{n} schedule rows";
+        if (!await _dialogs.AskYesNoAsync(this, $"Mark {rows} before this position done?\n\nNothing is placed, withdrawn or run, whoever's counters the rows name. Undo takes it back.",
+            "Mark Earlier Schedule Rows Done")) return;
+        if (port.MarkEarlierScheduleDone() is { } why) SetStatus(why);
+    }
 
     /// <summary>A guest's Place waiting for the host's answer: the row goes from the due list when the host did it.</summary>
     (string RowId, IReadOnlyList<string> PieceIds, string? MapId)? _placeWait;
