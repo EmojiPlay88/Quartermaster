@@ -277,6 +277,46 @@ public static class RulesValidator
             if (PropertyFacts.IsComputed(p))
                 Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, $"Property \"{p.Name}\" is computed, so it has nothing to reset");
         }
+        foreach (var p in pack.Properties) CheckResetTo(pack, p, issues);
+    }
+
+    /// <summary>B15 #98: a reset value (<see cref="PropertyDef.ResetTo"/>) is worked out as a starting value is, on every piece the property applies to.</summary>
+    private static void CheckResetTo(RulesPack pack, PropertyDef p, List<RulesIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(p.ResetTo)) return;
+        void Err(string m) => Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, m);
+        if (p.ResetAt is not { Count: > 0 })
+            Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name, $"Property \"{p.Name}\" has a reset value but no phase resets it");
+        if (p.KeyedBy != null && KeyedFacts.IsKeyed(p)) Err($"Property \"{p.Name}\" is keyed, so it cannot have a reset value");
+        else if (p.Scope == PropertyScope.Holders) Err($"Property \"{p.Name}\" has a reset value but is not a piece property");
+        if (ParseProblem(p.ResetTo!) is { } pe)
+        {
+            Err($"Property \"{p.Name}\": the reset value does not parse: {pe}");
+            return;
+        }
+        foreach (var u in FilterRefProblems(p.ResetTo!, pack)) Err($"Property \"{p.Name}\": reset value {u}");
+        foreach (var fn in StartingValueCalls(Parser.Parse(p.ResetTo!))) Err($"Property \"{p.Name}\": {fn}() is not available in a reset value");
+    }
+
+    /// <summary>The functions of <see cref="StartingValueForbidden"/> the expression calls, each once, in text order.</summary>
+    private static List<string> StartingValueCalls(AstExpr e)
+    {
+        var found = new List<string>();
+        Scan(e);
+        return found.Distinct(StringComparer.Ordinal).ToList();
+
+        void Scan(AstExpr x)
+        {
+            switch (x)
+            {
+                case Unary u: Scan(u.Operand); break;
+                case Binary b: Scan(b.Left); Scan(b.Right); break;
+                case Call c:
+                    if (StartingValueForbidden.Contains(c.Function)) found.Add(c.Function);
+                    foreach (var a in c.Args) Scan(a);
+                    break;
+            }
+        }
     }
 
     private static void CheckOverrides(RulesPack pack, List<RulesIssue> issues)

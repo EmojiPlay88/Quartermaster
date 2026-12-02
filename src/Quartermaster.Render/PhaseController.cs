@@ -952,10 +952,9 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     private void ResetAtEntry(PhaseDef phase)
     {
         if (s.Rules is not { } pack || s.IsGuest || s.IsViewerCopy || s.IsReplaying) return;   // host only
-        var props = (pack.Properties ?? new()).Where(p => p?.ResetAt != null && p.ResetAt.Contains(phase.Id, StringComparer.Ordinal)).ToList();
-        if (props.Count == 0) return;
-        Exec(new ResetProperties(props.Select(p => p.Id).ToList(),
-            $"{phase.Name}: reset {string.Join(", ", props.Select(p => string.IsNullOrWhiteSpace(p.Name) ? p.Id : p.Name))}"));
+        // B15: reset values (#98) and a line naming only what was reset (#101), worked out on the state before the reset
+        if (s.Game is not { } g || ResetPlan.Build(g.State, pack, s.Model, phase, s.Log) is not { } reset) return;
+        Exec(reset);
         s.SeedLedgers();   // sheet and starting value properties start again from their starting value
     }
 

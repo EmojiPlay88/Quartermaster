@@ -152,9 +152,17 @@ public sealed record EndPhase(PhasePosition At) : GameCommand;
 
 /// <summary>
 /// Deletes the listed properties from every ledger (pieces and holders) and drops a ledger left empty; ledger history is kept. Logs one
-/// System line, <paramref name="Text"/> (<c>{phase}: reset {names}</c>: property names only, no counts, no pieces). Spec #56.
+/// System line, <paramref name="Text"/> (<c>{phase}: reset {names}</c>: property names only, no counts, no pieces). Spec #56. B15 #101: an
+/// empty <paramref name="Text"/> logs no line (<see cref="ResetPlan"/> writes one only when something was reset).
 /// </summary>
-public sealed record ResetProperties(IReadOnlyList<string> PropertyIds, string Text, DateTimeOffset? At = null, string? Who = null) : GameCommand;
+public sealed record ResetProperties(IReadOnlyList<string> PropertyIds, string Text, DateTimeOffset? At = null, string? Who = null) : GameCommand
+{
+    /// <summary>B15 #98: the values set after the deletion (a <see cref="Quartermaster.Rules.PropertyDef.ResetTo"/> worked out per piece by
+    /// <see cref="ResetPlan"/>); only values of listed properties are set. Null for a reset that only deletes and in older saves. Omitted
+    /// when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<LedgerSeed>? Values { get; init; }
+}
 
 /// <summary>Records where the phase's start entries stopped (<see cref="GameState.StartCursor"/>; null = none left). Logs nothing;
 /// <see cref="AdvancePhase"/> clears it. Spec #32.</summary>

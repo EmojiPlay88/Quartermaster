@@ -28,7 +28,8 @@ guard. A piece on an unknown map still errors. Callers handed "" give a clear er
 `CurrentFormat` unchanged). When a phase in `ResetAt` begins, every piece the property applies to (its applies-to, as seeding) gets the
 expression's value instead of losing its value; other stored values are deleted as before. The expression is worked out on the state
 before the reset (a number, or the piece's own values, globals and tables) with the starting-value rules (no dice, holder(), runs(),
-aggregates, hex(), distance()). An error or a non-number deletes the value (Default) with a "rules" warning once per property. The values
+aggregates, hex(), distance()). An error or a non-number sets nothing there (the value is deleted and starts again from its starting value) with a "rules"
+warning once per property. `ResetPlan.Build` (Core) makes the command; `PhaseController` executes it on the host. The values
 travel in the `ResetProperties` command (`Values`, omitted when null), so the reducer stays pure and replay/undo are exact.
 - The reset line names it as `{Name} (to {expression})`.
 - Validator: a ResetTo needs ResetAt (warning otherwise), a piece property (not Holders), not keyed, not computed; it must parse, name
@@ -45,7 +46,8 @@ property reads the holder it is worked out for, so its Private reads stay hidden
 
 ## 101. The reset line only when something was reset
 **Problem.** Entering a phase with ResetAt properties logs one public System line naming all of them every time.
-**Design (decided, with a leak guard).** The line names, in pack order, each such property that held a value (or got a ResetTo value);
+**Design (decided, with a leak guard).** The line names, in pack order, each such property that held a value (a property with a
+ResetTo is always named, since which pieces get a value follows its applies-to);
 none: no line (the command is still executed, as before, so history and undo are unchanged). A property whose values may be hidden from
 some seat (not Public, or a piece property when pieces may hide: owned maps, Hideable/Obscurable traits) is named always, as before,
 because "held a value" would tell another seat whether a hidden value existed. Older commands (non-empty text) replay unchanged.
