@@ -37,6 +37,8 @@ public static class FormulaVariables
             if (o.PropertyChoice is { Count: > 0 } && !string.IsNullOrWhiteSpace(o.PropertySelect)) yield return o.PropertySelect!;   // only a list uses its selector
             if (!string.IsNullOrWhiteSpace(o.Key)) yield return o.Key!;
             if (!string.IsNullOrWhiteSpace(o.Margin)) yield return o.Margin!;
+            if (!string.IsNullOrWhiteSpace(o.Stated)) yield return o.Stated!;       // B22 #112: the owner's stated value
+            if (!string.IsNullOrWhiteSpace(o.StatedTo)) yield return o.StatedTo!;   // and window end
             if (!string.IsNullOrWhiteSpace(o.When)) yield return o.When!;   // B17 #82: an effect's own condition
         }
     }
@@ -97,6 +99,8 @@ public static class FormulaVariables
             if (o.PropertyChoice is { Count: > 0 }) yield return o.PropertySelect;   // only a list uses its selector, as OutputSources
             yield return o.Key;
             yield return o.Margin;
+            yield return o.Stated;
+            yield return o.StatedTo;
             yield return o.When;
         }
         foreach (var b in f?.Bindings ?? new List<VariableBinding>())

@@ -199,4 +199,29 @@ public sealed class B7WorkbenchTests : IDisposable
         var p = Phases(s);
         Assert.Equal(["Formula", "For each", "Filter (units)", "Asks side", "Sealed"], Enumerable.Range(0, 5).Select(p.StartGrid.HeaderText).ToList());
     }
+
+    // ---- B22 #112: the owner's stated value and window end (columns after When) ----
+
+    [AvaloniaFact]
+    public void Stated_columns_edit_reveal_only()
+    {
+        var s = Session(Reveal());
+        var tab = Formulas(s);
+        Assert.Equal("Stated", tab.Outputs.HeaderText(16));
+        Assert.Equal("Stated to", tab.Outputs.HeaderText(17));
+        Assert.Equal(FormulasTab.StatedHint, tab.Outputs.HeaderToolTip(16));
+        Assert.True(tab.Outputs.IsCellReadOnly(0, 17));   // no window end before a stated value
+        Type(tab.Outputs, 0, 16, " a ");
+        Assert.Equal("a", Out(s).Stated);
+        Assert.False(tab.Outputs.IsCellReadOnly(0, 17));
+        Type(tab.Outputs, 0, 17, "a + 1");
+        Assert.Equal("a + 1", Out(s).StatedTo);
+        Type(tab.Outputs, 0, 16, "  ");   // clearing the stated value clears the window end
+        Assert.Null(Out(s).Stated);
+        Assert.Null(Out(s).StatedTo);
+        Type(tab.Outputs, 0, 16, "a");
+        Pick(tab.Outputs, 0, 7, "Write");   // leaving Reveal drops it
+        Assert.Null(Out(s).Stated);
+        Assert.True(tab.Outputs.IsCellReadOnly(0, 16));
+    }
 }

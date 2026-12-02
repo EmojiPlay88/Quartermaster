@@ -101,6 +101,15 @@ public sealed record FormulaOutput
     /// <summary>Reveal only: expression giving how wide the revealed range is (a whole number from 0 to 1000); 0 or null shows the exact value. Null = 0 (the Workbench stores null, never ""). Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Margin { get; init; }
+    /// <summary>B22 #112, Reveal only: an expression (typically an Input) giving the value the owner states, or the low end of a stated window
+    /// with <see cref="StatedTo"/>. The engine checks it against the stored value and <see cref="Margin"/> and shows only what was stated (no
+    /// random window). Null = the engine's random window (never ""). Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Stated { get; init; }
+    /// <summary>B22 #112, Reveal with <see cref="Stated"/> only: the high end of the stated window. Null = a stated value (never "").
+    /// Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StatedTo { get; init; }
     /// <summary>Target Holder: the name of the Holder variable (with holder choices) whose chosen holder this output writes, in place of HolderId. Null = the fixed holder (never "").</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? HolderVariable { get; init; }

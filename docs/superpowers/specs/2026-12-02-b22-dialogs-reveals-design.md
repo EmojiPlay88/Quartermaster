@@ -69,7 +69,7 @@ no content from any published game. Choices the brief left open are marked "deci
 - The line shows only what was stated: a counter whose stored value is special (a dummy) is revealed exactly like any other.
 - The random-window Reveal is unchanged when Stated is null.
 - Validator: `output {n} states a value but does not reveal`; `output {n} has a window end but no stated value`; both parse
-  (`output {n} stated {problem}`). Workbench outputs grid: columns `Stated` and `Stated to` after `Margin`.
+  (`output {n} stated {problem}`). Workbench outputs grid: columns `Stated` and `Stated to` appended after `When` (so existing column indices stay put).
 
 ## 108 — sealed questions once per alliance, on demand (decided)
 

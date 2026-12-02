@@ -1,0 +1,148 @@
+using Quartermaster.Core;
+using Quartermaster.Rules;
+
+namespace Quartermaster.Core.Tests;
+
+/// <summary>
+/// B22 #112: a Reveal the owner states. The engine checks the stated value (or window) against the stored value and the margin, then logs
+/// only what was stated; outside the margin the run fails with a text that names no value; only a player who sees the value may state it.
+/// The random-window Reveal is unchanged. Invented data: Blue (<c>blue</c>) and Red (<c>red</c>).
+/// </summary>
+public class B22StatedRevealTests
+{
+    private static readonly IReadOnlySet<string> Blue = new HashSet<string> { "blue" };
+    private static readonly IReadOnlySet<string> Red = new HashSet<string> { "red" };
+
+    private static RulesPack Pack(FormulaOutput output) => new()
+    {
+        Format = 4,
+        Sides = new()
+        {
+            new SideDef { Id = "blue", Name = "Blue", UnitFilter = "startsWith(name(), \"Blue\")" },
+            new SideDef { Id = "red", Name = "Red", UnitFilter = "startsWith(name(), \"Red\")" },
+        },
+        Properties = new()
+        {
+            new PropertyDef { Id = "str", Name = "Grade", Scope = PropertyScope.Pieces, Default = 2, Visibility = Visibility.Private },
+            new PropertyDef { Id = "dummy", Name = "Dummy", Scope = PropertyScope.Pieces, Default = 0, Visibility = Visibility.Private },
+        },
+        Formulas = new()
+        {
+            new FormulaDef
+            {
+                Id = "f", Name = "Declare", Text = "1",
+                Bindings = new()
+                {
+                    new VariableBinding { Variable = "Told", Kind = BindingKind.Input, Min = 0, Max = 20 },
+                    new VariableBinding { Variable = "Upto", Kind = BindingKind.Input, Min = 0, Max = 20, When = "Told >= 0" },
+                    new VariableBinding { Variable = "Fake", Kind = BindingKind.Unit, Property = "dummy" },
+                },
+                Outputs = new() { output },
+            },
+        },
+    };
+
+    private static FormulaOutput Stated(string margin = "2", string? to = null) => new()
+    {
+        Action = OutputAction.Reveal, Target = OutputTarget.Unit, Property = "str", Margin = margin, Stated = "Told", StatedTo = to,
+    };
+
+    private static GameState State(double grade = 5, double dummy = 0)
+    {
+        var s = new GameState { GameId = "g" };
+        EffectFx.Add(s, "b1", "Blue Scout", str: grade);
+        EffectFx.Add(s, "r1", "Red Guard", x: 160, str: 1);
+        s.Ledgers[LedgerKey.Piece("b1")]["dummy"] = dummy;
+        return s;
+    }
+
+    private static FormulaRunner Runner(RulesPack pack, List<(int, int)>? calls = null) =>
+        new(pack, EffectFx.Model, (n, sides) => { calls?.Add((n, sides)); return Enumerable.Repeat(1, n).ToList(); });
+
+    private static FormulaTrace Run(FormulaRunner runner, GameState s, string told, string? upto = null, IReadOnlySet<string>? pickSides = null)
+    {
+        var typed = new Dictionary<string, string> { ["Told"] = told };
+        if (upto != null) typed["Upto"] = upto;
+        return runner.Run(s, new RunRequest("f", "b1", typed, new Dictionary<string, string>(), new Dictionary<string, IReadOnlyList<int>>(),
+            PickSides: pickSides));
+    }
+
+    private static List<string> Lines(IReadOnlyList<GameCommand> cmds) =>
+        cmds.OfType<AddLogLine>().Where(l => l.Kind == LogKind.System).Select(l => l.Text).ToList();
+
+    [Theory]
+    [InlineData("5")]
+    [InlineData("3")]
+    [InlineData("7")]
+    public void Stated_value_within_margin_is_shown_as_stated(string told)
+    {
+        var calls = new List<(int, int)>();
+        var runner = Runner(Pack(Stated()), calls);
+        var t = Run(runner, State(5), told, pickSides: Blue);
+        Assert.Null(t.Error);
+        Assert.Equal(new[] { $"Blue Scout: Grade {told}" }, Lines(runner.Commands(t, null)));
+        Assert.Empty(calls);   // no window die is drawn
+    }
+
+    [Theory]
+    [InlineData("8")]
+    [InlineData("2")]
+    public void Stated_value_outside_margin_is_refused_without_naming_it(string told)
+    {
+        var t = Run(Runner(Pack(Stated())), State(5), told, pickSides: Blue);
+        Assert.Equal("The stated Grade is not allowed", t.Error);
+        Assert.DoesNotContain("5", t.Error);
+    }
+
+    [Theory]
+    [InlineData("4", "6", null)]
+    [InlineData("5", "5", null)]
+    [InlineData("3", "6", "The stated Grade is not allowed")]   // wider than the margin
+    [InlineData("6", "8", "The stated Grade is not allowed")]   // does not hold the value
+    [InlineData("6", "4", "The stated Grade is not allowed")]   // upside down
+    public void Stated_window(string lo, string hi, string? error)
+    {
+        var pack = Pack(Stated(to: "Upto"));
+        var runner = Runner(pack);
+        var t = Run(runner, State(5), lo, hi, Blue);
+        Assert.Equal(error, t.Error);
+        if (error == null) Assert.Equal(new[] { $"Blue Scout: Grade between {lo} and {hi}" }, Lines(runner.Commands(t, null)));
+    }
+
+    [Fact]
+    public void Only_a_player_who_sees_the_value_may_state_it()
+    {
+        var runner = Runner(Pack(Stated()));
+        Assert.Equal("Only a player who sees Grade of Blue Scout can state it", Run(runner, State(5), "5", pickSides: Red).Error);
+        Assert.Null(Run(runner, State(5), "5", pickSides: Blue).Error);
+        Assert.Null(Run(runner, State(5), "5").Error);   // solo
+        var redView = PlayerView.For(State(5), Pack(Stated()), EffectFx.Model, Red);
+        Assert.Equal("Only a player who sees Grade of Blue Scout can state it", Run(runner, redView, "5").Error);
+    }
+
+    [Fact]
+    public void A_dummy_is_revealed_like_any_counter()
+    {
+        // A dummy (stored Grade 0) may be stated as anything within a wide margin: the line is the same as a real counter's.
+        var output = Stated(margin: "if(Fake == 1, 20, 2)");
+        var real = Runner(Pack(output));
+        var dummy = Runner(Pack(output));
+        var t1 = Run(real, State(5, dummy: 0), "6", pickSides: Blue);
+        var t2 = Run(dummy, State(0, dummy: 1), "6", pickSides: Blue);
+        Assert.Null(t1.Error);
+        Assert.Null(t2.Error);
+        Assert.Equal(Lines(real.Commands(t1, null)), Lines(dummy.Commands(t2, null)));
+    }
+
+    [Fact]
+    public void Random_window_reveal_unchanged()
+    {
+        var calls = new List<(int, int)>();
+        var pack = Pack(Stated() with { Stated = null });
+        var runner = Runner(pack, calls);
+        var t = Run(runner, State(5), "1", pickSides: Blue);
+        Assert.Null(t.Error);
+        Assert.Equal(new[] { "Blue Scout: Grade between 5 and 7" }, Lines(runner.Commands(t, null)));
+        Assert.Single(calls);
+    }
+}

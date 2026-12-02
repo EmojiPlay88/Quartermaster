@@ -1510,6 +1510,8 @@ public static class RulesValidator
             ParseGuard(o.Expr, $"output {outputNo} value");
             ParseGuard(o.Key, $"output {outputNo} key");
             ParseGuard(o.Margin, $"output {outputNo} margin");
+            ParseGuard(o.Stated, $"output {outputNo} stated value");      // B22 #112
+            ParseGuard(o.StatedTo, $"output {outputNo} stated window end");
             // B17 #82: an effect's own condition (result() allowed here only)
             if (!string.IsNullOrWhiteSpace(o.When))
             {
@@ -1764,7 +1766,7 @@ public static class RulesValidator
     {
         if (o.Target != OutputTarget.Piece || string.IsNullOrWhiteSpace(o.PieceVariable)) return;
         if (f.Bindings.FirstOrDefault(b => b.Variable == o.PieceVariable && b.Kind == BindingKind.Draw) is not { } draw) return;
-        var own = new List<string?> { o.Expr, o.Key, o.Margin, o.When };
+        var own = new List<string?> { o.Expr, o.Key, o.Margin, o.Stated, o.StatedTo, o.When };
         if (o.PropertyChoice is { Count: > 0 }) own.Add(o.PropertySelect);
         if (own.Any(src => !string.IsNullOrWhiteSpace(src) && ParseProblem(src!) is null && ExprFacts.CallsFunction(Parser.Parse(src!), "dice")))
             err($"output {outputNo}: an output on the drawn counters cannot roll dice()");
@@ -1893,6 +1895,7 @@ public static class RulesValidator
 
         if (o.Action == OutputAction.Reveal) { CheckRevealOutput(pack, o, outputNo, err, gone); return; }
         if (!string.IsNullOrWhiteSpace(o.Margin)) err($"output {outputNo} has a margin but does not reveal");
+        if (!string.IsNullOrWhiteSpace(o.Stated) || !string.IsNullOrWhiteSpace(o.StatedTo)) err($"output {outputNo} states a value but does not reveal");
         if (o.Action != OutputAction.Write)
         {
             if (o.PropertyChoice is { Count: > 0 }) err($"output {outputNo} has a property list but does not write a value");
@@ -1908,6 +1911,7 @@ public static class RulesValidator
     {
         if (o.Target == OutputTarget.Placed) { err($"output {outputNo} cannot reveal a value of the placed counter"); return; }
         if (!string.IsNullOrWhiteSpace(o.Expr)) err($"output {outputNo} reveals a value, so it takes no value expression");
+        if (string.IsNullOrWhiteSpace(o.Stated) && !string.IsNullOrWhiteSpace(o.StatedTo)) err($"output {outputNo} has a window end but no stated value");
         if (!string.IsNullOrWhiteSpace(o.Margin) && ParseProblem(o.Margin!) is null && Fold(Parser.Parse(o.Margin!)) is { } m
             && (m.Kind != ValueKind.Number || m.Number != Math.Floor(m.Number) || m.Number < 0 || m.Number > 1000))
             err($"output {outputNo} margin must be a whole number from 0 to 1000");

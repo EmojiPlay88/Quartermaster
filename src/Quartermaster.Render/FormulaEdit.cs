@@ -535,6 +535,8 @@ public static class FormulaEdit
             Property = a is OutputAction.Write or OutputAction.Reveal ? o.Property : "",
             Key = a == OutputAction.Write ? o.Key : null,
             Margin = a == OutputAction.Reveal ? o.Margin : null,
+            Stated = a == OutputAction.Reveal ? o.Stated : null,
+            StatedTo = a == OutputAction.Reveal ? o.StatedTo : null,
             When = a == OutputAction.Write ? null : o.When,
         };
 
@@ -543,6 +545,14 @@ public static class FormulaEdit
 
     /// <summary>B7: how wide a Reveal output's revealed range is (an expression); blank is null (the exact value).</summary>
     public static FormulaOutput WithMargin(FormulaOutput o, string? margin) => o with { Margin = Blank(margin) };
+
+    /// <summary>B22 #112: the value a Reveal's owner states (an expression, typically an Input); blank is null (the random window) and also
+    /// clears the window end.</summary>
+    public static FormulaOutput WithStated(FormulaOutput o, string? stated) =>
+        Blank(stated) is { } v ? o with { Stated = v } : o with { Stated = null, StatedTo = null };
+
+    /// <summary>B22 #112: the high end of a stated window (an expression); blank is null (a stated value). Ignored without a stated value.</summary>
+    public static FormulaOutput WithStatedTo(FormulaOutput o, string? to) => o.Stated == null ? o : o with { StatedTo = Blank(to) };
 
     private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
