@@ -172,7 +172,7 @@ public static class PieceFilter
     }
 
     /// <summary>
-    /// layer("name"): the level of the piece's layer of that name (trimmed, case-insensitive; the first match), 0 when the layer is inactive.
+    /// layer("name"): the level of the piece's layer the reference names (B17 #81, <see cref="PieceInfo.FindLayer"/>: name, description or "#N"), 0 when the layer is inactive.
     /// A piece without such a layer is a missing value (as marker()); a layer that follows a property is an error; another side's masked
     /// placeholder in a player view is hidden data.
     /// </summary>
@@ -182,7 +182,7 @@ public static class PieceFilter
         if (s.IsPlayerView && PlayerView.IsPlaceholder(p)) throw new EvalError("layer() cannot be read in this view") { HiddenData = true };
         var (index, def) = PieceInfo.FindLayer(PieceInfo.TypeOf(p), name)
             ?? throw new EvalError($"{(PieceInfo.Name(p)?.Trim() is { Length: > 0 } n ? n : PieceChoices.UnknownName)} has no layer \"{(name ?? "").Trim()}\"") { MissingValue = true };
-        if (def.FollowProperty) throw new EvalError($"Layer \"{def.Name.Trim()}\" follows a property; read the property instead");
+        if (def.FollowProperty) throw new EvalError($"Layer \"{LayerRefs.Label(PieceInfo.TypeOf(p), index)}\" follows a property; read the property instead");
         var (level, active) = TraitState.LayerLevel(def, index < p.TraitStates.Count ? p.TraitStates[index] : "");
         return active ? level : 0;
     }

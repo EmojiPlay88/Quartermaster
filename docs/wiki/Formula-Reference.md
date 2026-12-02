@@ -279,6 +279,14 @@ True for a fort at level 2 or 3. The level is what the map shows, so reading it 
 - In a player's view, another side's masked counter shows no layer: `layer() cannot be read in this view`, and the host works it out.
 - The name must be quoted text: `layer() needs a layer name in quotes`.
 
+**A layer with no name.** A module may leave a layer's name blank; VASSAL's piece editor then shows the layer by its description. The text in quotes (and a **Set layer** output's **Layer**) is matched in three steps, the first that finds a layer wins:
+
+1. a layer whose **name** is that text;
+2. else a layer whose **description** is that text, such as `layer("Ramparts")`;
+3. else `#` and a number, the Nth layer of the counter in the order VASSAL's piece editor lists its traits, from the top (layers only; a prototype's layers count where the prototype sits): `layer("#2")`.
+
+A name always wins, so a layer named `#1` is still found by its name. Messages and the log name the layer by its name, else its description, else `#N` (`#2 of Fort = 3`). `#0` is refused by the Rules Workbench (`layer "#0" must be #1 or more`). When the Workbench knows the module, a layer that no counter of the module has is a warning: `layer("Moat"): no counter in the module has layer "Moat"`, and for an output `output 2: no counter in the module has layer "Moat"`.
+
 To change a layer from a formula, give the formula a **Set layer** output; see [Outputs](#outputs).
 
 ### turn()
@@ -663,7 +671,7 @@ For example, an Input `Slot` of `1..3` and Pick by `Slot` lets the player choose
 | Write (default) | Writes a property, as every output always did | Unit, Global, Holder, Piece, Placed (Placed: Op Set only) | the number written |
 | Place | Puts the counter named in **Palette entry** (a path in the module's palette, such as `Markers/Wreck`, or its gpid) in a hex, on top of that hex's stack | Unit (this counter's hex), Piece (the picked counter's hex) | not used |
 | Remove | Deletes the counter, or with **To map** moves it to the middle of that map's first board and keeps its ledger values | Unit, Piece | not used |
-| Set layer | Sets the layer named in **Layer** to the level (1 = first level, 0 = off) | Unit, Piece, Placed | the level, a whole number |
+| Set layer | Sets the layer named in **Layer** (its name, its description, or `#N`; see [layer()](#layername)) to the level (1 = first level, 0 = off) | Unit, Piece, Placed | the level, a whole number |
 | Set mask | Masks (1) or unmasks (0) the counter | Unit, Piece, Placed | 1 or 0 |
 | Reveal | Shows one property's value in the log, exactly or as a range (below); writes nothing | Unit, Piece, Holder, Global | not used; **Margin** gives the range's width |
 

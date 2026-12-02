@@ -195,6 +195,10 @@ public static class PieceTypeParser
         var version = st.NextInt(0);
         var alwaysActive = st.NextBoolean(true);
         if (version == 0) alwaysActive = activateKey.Length == 0; // legacy (BASE_VERSION) conversion
+        st.NextToken(""); // activateKeyStroke
+        st.NextToken(""); // increaseKeyStroke
+        st.NextToken(""); // decreaseKeyStroke
+        var description = st.NextToken("");
         return new LayerDef(raw)
         {
             Images = images,
@@ -213,6 +217,7 @@ public static class PieceTypeParser
             PropertyName = propName,
             FirstLevelValue = firstLevel,
             Name = name,
+            Description = description,
         };
     }
 

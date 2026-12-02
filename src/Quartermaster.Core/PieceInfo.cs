@@ -48,15 +48,10 @@ public static class PieceInfo
         return d;
     }
 
-    /// <summary>The first layer trait named <paramref name="name"/> (trimmed, case-insensitive) and its trait-state index; null when none.</summary>
-    public static (int Index, LayerDef Def)? FindLayer(PieceType type, string? name)
-    {
-        var want = (name ?? "").Trim();
-        if (want.Length == 0) return null;
-        for (var i = 0; i < type.Traits.Count; i++)
-            if (type.Traits[i] is LayerDef l && string.Equals(l.Name.Trim(), want, StringComparison.OrdinalIgnoreCase)) return (i, l);
-        return null;
-    }
+    /// <summary>The layer a rules reference names and its trait-state index (B17 #81, <see cref="LayerRefs.Find"/>: the first layer named
+    /// <paramref name="name"/>, trimmed and case-insensitive; else the first whose description it is; else "#N", the Nth layer as VASSAL's piece
+    /// editor lists them); null when none.</summary>
+    public static (int Index, LayerDef Def)? FindLayer(PieceType type, string? name) => LayerRefs.Find(type, name);
 
     /// <summary>Grid location name of the piece in board-local coordinates; null when there is no board or grid under it.</summary>
     public static string? Location(PieceInstance p, ModuleModel model)

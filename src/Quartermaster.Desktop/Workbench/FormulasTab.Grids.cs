@@ -73,7 +73,7 @@ public sealed partial class FormulasTab
     const string ActionHint = "Write a value (default), place a palette counter, remove the counter, or set its layer or mask.";
     const string PieceHint = "The Piece variable whose picked counter this output acts on (target Piece).";
     const string PaletteHint = "Place: the palette counter to place in the hex.";
-    const string LayerHint = "Set layer: the layer's name on the counter; the value is the level (0 = off).";
+    internal const string LayerHint = "Set layer: the layer's name on the counter, or for a layer with no name its description or #N (the Nth layer as VASSAL's piece editor lists them); the value is the level (0 = off).";
     const string ToMapHint = "Remove: move the counter to this map instead of deleting it.";
     internal const string KeyHint = "For a keyed property: the key this output writes, e.g. hex() for the counter's hex, turn() + 2, or a table row in quotes.";
     internal const string MarginHint = "Reveal only: how wide the revealed range is. 0 or blank shows the exact value; 2 shows a range such as between 3 and 5 that holds the value.";

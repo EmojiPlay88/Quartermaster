@@ -592,7 +592,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                         {
                             var (li, def) = PieceInfo.FindLayer(PieceInfo.TypeOf(tg.Piece), o.Layer ?? "")
                                 ?? throw new EvalError($"{tg.Shown} has no layer \"{(o.Layer ?? "").Trim()}\"");
-                            var layer = def.Name.Trim();
+                            var layer = LayerRefs.Label(PieceInfo.TypeOf(tg.Piece), li);   // B17 #81: its name, else description, else #N
                             if (def.FollowProperty) throw new EvalError($"Layer \"{layer}\" follows a property, so it cannot be set");
                             var levels = Math.Max(Math.Max(def.Images.Count, def.LevelNames.Count), 1);
                             if (!whole || setTo.Number < (def.AlwaysActive ? 1 : 0) || setTo.Number > levels)

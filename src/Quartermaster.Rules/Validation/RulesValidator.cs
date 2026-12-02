@@ -1384,6 +1384,54 @@ public static class RulesValidator
                 else ParseGuard(o.PropertySelect, $"output {outputNo} pick-by");
             }
         }
+        CheckLayerRefs(f, Once(Err), Once(Warn));
+    }
+
+    /// <summary>
+    /// B17 #81: every layer a formula names (a SetLayer output's layer, the quoted name of each <c>layer("...")</c> in its expressions and
+    /// filters): <c>#0</c> is an error; with the module, a reference no counter of the module has (<see cref="ModuleLayers.Has"/>: name,
+    /// description or <c>#N</c>) is a warning.
+    /// </summary>
+    private static void CheckLayerRefs(FormulaDef f, Action<string> err, Action<string> warn)
+    {
+        var known = _module is { } m ? ModuleLayers.Of(m) : null;
+        bool Zero(string t) => LayerRefs.IsNumber(t, out var n) && n < 1;
+        var outputNo = 0;
+        foreach (var o in f.Outputs)
+        {
+            outputNo++;
+            if (o.Action != OutputAction.SetLayer || string.IsNullOrWhiteSpace(o.Layer)) continue;
+            var t = o.Layer!.Trim();
+            if (Zero(t)) err($"output {outputNo}: layer \"{t}\" must be #1 or more");
+            else if (known != null && !known.Has(t)) warn($"output {outputNo}: no counter in the module has layer \"{t}\"");
+        }
+        var texts = new List<string?> { f.Text, f.Precondition, f.AppliesTo };
+        foreach (var b in f.Bindings)
+        {
+            texts.AddRange(FormulaVariables.Sources(b));
+            texts.Add(b.PieceFilter);
+            texts.Add(b.ChoicesFilter);
+            texts.Add(b.WeightExpr);
+        }
+        texts.AddRange(FormulaVariables.OutputSources(f));
+        foreach (var src in texts)
+        {
+            if (string.IsNullOrWhiteSpace(src) || ParseProblem(src!) is not null) continue;
+            foreach (var t in LayerNames(Parser.Parse(src!)))
+            {
+                if (Zero(t)) err($"layer \"{t}\" must be #1 or more");
+                else if (known != null && !known.Has(t)) warn($"layer(\"{t}\"): no counter in the module has layer \"{t}\"");
+            }
+        }
+
+        static IEnumerable<string> LayerNames(AstExpr e) => e switch
+        {
+            Unary u => LayerNames(u.Operand),
+            Binary b => LayerNames(b.Left).Concat(LayerNames(b.Right)),
+            Call { Function: "layer", Args: [TextLit lit] } => new[] { lit.Value.Trim() },
+            Call c => c.Args.SelectMany(LayerNames),
+            _ => Array.Empty<string>(),
+        };
     }
 
     /// <summary>
