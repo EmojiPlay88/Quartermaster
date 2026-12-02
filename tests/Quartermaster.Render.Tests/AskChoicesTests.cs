@@ -21,7 +21,7 @@ public class AskChoicesTests
     public void Choices_offer_sides_and_globals()
     {
         var items = AskChoices.Items(Pack(), new StartEntry { FormulaId = "f" });
-        Assert.Equal(new[] { "(none)", "Northern League", "Southern Compact", "Side numbered by Lead" }, items);
+        Assert.Equal(new[] { "(none)", "Northern League", "Southern Compact", "Each unit's own side", "Side numbered by Lead" }, items);
     }
 
     [Fact]
@@ -49,5 +49,19 @@ public class AskChoicesTests
         var e = new StartEntry { FormulaId = "f", AskSideFrom = "gone" };
         Assert.Equal("(missing)", AskChoices.Text(Pack(), e));
         Assert.Contains("(missing)", AskChoices.Items(Pack(), e));
+    }
+
+    [Fact]
+    public void Each_unit_own_side_sets_ask_owner_and_clears_the_others()
+    {
+        var pack = Pack();
+        var e = new StartEntry { FormulaId = "f", ForEach = ForEachMode.Units, AskSideId = "north" };
+        Assert.True(AskChoices.TryApply(pack, e, "Each unit's own side", out var o));
+        Assert.True(o.AskOwner);
+        Assert.Null(o.AskSideId);
+        Assert.Equal("Each unit's own side", AskChoices.Text(pack, o));
+        Assert.True(AskChoices.TryApply(pack, o, "Side numbered by Lead", out var g));
+        Assert.False(g.AskOwner);
+        Assert.Equal("lead", g.AskSideFrom);
     }
 }

@@ -841,6 +841,8 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             if (runId != null || swept) queued.AddRange(ContinueEntries());   // inside the answer's action: one undo takes back the answer and what it released
         }
         RaiseQueued(queued);
+        // B20 #79: the answer closed this side's last open ask while another side's is open: that side answers next (hot-seat hands over).
+        if (!string.IsNullOrEmpty(ask) && OpenAskSide(s.Game.State) is { } next && next != ask) AskTurnChanged?.Invoke();
         return true;
     }
 
@@ -1184,6 +1186,16 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                 }
                 continue;
             }
+            if (e.AskOwner && e.ForEach == ForEachMode.Units && Sequencer.ActingSide(pack, phase) == null)
+            {
+                // B20 #79: one run per owning side of the units, in side order, each asked of that side; units of no side run unasked.
+                if (ApplyByOwner(pack, phase, f, e, trigger, queued) && start && i + 1 < list.Count)
+                {
+                    Exec(new SetStartCursor(new StartCursor(s.Game.State.Position!, i + 1)));
+                    return queued;
+                }
+                continue;
+            }
             var units = e.ForEach == ForEachMode.Once
                 ? new List<Unit> { new(null, f.Name, null) }
                 : Sequencer.UnitsFor(pack, s.Game.State, phase, f, e.UnitFilter, s.Model).Select(p => new Unit(p.Id, PieceInfo.Name(p), null)).ToList();
@@ -1205,6 +1217,25 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         }
         if (start && s.Game.State.StartCursor != null) Exec(new SetStartCursor(null));
         return queued;
+    }
+
+    /// <summary>
+    /// B20 #79: the entry's units grouped by owning side (<see cref="Ownership.PieceSides"/>, first matching side filter), one
+    /// <see cref="Apply"/> per side in pack order with that side asked; the units of no side last, unasked (as without the option).
+    /// </summary>
+    /// <returns>True when any run was queued.</returns>
+    private bool ApplyByOwner(RulesPack pack, PhaseDef phase, FormulaDef f, StartEntry e, string trigger, List<PendingRun> queued)
+    {
+        var pieces = Sequencer.UnitsFor(pack, s.Game!.State, phase, f, e.UnitFilter, s.Model);
+        if (pieces.Count == 0) return false;
+        var owner = Ownership.PieceSides(s.Game.State, pack);
+        var order = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var k = 0; k < pack.Sides.Count; k++)
+            if (pack.Sides[k]?.Id is { Length: > 0 } id) order.TryAdd(id, k);
+        var any = false;
+        foreach (var group in pieces.GroupBy(p => owner(p)).OrderBy(g => g.Key != null && order.TryGetValue(g.Key, out var k) ? k : int.MaxValue).ToList())
+            any |= Apply(f, trigger, group.Select(p => new Unit(p.Id, PieceInfo.Name(p), null)).ToList(), queued, group.Key);
+        return any;
     }
 
     /// <summary>Executes one move gesture (any number of pieces), then fires the current phase's OnMove entries for the moved pieces.</summary>

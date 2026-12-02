@@ -3,13 +3,17 @@ using Quartermaster.Rules;
 namespace Quartermaster.Render;
 
 /// <summary>
-/// The choices of a start or end entry's "Asks side" cell in the Workbench: no one, a side by name, or (B20 #78) the side a global numbers.
+/// The choices of a start or end entry's "Asks side" cell in the Workbench: no one, a side by name, (B20 #79) each unit's own side, or
+/// (B20 #78) the side a global numbers.
 /// Picking one clears the other ways of asking, so an entry never asks a side in two ways.
 /// </summary>
 public static class AskChoices
 {
     public const string NoneText = "(none)";
     public const string MissingText = "(missing)";
+
+    /// <summary>B20 #79: the choice that asks each unit's own side (a row run for each unit, in a phase without a side).</summary>
+    public const string EachUnitText = "Each unit's own side";
 
     /// <summary>B20 #78: the choice that asks the side the global numbers.</summary>
     public static string NumberedText(string globalName) => $"Side numbered by {globalName}";
@@ -24,6 +28,7 @@ public static class AskChoices
     /// <summary>The cell text for the entry's current choice (<see cref="MissingText"/> for a side or global the pack lacks).</summary>
     public static string Text(RulesPack? pack, StartEntry e)
     {
+        if (e.AskOwner) return EachUnitText;
         if (!string.IsNullOrEmpty(e.AskSideFrom))
             return Globals(pack).FirstOrDefault(p => p.Id == e.AskSideFrom) is { } g ? NumberedText(Name(g)) : MissingText;
         if (string.IsNullOrEmpty(e.AskSideId)) return NoneText;
@@ -35,6 +40,7 @@ public static class AskChoices
     {
         var items = new List<string> { NoneText };
         items.AddRange(pack?.Sides.Select(x => x.Name) ?? []);
+        items.Add(EachUnitText);
         items.AddRange(Globals(pack).Select(g => NumberedText(Name(g))));
         if (Text(pack, e) == MissingText) items.Add(MissingText);
         return items;
@@ -44,8 +50,9 @@ public static class AskChoices
     public static bool TryApply(RulesPack? pack, StartEntry e, string text, out StartEntry result)
     {
         result = e;
-        var cleared = e with { AskSideId = null, AskSideFrom = null };
+        var cleared = e with { AskSideId = null, AskSideFrom = null, AskOwner = false };
         if (text == NoneText) { result = cleared; return true; }
+        if (text == EachUnitText) { result = cleared with { AskOwner = true }; return true; }
         if (pack?.Sides.FirstOrDefault(x => x.Name == text) is { } side) { result = cleared with { AskSideId = side.Id }; return true; }
         if (Globals(pack).FirstOrDefault(g => NumberedText(Name(g)) == text) is { } global) { result = cleared with { AskSideFrom = global.Id }; return true; }
         return false;

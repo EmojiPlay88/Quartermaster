@@ -68,6 +68,8 @@ When you press **Next Phase** in a phase that has end formulas:
 
 A phase that is skipped (its condition is false) runs no end formulas.
 
+In a phase with no side, a row with **For each** set to units can have **Asks side** set to **Each unit's own side**. Its units are then split by the side each belongs to, and each side gets its own run, asked of that side (in every difficulty), in the order of the **Sides** list: `Daily water — Northern League answers`, then `Daily water — Southern Compact answers`. Only that side's player (or an ally) sees and applies its rows. In hot-seat the screen goes to the first side's player, and once that side has applied its last row it passes to the next side's player. Online, each player answers their own side's rows, and another side's player who presses Next Phase while a side still has rows open is told `{Side} is playing {phase}; wait for your phase.` Units that belong to no side are run as the row would run without the option.
+
 ### Moves by the other side
 
 An **On move** entry has a **Fires for** setting that says whose moves it reacts to, relative to the side that plays the current phase:

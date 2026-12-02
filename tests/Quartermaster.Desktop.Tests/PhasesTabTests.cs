@@ -351,12 +351,12 @@ public sealed class PhasesTabTests : IDisposable
         var tab = Tab(s);
         tab.SelectPhase("ph-weather");
         Pump();
-        const string tip = "The side whose player answers this run, in every difficulty. Only in a phase without a side, with For each = Once. (none) = no one is asked. Side numbered by a global: the global's value, 1 for the first side, picks the side when the row runs.";
+        const string tip = "The side whose player answers this run, in every difficulty. Only in a phase without a side, with For each = Once. (none) = no one is asked. Side numbered by a global: the global's value, 1 for the first side, picks the side when the row runs. Each unit's own side: a row run for each unit asks each side for its own units.";
         Assert.Equal("Asks side", tab.StartGrid.HeaderText(3));
         Assert.Equal("Asks side", tab.EndGrid.HeaderText(3));
         Assert.Equal(tip, tab.StartGrid.HeaderToolTip(3));
         Assert.Equal(tip, tab.EndGrid.HeaderToolTip(3));
-        Assert.Equal(["(none)", "Red", "Blue"], tab.StartGrid.CellItems(0, 3)!.ToList());
+        Assert.Equal(["(none)", "Red", "Blue", "Each unit's own side"], tab.StartGrid.CellItems(0, 3)!.ToList());
         Assert.Equal("(none)", tab.StartGrid.Cell(0, 3));
         Pick(tab.StartGrid, 0, 3, "Blue");
         Assert.Equal("blue", Ph(s, "ph-weather").OnStart[0].AskSideId);
