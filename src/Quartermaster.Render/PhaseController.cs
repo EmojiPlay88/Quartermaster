@@ -1187,7 +1187,17 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             var units = e.ForEach == ForEachMode.Once
                 ? new List<Unit> { new(null, f.Name, null) }
                 : Sequencer.UnitsFor(pack, s.Game.State, phase, f, e.UnitFilter, s.Model).Select(p => new Unit(p.Id, PieceInfo.Name(p), null)).ToList();
-            if (Apply(f, trigger, units, queued, e.AskSideId) && start && i + 1 < list.Count)
+            var ask = e.AskSideId;
+            var asked = false;
+            if (!string.IsNullOrEmpty(e.AskSideFrom))
+            {
+                // B20 #78: the side a global numbers, read now on the host; a value naming no side still queues (asked of nobody).
+                asked = true;
+                ask = AskedSides.Numbered(s.Game.State, pack, s.Model, e.AskSideFrom);
+                if (ask == null && units.Count > 0)
+                    Calc(AskedSides.NoSideText(f.Name, pack.ById<PropertyDef>(e.AskSideFrom!) is { } g && !string.IsNullOrWhiteSpace(g.Name) ? g.Name : e.AskSideFrom!), formulaId: LogKind.NoWorking);
+            }
+            if (Apply(f, trigger, units, queued, ask, queue: asked) && start && i + 1 < list.Count)
             {
                 Exec(new SetStartCursor(new StartCursor(s.Game.State.Position!, i + 1)));
                 return queued;
@@ -1376,12 +1386,13 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     /// <param name="applied">B18 #111: receives the units applied here and now (Fully automatic).</param>
     /// <param name="rowId">B18 review I1: the schedule row of a chained run (set as <see cref="PendingRun.RowId"/> with <paramref name="then"/>).</param>
     private bool Apply(FormulaDef f, string trigger, List<Unit> units, List<PendingRun> queued, string? askSideId = null,
-        IReadOnlyList<string>? then = null, List<Unit>? applied = null, string? rowId = null)
+        IReadOnlyList<string>? then = null, List<Unit>? applied = null, string? rowId = null, bool queue = false)
     {
         if (units.Count == 0 || s.Game == null) return false;
         var mode = s.Game.State.Difficulty;
         var ask = string.IsNullOrWhiteSpace(askSideId) ? null : askSideId;
-        if (mode != Difficulty.FullyAuto || s.Runner == null || ask != null)
+        // An asked entry always queues; so does one whose asked side was to be found and was not (B20 #78: queue).
+        if (mode != Difficulty.FullyAuto || s.Runner == null || ask != null || queue)
         {
             if (mode != Difficulty.FullyAuto && trigger is "start" or "schedule") units = Applicable(f, units);   // a schedule formula runs as a start entry (spec #62)
             if (units.Count == 0) return false;   // every unit refused: the entry counts as done

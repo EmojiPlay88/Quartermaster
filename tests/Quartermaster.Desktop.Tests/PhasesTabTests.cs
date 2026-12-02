@@ -351,7 +351,7 @@ public sealed class PhasesTabTests : IDisposable
         var tab = Tab(s);
         tab.SelectPhase("ph-weather");
         Pump();
-        const string tip = "The side whose player answers this run, in every difficulty. Only in a phase without a side, with For each = Once. (none) = no one is asked.";
+        const string tip = "The side whose player answers this run, in every difficulty. Only in a phase without a side, with For each = Once. (none) = no one is asked. Side numbered by a global: the global's value, 1 for the first side, picks the side when the row runs.";
         Assert.Equal("Asks side", tab.StartGrid.HeaderText(3));
         Assert.Equal("Asks side", tab.EndGrid.HeaderText(3));
         Assert.Equal(tip, tab.StartGrid.HeaderToolTip(3));

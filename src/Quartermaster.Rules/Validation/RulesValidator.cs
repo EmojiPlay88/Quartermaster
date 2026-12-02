@@ -759,8 +759,24 @@ public static class RulesValidator
             WarnOutsidePhases(ph, f, kind, issues);
             n++;
             if (e.Sealed) CheckSealedEntry(pack, ph, e, f, n, kind, issues);
-            if (string.IsNullOrEmpty(e.AskSideId)) continue;
-            if (pack.ById<SideDef>(e.AskSideId!) is null) Err($"{who}: {kind} entry {n} asks side \"{e.AskSideId}\", which does not exist");
+            // B20 #78 / #79: a side named by a global, or each unit's own side
+            var ways = (string.IsNullOrEmpty(e.AskSideId) ? 0 : 1) + (string.IsNullOrEmpty(e.AskSideFrom) ? 0 : 1) + (e.AskOwner ? 1 : 0);
+            if (ways > 1) Err($"{who}: {kind} entry {n} asks a side in more than one way; keep one");
+            if (!string.IsNullOrEmpty(e.AskSideFrom))
+            {
+                var g = pack.ById<PropertyDef>(e.AskSideFrom!);
+                if (g is null || g.Scope == PropertyScope.Pieces || (g.KeyedBy != null && KeyedFacts.IsKeyed(g)) || (g.Holders != null && !g.Holders.Contains(HolderDef.GlobalId)))
+                    Err($"{who}: {kind} entry {n} asks the side given by \"{e.AskSideFrom}\", which is not a global property");
+                else if (!PropertyFacts.IsPublic(pack, g))
+                    Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks the side given by \"{(string.IsNullOrWhiteSpace(g.Name) ? g.Id : g.Name)}\", which is not Public: every player learns its value from who is asked");
+            }
+            if (e.AskOwner)
+            {
+                if (e.ForEach != ForEachMode.Units) Err($"{who}: {kind} entry {n} asks each unit's side, so it must run for each unit");
+                if (!string.IsNullOrEmpty(ph.SideId)) Err($"{who}: {kind} entry {n} asks a side, but only a phase without a side may ask one");
+            }
+            if (string.IsNullOrEmpty(e.AskSideId) && string.IsNullOrEmpty(e.AskSideFrom)) continue;
+            if (!string.IsNullOrEmpty(e.AskSideId) && pack.ById<SideDef>(e.AskSideId!) is null) Err($"{who}: {kind} entry {n} asks side \"{e.AskSideId}\", which does not exist");
             if (e.ForEach != ForEachMode.Once) Err($"{who}: {kind} entry {n} asks a side, so it must run once, not for each unit");
             if (!string.IsNullOrEmpty(ph.SideId)) Err($"{who}: {kind} entry {n} asks a side, but only a phase without a side may ask one");
         }
@@ -775,7 +791,7 @@ public static class RulesValidator
         if (kind != "start") { Err($"{kind} entry {n} is sealed; only a start entry can be sealed"); return; }
         if (e.ForEach != ForEachMode.Once) Err($"start entry {n} is sealed, so it must run once, not for each unit");
         if (!string.IsNullOrEmpty(ph.SideId)) Err($"start entry {n} is sealed, but only a phase without a side may have one");
-        if (!string.IsNullOrEmpty(e.AskSideId)) Err($"start entry {n} is sealed, so it asks every side; leave Asks side empty");
+        if (!string.IsNullOrEmpty(e.AskSideId) || !string.IsNullOrEmpty(e.AskSideFrom) || e.AskOwner) Err($"start entry {n} is sealed, so it asks every side; leave Asks side empty");
         if (f is not null)
         {
             if (f.Bindings.Any(b => b.Kind == BindingKind.Roll) || FormulaCallsDice(f)) Err($"start entry {n} is sealed, but formula \"{f.Name}\" rolls dice");

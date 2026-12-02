@@ -278,8 +278,8 @@ public static class RulesPackIo
             Name = x.Name ?? "",
             Instructions = x.Instructions ?? "",
             Checklist = (x.Checklist ?? new()).Select(c => (c ?? new ChecklistItem()) with { Text = c?.Text ?? "", Id = Blank(c?.Id), RuleRefId = Blank(c?.RuleRefId), Notes = Blank(c?.Notes) }).ToList(),
-            OnStart = (x.OnStart ?? new()).Where(e => e != null).Select(e => e with { FormulaId = e.FormulaId ?? "", AskSideId = Blank(e.AskSideId) }).ToList(),
-            OnEnd = x.OnEnd?.Where(e => e != null).Select(e => e with { FormulaId = e.FormulaId ?? "", AskSideId = Blank(e.AskSideId) }).ToList(),
+            OnStart = (x.OnStart ?? new()).Where(e => e != null).Select(e => e with { FormulaId = e.FormulaId ?? "", AskSideId = Blank(e.AskSideId), AskSideFrom = Blank(e.AskSideFrom)?.Trim() }).ToList(),
+            OnEnd = x.OnEnd?.Where(e => e != null).Select(e => e with { FormulaId = e.FormulaId ?? "", AskSideId = Blank(e.AskSideId), AskSideFrom = Blank(e.AskSideFrom)?.Trim() }).ToList(),
             Reactors = CleanIds(x.Reactors),
             OnMove = (x.OnMove ?? new()).Where(e => e != null).Select(e => e with { FormulaId = e.FormulaId ?? "" }).ToList(),
             Warnings = (x.Warnings ?? new()).Where(w => w != null)

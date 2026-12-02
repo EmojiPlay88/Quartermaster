@@ -86,4 +86,78 @@ public class B20Tests
         Assert.Equal(new[] { 2, 4 }, groups[1].Indexes);
         Assert.Empty(SideFacts.AllianceGroups(new List<SideDef> { new() { Id = "x" } }));
     }
+
+    // ---- 78 / 79: asked side from a global, each unit's own side ----
+
+    private static RulesPack WithEntry(StartEntry e, string phaseId = "ph-dawn", bool end = false)
+    {
+        var p = Base();
+        return p with { Phases = p.Phases.Select(ph => ph.Id != phaseId ? ph : end ? ph with { OnEnd = new() { e } } : ph with { OnStart = new() { e } }).ToList() };
+    }
+
+    [Fact]
+    public void New_entry_fields_are_omitted_when_unset_and_round_trip()
+    {
+        var plain = System.Text.Json.JsonSerializer.Serialize(new StartEntry { FormulaId = "f-roll" }, RulesPackIo.JsonOptions);
+        Assert.DoesNotContain("askSideFrom", plain);
+        Assert.DoesNotContain("askOwner", plain);
+        var e = new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" };
+        var json = System.Text.Json.JsonSerializer.Serialize(e, RulesPackIo.JsonOptions);
+        Assert.Contains("\"askSideFrom\": \"p-lead\"", json);
+        Assert.Equal(e, System.Text.Json.JsonSerializer.Deserialize<StartEntry>(json, RulesPackIo.JsonOptions));
+        var o = new StartEntry { FormulaId = "f-roll", ForEach = ForEachMode.Units, AskOwner = true };
+        var ojson = System.Text.Json.JsonSerializer.Serialize(o, RulesPackIo.JsonOptions);
+        Assert.Contains("\"askOwner\": true", ojson);
+        Assert.Equal(o, System.Text.Json.JsonSerializer.Deserialize<StartEntry>(ojson, RulesPackIo.JsonOptions));
+    }
+
+    [Fact]
+    public void Blank_ask_side_from_loads_as_null()
+    {
+        var p = WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "  " });
+        var back = RulesPackIo.FromBytes(RulesPackIo.ToBytes(p));
+        Assert.Null(back.Phases[0].OnStart[0].AskSideFrom);
+    }
+
+    [Fact]
+    public void Ask_side_from_global_is_valid_in_a_sideless_once_entry()
+    {
+        var ok = Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" }));
+        Assert.DoesNotContain(ok, m => m.Contains("Dawn") && m.Contains("entry 1"));
+        var end = Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" }, end: true));
+        Assert.DoesNotContain(end, m => m.Contains("Dawn") && m.Contains("entry 1"));
+    }
+
+    [Fact]
+    public void Ask_side_from_reports_its_problems()
+    {
+        Assert.Contains("Phase \"Dawn\": start entry 1 asks the side given by \"p-none\", which is not a global property",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-none" })));
+        Assert.Contains("Phase \"Dawn\": start entry 1 asks the side given by \"p-str\", which is not a global property",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-str" })));
+        Assert.Contains("Phase \"Dawn\": start entry 1 asks a side in more than one way; keep one",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead", AskSideId = "north" })));
+        Assert.Contains("Phase \"Dawn\": start entry 1 asks a side, so it must run once, not for each unit",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead", ForEach = ForEachMode.Units })));
+        Assert.Contains("Phase \"March\": start entry 1 asks a side, but only a phase without a side may ask one",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead" }, "ph-march")));
+        Assert.Contains("Phase \"Dawn\": start entry 1 is sealed, so it asks every side; leave Asks side empty",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-lead", Sealed = true })));
+        var hidden = RulesValidator.Validate(WithEntry(new StartEntry { FormulaId = "f-roll", AskSideFrom = "p-secret" }));
+        Assert.Contains(hidden, i => i.Severity == RulesIssueSeverity.Warning
+            && i.Message == "Phase \"Dawn\": start entry 1 asks the side given by \"Secret\", which is not Public: every player learns its value from who is asked");
+    }
+
+    [Fact]
+    public void Ask_owner_is_valid_in_a_sideless_per_unit_entry_and_reports_its_problems()
+    {
+        var ok = Messages(WithEntry(new StartEntry { FormulaId = "f-roll", ForEach = ForEachMode.Units, AskOwner = true }, end: true));
+        Assert.DoesNotContain(ok, m => m.Contains("Dawn") && m.Contains("entry 1"));
+        Assert.Contains("Phase \"Dawn\": end entry 1 asks each unit's side, so it must run for each unit",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", AskOwner = true }, end: true)));
+        Assert.Contains("Phase \"March\": end entry 1 asks a side, but only a phase without a side may ask one",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", ForEach = ForEachMode.Units, AskOwner = true }, "ph-march", end: true)));
+        Assert.Contains("Phase \"Dawn\": end entry 1 asks a side in more than one way; keep one",
+            Messages(WithEntry(new StartEntry { FormulaId = "f-roll", ForEach = ForEachMode.Units, AskOwner = true, AskSideId = "north" }, end: true)));
+    }
 }
