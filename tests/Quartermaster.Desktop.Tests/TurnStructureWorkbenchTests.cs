@@ -333,6 +333,27 @@ public sealed class TurnStructureWorkbenchTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Schedule_then_run_column_writes_formula_list()
+    {
+        // B18 #111: Formula + Then run make formulaIds; clearing Then run goes back to one formulaId.
+        var s = Session();
+        var tab = ScheduleFor(s);
+        Assert.Equal("Then run", tab.Grid.HeaderText(9));
+        Click(tab.AddButton);
+        Pick(tab.Grid, 0, 6, "Daily water");
+        Type(tab.Grid, 0, 9, "Fuel for movement; Daily water");
+        var r = s.Rules!.Schedule!.Single();
+        Assert.Null(r.FormulaId);
+        Assert.Equal(new[] { "f-water", "f-fuel", "f-water" }, r.FormulaIds);
+        Assert.Equal("Daily water", tab.Grid.Cell(0, 6));
+        Assert.Equal("Fuel for movement; Daily water", tab.Grid.Cell(0, 9));
+        Pick(tab.Grid, 0, 6, "Fuel for movement");
+        Assert.Equal(new[] { "f-fuel", "f-fuel", "f-water" }, s.Rules.Schedule!.Single().FormulaIds);
+        Type(tab.Grid, 0, 9, "");
+        Assert.Equal(("f-fuel", (List<string>?)null), (s.Rules.Schedule!.Single().FormulaId, s.Rules.Schedule!.Single().FormulaIds));
+    }
+
+    [AvaloniaFact]
     public void Schedule_filter_error_shown()
     {
         var s = Session();

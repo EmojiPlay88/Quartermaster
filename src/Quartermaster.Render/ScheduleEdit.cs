@@ -22,10 +22,25 @@ public static class ScheduleEdit
         return pack with { Schedule = pack.Schedule.Select(r => r.Id == id ? Normalise(edit(r)) : r).ToList() };
     }
 
-    private static ScheduleRow Normalise(ScheduleRow r) => r with
+    /// <summary>
+    /// B18 #111: the row running <paramref name="ids"/> in order (blanks dropped): none clears both fields; one is stored as
+    /// <see cref="ScheduleRow.FormulaId"/> (as before B18, so the pack keeps its bytes); two or more as <see cref="ScheduleRow.FormulaIds"/>
+    /// only.
+    /// </summary>
+    public static ScheduleRow WithFormulas(ScheduleRow r, IEnumerable<string?> ids)
+    {
+        var list = ids.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()).ToList();
+        return list.Count switch
+        {
+            0 => r with { FormulaId = null, FormulaIds = null },
+            1 => r with { FormulaId = list[0], FormulaIds = null },
+            _ => r with { FormulaId = null, FormulaIds = list },
+        };
+    }
+
+    private static ScheduleRow Normalise(ScheduleRow r) => WithFormulas(r, r.RunFormulaIds()) with
     {
         ZoneMapId = string.IsNullOrWhiteSpace(r.ZoneMapId) ? null : r.ZoneMapId,
-        FormulaId = string.IsNullOrWhiteSpace(r.FormulaId) ? null : r.FormulaId,
         CheckFormulaId = string.IsNullOrWhiteSpace(r.CheckFormulaId) ? null : r.CheckFormulaId,
         Label = string.IsNullOrWhiteSpace(r.Label) ? null : r.Label,
     };

@@ -66,6 +66,11 @@ public sealed record PendingRun(string Id, string FormulaId, string FormulaName,
     /// null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, string>? SealedAnswer { get; init; }
+
+    /// <summary>B18 #111: a schedule run's formulas still to run, in order (formula ids; pack data, public): when the run is finished its
+    /// applied units are run through the first of them, carrying the rest. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? Then { get; init; }
 }
 
 /// <summary>

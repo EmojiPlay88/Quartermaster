@@ -12,7 +12,7 @@ namespace Quartermaster.Desktop.Workbench;
 
 /// <summary>
 /// Schedule editor of the rules workbench (B5 #72): the rows that bring counters in, take them out or return them on set turns, one grid row each
-/// (Turn, Stage, Phase, Action, Counters, Zone map, Formula, Label, Check (Leave)). Edits go through UpdateRules; the cells commit when their edit ends.
+/// (Turn, Stage, Phase, Action, Counters, Zone map, Formula, Label, Check (Leave), Then run). Edits go through UpdateRules; the cells commit when their edit ends.
 /// </summary>
 public sealed class ScheduleTab : UserControl
 {
@@ -36,8 +36,9 @@ public sealed class ScheduleTab : UserControl
             new EditColumn("Turn", Weight: 30), new EditColumn("Stage", Weight: 30), new EditColumn("Phase", EditColumnKind.Combo, Weight: 70),
             new EditColumn("Action", EditColumnKind.Combo, Weight: 50), new EditColumn("Counters", Weight: 110),
             new EditColumn("Zone map", EditColumnKind.Combo, Weight: 70), new EditColumn("Formula", EditColumnKind.Combo, Weight: 70), new EditColumn("Label", Weight: 80),
-            new EditColumn("Check (Leave)", EditColumnKind.Combo, Weight: 70)]);
+            new EditColumn("Check (Leave)", EditColumnKind.Combo, Weight: 70), new EditColumn("Then run", Weight: 90)]);
         _grid.SetHeaderToolTip(1, "Blank = any stage.");
+        _grid.SetHeaderToolTip(9, "More formulas run in order after Formula, names separated by ;. Each runs on the counters the one before applied.");
         _grid.SetHeaderToolTip(4, "A unit filter choosing the counters, for example Fuel > 0.");
         _grid.SetHeaderToolTip(8, "Leave rows: a formula whose precondition is checked on each counter before it leaves; a refused counter stays.");
 
@@ -105,6 +106,12 @@ public sealed class ScheduleTab : UserControl
     string FormulaText(string? id) =>
         string.IsNullOrEmpty(id) ? NoneText : _s.Rules?.Formulas.FirstOrDefault(f => f.Id == id)?.Name ?? MissingText;
 
+    /// <summary>B18 #111: the formulas after the first, by name (an unknown id as it is), separated by "; ".</summary>
+    string ThenText(ScheduleRow r) =>
+        string.Join(ThenSeparator + " ", r.RunFormulaIds().Skip(1).Select(id => _s.Rules?.Formulas.FirstOrDefault(f => f.Id == id)?.Name ?? id));
+
+    const char ThenSeparator = ';';
+
     void Reload()
     {
         var keep = Selected;
@@ -114,7 +121,8 @@ public sealed class ScheduleTab : UserControl
             rows.Add(new[]
             {
                 r.Turn.ToString(), r.Stage?.ToString() ?? AnyStage, PhaseText(r.PhaseId), ActionNames[(int)r.Action], r.Piece,
-                MapText(r.ZoneMapId), FormulaText(r.FormulaId), r.Label ?? "", FormulaText(r.CheckFormulaId),
+                MapText(r.ZoneMapId), FormulaText(r.RunFormulaIds().FirstOrDefault()), r.Label ?? "", FormulaText(r.CheckFormulaId),
+                ThenText(r),
             });
         _grid.SetRows(rows);
         var phases = pack?.Phases.Select(p => p.Name).ToList() ?? new List<string>();
@@ -133,7 +141,7 @@ public sealed class ScheduleTab : UserControl
             if (!string.IsNullOrWhiteSpace(r.ZoneMapId) && !m.Contains(MapText(r.ZoneMapId))) m.Add(MapText(r.ZoneMapId));
             _grid.SetCellItems(i, 5, m);
             var f = new List<string>(formulas);
-            if (FormulaText(r.FormulaId) == MissingText) f.Add(MissingText);
+            if (FormulaText(r.RunFormulaIds().FirstOrDefault()) == MissingText) f.Add(MissingText);
             _grid.SetCellItems(i, 6, f);
             var c = new List<string>(formulas);
             if (FormulaText(r.CheckFormulaId) == MissingText) c.Add(MissingText);
@@ -201,10 +209,16 @@ public sealed class ScheduleTab : UserControl
             case 6:
                 if (text == MissingText) return;
                 var formula = text == NoneText ? null : pack.Formulas.FirstOrDefault(f => f.Name == text)?.Id;
-                edit = r => r with { FormulaId = formula };
+                edit = r => ScheduleEdit.WithFormulas(r, r.RunFormulaIds().Skip(1).Prepend(formula));
                 break;
             case 7:
                 edit = r => r with { Label = text };
+                break;
+            case 9:
+                // Names (or ids) separated by ";"; an unknown name is kept as typed, and the validator reports it.
+                var then = text.Split(ThenSeparator).Select(x => x.Trim()).Where(x => x.Length > 0)
+                    .Select(x => pack.Formulas.FirstOrDefault(f => f.Name == x)?.Id ?? pack.Formulas.FirstOrDefault(f => f.Id == x)?.Id ?? x).ToList();
+                edit = r => ScheduleEdit.WithFormulas(r, then.Prepend(r.RunFormulaIds().FirstOrDefault()));
                 break;
             case 8:
                 if (text == MissingText) return;

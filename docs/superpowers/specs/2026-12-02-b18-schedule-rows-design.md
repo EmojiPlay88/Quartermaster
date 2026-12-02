@@ -79,9 +79,9 @@ actor's own list, which every player can already derive from `ScheduleDone` (pub
 
 ## Workbench
 
-The Schedule tab gets two columns after **Label**: **Then run** (formula names after the first, separated by `;`: with any, the row stores
-`formulaIds` = Formula + Then run and no `formulaId`; with none, the single `formulaId` as before) and **Check (Leave)** (a formula combo,
-`(none)` = no check). `ScheduleEdit` normalises: blank check → null; a list of one → `formulaId`.
+The Schedule tab gets two columns after **Label**: **Check (Leave)** (a formula combo, `(none)` = no check) and **Then run** (formula
+names after the first, separated by `;`: with any, the row stores `formulaIds` = Formula + Then run and no `formulaId`; with none, the
+single `formulaId` as before). Column indexes 0-7 are unchanged. `ScheduleEdit` normalises: blank check → null; a list of one → `formulaId`.
 
 ## Tests (headless)
 

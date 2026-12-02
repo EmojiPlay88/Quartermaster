@@ -137,6 +137,17 @@ public class TurnStructureEditTests
         pack = ScheduleEdit.Update(pack, "sched-1", r => r with { Piece = "Fuel > 0", ZoneMapId = " ", FormulaId = "", Label = "  ", Turn = 4, CheckFormulaId = " " });
         var r1 = pack.Schedule![0];
         Assert.Null(r1.CheckFormulaId);   // B18 #110
+        // B18 #111: a list of two or more is stored as formulaIds only; a list of one as formulaId; blanks dropped.
+        var two = ScheduleEdit.WithFormulas(r1 with { FormulaId = "x" }, new[] { "fa", " ", "fb" });
+        Assert.Null(two.FormulaId);
+        Assert.Equal(new[] { "fa", "fb" }, two.FormulaIds);
+        var one = ScheduleEdit.WithFormulas(two, new[] { "fa", "" });
+        Assert.Equal(("fa", (List<string>?)null), (one.FormulaId, one.FormulaIds));
+        var none = ScheduleEdit.WithFormulas(two, Array.Empty<string>());
+        Assert.Equal(((string?)null, (List<string>?)null), (none.FormulaId, none.FormulaIds));
+        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { FormulaId = "fz", FormulaIds = new() { "fa", " " } });
+        Assert.Equal(("fa", (List<string>?)null), (pack.Schedule![0].FormulaId, pack.Schedule![0].FormulaIds));   // the list wins
+        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { FormulaId = null, FormulaIds = null });
         Assert.Equal(4, r1.Turn);
         Assert.Null(r1.ZoneMapId);
         Assert.Null(r1.FormulaId);

@@ -90,4 +90,38 @@ public class B18ScheduleModelTests
             Warns(VRow() with { CheckFormulaId = "f1" }));
         Assert.Empty(Errs(VRow() with { ZoneMapId = null, CheckFormulaId = "f-ready" }));   // a deleting row may check
     }
+    // ---- #111 formula list ----
+
+    [Fact]
+    public void Formula_list_round_trips_cleaned_and_empty_becomes_null()
+    {
+        var p = Old() with { Schedule = new() { Old().Schedule![1] with { FormulaIds = new() { " f1 ", "", "f2", "f1" } } } };
+        var back = RoundTrip(p).Schedule![0];
+        Assert.Equal(new[] { "f1", "f2", "f1" }, back.FormulaIds);   // trimmed, blanks dropped, order and repeats kept
+        Assert.Contains("\"formulaIds\": [", PackJson(RulesPackIo.ToBytes(RoundTrip(p))));
+        var empty = Old() with { Schedule = new() { Old().Schedule![1] with { FormulaIds = new() { " ", "" } } } };
+        Assert.Null(RoundTrip(empty).Schedule![0].FormulaIds);
+        Assert.DoesNotContain("formulaIds", PackJson(RulesPackIo.ToBytes(RoundTrip(empty))));
+    }
+
+    [Fact]
+    public void Run_formula_ids_list_wins_then_single()
+    {
+        var r = new ScheduleRow { Id = "r" };
+        Assert.Empty(r.RunFormulaIds());
+        Assert.Equal(new[] { "f1" }, (r with { FormulaId = "f1" }).RunFormulaIds());
+        Assert.Equal(new[] { "f2", "f3" }, (r with { FormulaId = "f1", FormulaIds = new() { "f2", " ", "f3" } }).RunFormulaIds());
+        Assert.Equal(new[] { "f1" }, (r with { FormulaId = "f1", FormulaIds = new() { " " } }).RunFormulaIds());
+    }
+
+    [Fact]
+    public void Validator_formula_list()
+    {
+        Assert.Empty(Issues(VRow() with { FormulaIds = new() { "f1", "f-ready" } }));
+        Assert.Contains("Schedule row 1: formula \"zz\" does not exist", Errs(VRow() with { FormulaIds = new() { "f1", "zz" } }));
+        Assert.Contains("Schedule row 1: has both a formula and a formula list; the list is used",
+            Errs(VRow() with { FormulaId = "f1", FormulaIds = new() { "f1", "f-ready" } }));
+        Assert.Contains("Schedule row 1: deletes its counters, so it cannot run a formula on them; give it a zone map",
+            Errs(VRow() with { ZoneMapId = null, FormulaIds = new() { "f1" } }));
+    }
 }

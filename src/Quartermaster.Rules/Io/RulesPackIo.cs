@@ -269,7 +269,7 @@ public static class RulesPackIo
         Alerts = (p.Alerts ?? new()).Where(x => x != null)
             .Select(x => x with { Name = x.Name ?? "", Condition = x.Condition ?? "", Message = x.Message ?? "", RuleRefId = Blank(x.RuleRefId) }).ToList(),
         Sides = (p.Sides ?? new()).Where(x => x != null).Select(x => x with { Name = x.Name ?? "", FormerIds = CleanIds(x.FormerIds), AllianceId = Blank(x.AllianceId)?.Trim() }).ToList(),
-        Schedule = (p.Schedule ?? new()).Where(x => x != null).Select(x => x with { Id = x.Id ?? "", PhaseId = x.PhaseId ?? "", Piece = x.Piece ?? "", ZoneMapId = Blank(x.ZoneMapId), FormulaId = Blank(x.FormulaId), CheckFormulaId = Blank(x.CheckFormulaId), Label = Blank(x.Label) }).ToList() is { Count: > 0 } sched ? sched : null,
+        Schedule = (p.Schedule ?? new()).Where(x => x != null).Select(x => x with { Id = x.Id ?? "", PhaseId = x.PhaseId ?? "", Piece = x.Piece ?? "", ZoneMapId = Blank(x.ZoneMapId), FormulaId = Blank(x.FormulaId), CheckFormulaId = Blank(x.CheckFormulaId), FormulaIds = ScheduleFormulaIds(x.FormulaIds), Label = Blank(x.Label) }).ToList() is { Count: > 0 } sched ? sched : null,
         Victory = (p.Victory ?? new()).Where(x => x != null).Select(x => x with { Id = x.Id ?? "", Condition = x.Condition ?? "", SideId = Blank(x.SideId), Message = Blank(x.Message), PhaseIds = CleanIds(x.PhaseIds) }).ToList() is { Count: > 0 } vic ? vic : null,
         Blocks = (p.Blocks ?? new()).Where(x => x != null)
             .Select(x => x with { FirstPhaseId = x.FirstPhaseId ?? "", LastPhaseId = x.LastPhaseId ?? "", Label = x.Label ?? "" }).ToList(),
@@ -313,6 +313,10 @@ public static class RulesPackIo
     };
 
     private static string? Blank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
+
+    /// <summary>B18 #111: a schedule row's formula list trimmed, blanks dropped (order and repeats kept); null when none is left.</summary>
+    private static List<string>? ScheduleFormulaIds(List<string>? ids) =>
+        (ids ?? new()).Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToList() is { Count: > 0 } l ? l : null;
 
     /// <summary>Trimmed, distinct, non-blank ids; null when none are left.</summary>
     private static List<string>? CleanIds(List<string>? ids) =>

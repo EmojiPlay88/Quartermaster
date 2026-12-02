@@ -325,6 +325,18 @@ public class ScheduleDueTests
     }
 
     [Fact]
+    public void PendingRun_then_omitted_when_null_and_round_trips()
+    {
+        // B18 #111: the formulas a schedule run still has to run.
+        var run = new PendingRun("r1", "f1", "Muster", "schedule", new[] { new PendingUnit("a", "Barge", null, false) }, false);
+        Assert.DoesNotContain("then", JsonSerializer.Serialize(run, QuartermasterJson.Options));
+        var chained = run with { Then = new[] { "f2", "f3" } };
+        var json = JsonSerializer.Serialize(chained, QuartermasterJson.Options);
+        Assert.Contains("\"then\":[\"f2\",\"f3\"]", json);
+        Assert.Equal(new[] { "f2", "f3" }, JsonSerializer.Deserialize<PendingRun>(json, QuartermasterJson.Options)!.Then);
+    }
+
+    [Fact]
     public void ScheduleDone_omitted_when_null()
     {
         var pk = Pack(Row("r1", 3, "NS"));

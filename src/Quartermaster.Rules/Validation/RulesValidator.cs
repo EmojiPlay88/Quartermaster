@@ -1130,9 +1130,12 @@ public static class RulesValidator
                 if (row.Action != ScheduleAction.Leave && string.IsNullOrEmpty(row.ZoneMapId)) Err($"{who}: needs a zone map to arrive from");
                 if (!string.IsNullOrEmpty(row.ZoneMapId) && (_module is { } zm ? MapRefs.Find(zm.Maps, row.ZoneMapId) is null : knownMapIds != null && !knownMapIds.Contains(row.ZoneMapId!.Trim())))
                     Err($"{who}: zone map \"{row.ZoneMapId}\" was not found in the module");
-                if (!string.IsNullOrEmpty(row.FormulaId) && pack.ById<FormulaDef>(row.FormulaId!) is null)
-                    Err($"{who}: formula \"{row.FormulaId}\" does not exist");
-                if (row.Action == ScheduleAction.Leave && string.IsNullOrEmpty(row.ZoneMapId) && !string.IsNullOrEmpty(row.FormulaId))
+                var runs = row.RunFormulaIds();
+                foreach (var fid in runs.Distinct(StringComparer.Ordinal))
+                    if (pack.ById<FormulaDef>(fid) is null) Err($"{who}: formula \"{fid}\" does not exist");
+                if (!string.IsNullOrEmpty(row.FormulaId) && row.FormulaIds is { Count: > 0 } && row.FormulaIds.Any(x => !string.IsNullOrWhiteSpace(x)))
+                    Err($"{who}: has both a formula and a formula list; the list is used");
+                if (row.Action == ScheduleAction.Leave && string.IsNullOrEmpty(row.ZoneMapId) && runs.Count > 0)
                     Err($"{who}: deletes its counters, so it cannot run a formula on them; give it a zone map");
                 if (!string.IsNullOrEmpty(row.CheckFormulaId))
                 {

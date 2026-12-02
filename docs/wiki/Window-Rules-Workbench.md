@@ -131,7 +131,7 @@ On the right, for the selected phase:
 
 There is no screenshot of this tab yet.
 
-A grid of reinforcement and withdrawal rows, with **Add**, **Remove**, **Move Up** and **Move Down**. The columns are **Turn**, **Stage** (blank = any stage), **Phase**, **Action** (Arrive, Leave or Return), **Counters** (a unit filter, for example `startswith(name(), "Relief barge")`), **Zone map** (where arrivals wait, or where withdrawals go; blank on a Leave row deletes the counters), **Formula** (run on each counter when the row is placed or withdrawn), **Label** and **Check (Leave)** (a formula whose precondition is checked on each counter of a Leave row before it leaves; a refused counter stays). A box under the grid lists the problems with the rows. See [Reinforcements and withdrawals](Making-a-Rules-Pack#reinforcements-and-withdrawals).
+A grid of reinforcement and withdrawal rows, with **Add**, **Remove**, **Move Up** and **Move Down**. The columns are **Turn**, **Stage** (blank = any stage), **Phase**, **Action** (Arrive, Leave or Return), **Counters** (a unit filter, for example `startswith(name(), "Relief barge")`), **Zone map** (where arrivals wait, or where withdrawals go; blank on a Leave row deletes the counters), **Formula** (run on each counter when the row is placed or withdrawn), **Label** and **Check (Leave)** (a formula whose precondition is checked on each counter of a Leave row before it leaves; a refused counter stays) and **Then run** (more formulas run in order after **Formula**, names separated by `;`). A box under the grid lists the problems with the rows. See [Reinforcements and withdrawals](Making-a-Rules-Pack#reinforcements-and-withdrawals).
 
 ## End of game tab
 
