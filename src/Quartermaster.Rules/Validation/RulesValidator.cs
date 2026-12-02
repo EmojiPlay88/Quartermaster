@@ -297,6 +297,22 @@ public static class RulesValidator
         }
         foreach (var u in FilterRefProblems(p.DefaultWhen!, pack)) Err($"Property \"{p.Name}\": \"default when\" {u}");
         foreach (var fn in StartingValueCalls(Parser.Parse(p.DefaultWhen!))) Err($"Property \"{p.Name}\": {fn}() is not available in a \"default when\" condition");
+        // review I1: a computed property the condition reads is worked out at seeding too (directly or through another computed property)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        Follow(Parser.Parse(p.DefaultWhen!));
+        void Follow(AstExpr e)
+        {
+            foreach (var v in Parser.Variables(e))
+            {
+                if (pack.PropertyByName(v) is not { } q || !PropertyFacts.IsComputed(q) || !seen.Add(q.Id)) continue;
+                AstExpr qe;
+                try { qe = Parser.Parse(q.Expr!); }
+                catch (ParseError) { continue; }   // reported on that property
+                foreach (var fn in StartingValueCalls(qe))
+                    Err($"Property \"{p.Name}\": \"default when\" reads computed property \"{q.Name}\", which uses {fn}(); that is not available in a \"default when\" condition");
+                Follow(qe);
+            }
+        }
         if (p.Visibility == Visibility.Public && PropertyFacts.ReadsHidden(pack, p with { Id = p.Id + "#default-when", Expr = p.DefaultWhen }))
             Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name,
                 $"Property \"{p.Name}\" is Public but its \"default when\" reads values another side may not see; other players learn when it holds");

@@ -130,4 +130,19 @@ public class B17EffectWhenTests
         Assert.Single(Run(s, Pack("1", When(EffectFx.Remove(), "T == 3"))).Effects);
         Assert.NotNull(Run(s, Pack("1", When(EffectFx.Remove(), "lookup(Nowhere, 1) == 1"))).Error);
     }
+
+    [Fact]
+    public void Drawn_counter_condition_error_names_no_share()
+    {
+        // review M1: a When on a drawn counter reads that counter's share; its error must be the neutral text, as the effect's own is
+        var remove = new FormulaOutput { Target = OutputTarget.Piece, PieceVariable = "Hits", Action = OutputAction.Remove, When = "lookup(Nowhere, Hits) > 0" };
+        var pack = DrawFx.Pack(DrawFx.Battery(outputs: new[] { remove, DrawFx.Losses() }));
+        var t = DrawFx.Run(DrawFx.State(), pack, DrawFx.Request(pins: DrawFx.Pins(1, 4, 4)));
+        Assert.Equal("Formula \"Shore battery\": output 1 cannot act on one of the drawn counters", t.Error);
+        // a When that holds acts on each drawn counter
+        var ok = DrawFx.Run(DrawFx.State(), DrawFx.Pack(DrawFx.Battery(outputs: new[] { remove with { When = "Hits > 1" }, DrawFx.Losses() })),
+            DrawFx.Request(pins: DrawFx.Pins(1, 4, 4)));
+        Assert.Null(ok.Error);
+        Assert.Equal(new[] { "b4" }, ok.Effects.Select(e => e.PieceId));   // b1 drew 1, b4 drew 2
+    }
 }

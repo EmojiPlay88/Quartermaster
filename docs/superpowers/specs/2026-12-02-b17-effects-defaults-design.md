@@ -12,8 +12,13 @@ resolved in three steps, the first that finds a layer wins:
 3. else, when the text is `#N` (N a whole number from 1), the **Nth layer** of the counter, counting Layer traits only, in the order
    VASSAL's piece editor lists the traits (top to bottom; a prototype's layers count where the prototype sits).
 Why this shape rather than a separate `LayerDescription` field: one field keeps every place that takes a layer (the output, `layer()`,
-the draw-filter check) unchanged, and because a name always wins, no existing reference changes meaning: a layer literally named
-`#1` or `Levels` is still found by its name first. `#` plus digits is never produced by the validator's own messages for a named layer.
+the draw-filter check) unchanged, and because a name always wins, a reference that found a layer by name keeps its meaning: a layer
+literally named `#1` or `Levels` is still found by its name first. `#` plus digits is never produced by the validator's own messages for a
+named layer.
+- Fallback (review M5): a reference that found **nothing** by name before (a missing value, so a filter or applies-to was false there) now
+  finds a layer whose description is that text, so such a filter or applies-to may start matching counters with that description. When
+  several layers of one counter share the description, the first in the type string (outermost, i.e. the editor's *last*) is used; `#N`
+  counts in the editor's order.
 - Messages and the working name the layer by its name, else its description, else `#N` (`Levels of Blue Fort = 2`).
 - Validator: with the module, a SetLayer output's layer and every `layer("...")` of a formula that no counter of the module (palette
   entries, prototypes expanded) has is a warning: `output 2: no counter in the module has layer "Levels"` (named layers are checked the
@@ -26,9 +31,12 @@ the draw-filter check) unchanged, and because a name always wins, no existing re
 cannot carry them; a precondition would also refuse the value writes.
 **Design (decided).** Optional `FormulaOutput.When` (text, omitted when null) on an effect output: Place, Remove, SetLayer, SetMask
 and Reveal (a Write is refused by the validator: its value already follows the formula). It reads the formula's variables (as the run
-bound them, before the run) and the new function `result()`, the formula's result, which exists only in an output's When. It is
-evaluated once the value writes are worked out (so a failing write still refuses the whole run first) and before the effect's own
-value: true (as an "Only when" reads it) does the effect as today; false skips it.
+bound them, before the run) and the new function `result()`, the formula's result, which exists only in an output's When. Order
+(as built, review M2): a Place's When is worked out first, with the placement (before any write); every other effect's When is worked
+out in output order, interleaved with the writes, just before that effect's own value. So when a When fails before a later write that
+also fails, the run reports the When's error; a run that succeeds behaves the same either way. True (as an "Only when" reads it) does
+the effect as today; false skips it. On a drawn counter an error in the When is the neutral `cannot act on one of the drawn counters`
+(review M1).
 - A skipped effect does nothing: no command, no value worked out (its value expression is never evaluated, so it cannot fail), and,
   for a skipped Place, the outputs on the placed counter do nothing either. It is logged as skipped: the run's working (the acting
   side's line, the dialog) gets the part `{action} {target}: skipped`, the target named as the acting player sees it (`Unknown piece`
@@ -90,11 +98,16 @@ DefaultWhen and only a Default is seeded too (it stores its Default then).
   not dice(), holder(), runs(), piece sums, `hex()` or `distance()`): seeding is deterministic and never reads another side's values.
 - Hidden information: a Public property whose DefaultWhen reads a value another side may not see would tell that side when it became
   true: validator warning `Property "{p}" is Public but its "default when" reads values another side may not see`.
-- Validator: only on a stored piece property (not computed, not keyed, not holder-only); it must parse and name known properties.
+- Validator: only on a stored piece property (not computed, not keyed, not holder-only); it must parse and name known properties. The
+  computed properties it reads are followed (transitively): one that uses a function not available at seeding is an error
+  `Property "{p}": "default when" reads computed property "{q}", which uses {fn}(); that is not available in a "default when" condition`.
+- A condition that fails with a missing value is false, quietly (tried again after the next action); any other error is false with a
+  "rules" warning once per property: `Property '{p}': the "default when" condition could not be worked out: {error}` (review I1).
 - Workbench: a "Default when" column, last in the property grid (after "Resets to") so the older columns keep their places.
 
 ## Compatibility
 `CurrentFormat` stays 4; the new fields (`FormulaOutput.When`, `FormulaDef.OnCounterMenu`, `PropertyDef.DefaultWhen`) are omitted when
 null or false, so old packs load and save byte-identical (same bytes and SHA-256). Packs not using them run exactly as before; the only
 behaviour change for an old pack is 94 (a guest's own computed values no longer wait on unset Private values of held pieces) and 81's
-new warnings for layer names no counter of the module has.
+new warnings for layer names no counter of the module has. 81 also adds a fallback: a layer reference that found nothing by name may now
+find a layer by its description (see 81, review M5).

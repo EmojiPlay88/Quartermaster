@@ -119,15 +119,23 @@ public sealed class GameSession
     void EndScope()
     {
         if (--_scopeDepth > 0) return;
-        if (_scopeActionOpen)
+        // review M7: the action closes and the scope resets even when the closing step throws (the error then reaches the caller)
+        try
         {
-            var closing = RunClosing();
-            CloseAction();
-            if (closing != null) Notify(closing);
+            if (_scopeActionOpen)
+            {
+                GameCommand? closing = null;
+                try { closing = RunClosing(); }
+                finally { CloseAction(); }
+                if (closing != null) Notify(closing);
+            }
         }
-        _scopeLabel = null;
-        _scopeActionOpen = false;
-        _scopeSettle = false;
+        finally
+        {
+            _scopeLabel = null;
+            _scopeActionOpen = false;
+            _scopeSettle = false;
+        }
     }
 
     /// <summary>
@@ -181,8 +189,15 @@ public sealed class GameSession
         _log.Add(c);
         NoteCheckpoint(c);
         GameCommand? closing = null;
-        if (oneShot) { closing = RunClosing(); CloseAction(); }
-        Notify(c);
+        try
+        {
+            if (oneShot)
+            {
+                try { closing = RunClosing(); }
+                finally { CloseAction(); }   // review M7: never left half-closed
+            }
+        }
+        finally { Notify(c); }   // the command is applied and logged: listeners hear of it whatever the closing step did
         if (closing != null) Notify(closing);
     }
 

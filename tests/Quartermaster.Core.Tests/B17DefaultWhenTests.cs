@@ -128,4 +128,66 @@ public class B17DefaultWhenTests
         Assert.Null(V(plain.State, "u2", "chart"));
         Assert.Single(plain.Log);
     }
+
+    [Fact]
+    public void A_failing_hook_leaves_no_half_closed_action()
+    {
+        // review M7: the scope is closed whatever the closing step does
+        var g = new GameSession(State(), "sha");
+        g.ActionClosing = _ => throw new InvalidOperationException("boom");
+        var changed = new List<GameCommand>();
+        g.Changed += changed.Add;
+        var scope = g.BeginAction("one");
+        g.Execute(InPlay("u2"));
+        Assert.Throws<InvalidOperationException>(() => scope.Dispose());
+        Assert.False(g.InAction);
+        Assert.Single(g.Actions);
+        Assert.Throws<InvalidOperationException>(() => g.Execute(InPlay("u1")));   // one-shot: same
+        Assert.False(g.InAction);
+        Assert.Equal(2, g.Actions.Count);
+        Assert.Equal(2, changed.Count);   // listeners still hear of both commands
+        g.ActionClosing = null;
+        g.Undo();
+        g.Undo();
+        Assert.Empty(g.Log);
+    }
+
+    [Fact]
+    public void A_failing_condition_warns_once_and_a_missing_value_stays_quiet()
+    {
+        // review I1: an error other than a missing value is reported once per property, as a failing starting value is
+        var pack = Pack();
+        pack.Properties.Add(new PropertyDef { Id = "bad", Name = "Broken", Scope = PropertyScope.Pieces, Default = 1, DefaultWhen = "lookup(Nowhere, 1) == 1" });
+        pack.Properties.Add(new PropertyDef { Id = "boat", Name = "Boat drill", Scope = PropertyScope.Pieces, Default = 1, DefaultWhen = "marker(\"Kind\") == \"Boat\"" });
+        var log = new DiagnosticLog();
+        var s = State();
+        LedgerSeeder.BuildWhenSeeds(s, pack, null, log);
+        LedgerSeeder.BuildWhenSeeds(s, pack, null, log);
+        LedgerSeeder.BuildSeeds(s, pack, _ => true, null, log);
+        var w = Assert.Single(log.Items);
+        Assert.Equal(DiagnosticSeverity.Warning, w.Severity);
+        Assert.Equal("rules", w.Category);
+        Assert.Equal("Property 'Broken': the \"default when\" condition could not be worked out: No table named 'Nowhere'", w.Message);
+        Assert.Null(V(s, "u1", "bad"));
+        Assert.Null(V(s, "u1", "boat"));
+    }
+
+    [Fact]
+    public void The_action_end_scan_is_cheap()
+    {
+        // review M4: about 1300 counters and many properties, two with a condition: the per-action scan stays well under a frame budget
+        var pack = Pack();
+        for (var i = 0; i < 150; i++) pack.Properties.Add(new PropertyDef { Id = "x" + i, Name = "Extra" + i, Scope = PropertyScope.Pieces, Default = i });
+        var s = new GameState { GameId = "g" };
+        for (var i = 0; i < 1300; i++)
+            s.Pieces["u" + i] = new PieceInstance { Id = "u" + i, TypeString = "piece;;;unit.svg;Rifles " + i, MapId = "Main Map", Pos = new PointD(60, 40), TraitStates = new() { "" } };
+        Assert.Null(LedgerSeeder.BuildWhenSeeds(s, pack, null));   // warm-up: nothing is due (InPlay unset everywhere)
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        for (var k = 0; k < 10; k++) Assert.Null(LedgerSeeder.BuildWhenSeeds(s, pack, null));
+        sw.Stop();
+        Assert.True(sw.ElapsedMilliseconds < 1500, $"10 scans took {sw.ElapsedMilliseconds} ms");
+        s.Ledgers[LedgerKey.Piece("u7")] = new() { ["inplay"] = 1 };
+        var seed = LedgerSeeder.BuildWhenSeeds(s, pack, null);
+        Assert.Equal(new[] { ("chart", 8.0), ("drill", 3.0) }, seed!.Seeds.Select(x => (x.PropertyId, x.Value)).ToArray());
+    }
 }

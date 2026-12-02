@@ -83,4 +83,17 @@ public class B17DefaultWhenRulesTests
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Computed_properties_it_reads_are_followed()
+    {
+        // review I1: a computed property the condition reads is worked out at seeding too, where hex() and the piece sums are not available
+        var inRange = new PropertyDef { Id = "range", Name = "InRange", Scope = PropertyScope.Pieces, Expr = "hex() == \"0612\"", Visibility = Visibility.Public };
+        var near = new PropertyDef { Id = "near", Name = "Near", Scope = PropertyScope.Pieces, Expr = "InRange + countof(\"InPlay == 1\")", Visibility = Visibility.Public };
+        var errors = Of(Pack(null, inRange, near, Charted("Near == 1")), RulesIssueSeverity.Error);
+        Assert.Contains("Property \"Charted\": \"default when\" reads computed property \"Near\", which uses countof(); that is not available in a \"default when\" condition", errors);
+        Assert.Contains("Property \"Charted\": \"default when\" reads computed property \"InRange\", which uses hex(); that is not available in a \"default when\" condition", errors);
+        var fine = new PropertyDef { Id = "twice", Name = "Twice", Scope = PropertyScope.Pieces, Expr = "InPlay * 2", Visibility = Visibility.Public };
+        Assert.Empty(Issues(Pack(null, fine, Charted("Twice == 2"))));
+    }
 }

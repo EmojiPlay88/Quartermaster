@@ -561,7 +561,14 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             var o = formula.Outputs[oi];
             run.Share = share;
             if (share == null && SkippedTarget(o)) continue;
-            if (o.Action != OutputAction.Place && Skips(o))
+            bool skip;
+            // review M1: a drawn counter's condition reads its share, so its error is the neutral text too (B9 final review I1)
+            try { skip = o.Action != OutputAction.Place && Skips(o); }
+            catch (EvalError ex) when (share != null)
+            {
+                throw new EvalError(OutputError(oi, " cannot act on one of the drawn counters")) { HiddenData = ex.HiddenData, MissingValue = ex.MissingValue };
+            }
+            if (skip)
             {
                 if (share != null) continue;   // a drawn counter's part is never shown (B9 #55)
                 skippedParts.Add(o.Action switch
