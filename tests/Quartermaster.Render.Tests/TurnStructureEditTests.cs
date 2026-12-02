@@ -134,8 +134,22 @@ public class TurnStructureEditTests
         pack = ScheduleEdit.Add(pack, 1);
         Assert.Equal(new[] { "sched-1", "sched-2" }, pack.Schedule!.Select(r => r.Id));
         Assert.Equal("p1", pack.Schedule![0].PhaseId);
-        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { Piece = "Fuel > 0", ZoneMapId = " ", FormulaId = "", Label = "  ", Turn = 4 });
+        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { Piece = "Fuel > 0", ZoneMapId = " ", FormulaId = "", Label = "  ", Turn = 4, CheckFormulaId = " " });
         var r1 = pack.Schedule![0];
+        Assert.Null(r1.CheckFormulaId);   // B18 #110
+        // B18 #111: a list of two or more is stored as formulaIds only; a list of one as formulaId; blanks dropped.
+        var two = ScheduleEdit.WithFormulas(r1 with { FormulaId = "x" }, new[] { "fa", " ", "fb" });
+        Assert.Null(two.FormulaId);
+        Assert.Equal(new[] { "fa", "fb" }, two.FormulaIds);
+        var one = ScheduleEdit.WithFormulas(two, new[] { "fa", "" });
+        Assert.Equal(("fa", (List<string>?)null), (one.FormulaId, one.FormulaIds));
+        var none = ScheduleEdit.WithFormulas(two, Array.Empty<string>());
+        Assert.Equal(((string?)null, (List<string>?)null), (none.FormulaId, none.FormulaIds));
+        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { FormulaId = "fz", FormulaIds = new() { "fa", " " } });
+        // Review M2: a row with both set keeps both (the validator reports it); only a Formula or Then run edit rewrites them.
+        Assert.Equal("fz", pack.Schedule![0].FormulaId);
+        Assert.Equal(new[] { "fa" }, pack.Schedule![0].FormulaIds);
+        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { FormulaId = null, FormulaIds = null });
         Assert.Equal(4, r1.Turn);
         Assert.Null(r1.ZoneMapId);
         Assert.Null(r1.FormulaId);

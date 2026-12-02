@@ -76,6 +76,25 @@ public interface IActionPort
     string? ActOnSchedule(string rowId) => IntentExecutor.NotUnderstoodText;
 
     /// <summary>
+    /// B18 #109: Dismiss a due row (marks it done; no counter touched, no formula run). Null when done (a remote port: when sent), else the
+    /// refusal. The default (a port written before B18) refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.
+    /// </summary>
+    string? DismissSchedule(string rowId) => IntentExecutor.NotUnderstoodText;
+
+    /// <summary>
+    /// B18 #109: Dismiss every overdue row of the player's due list in one action. Null when done (a remote port: when sent), else the
+    /// refusal. The default (a port written before B18) refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.
+    /// </summary>
+    string? DismissOverdue() => IntentExecutor.NotUnderstoodText;
+
+    /// <summary>
+    /// B18 review I2: the host's catch-up: marks every schedule row before this position done, whoever's counters it names. Host and local
+    /// games only (a remote port refuses with <see cref="IntentExecutor.HostOnlyText"/>). Null when done, else the refusal. The default (a
+    /// port written before B18) refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.
+    /// </summary>
+    string? MarkEarlierScheduleDone() => IntentExecutor.NotUnderstoodText;
+
+    /// <summary>
     /// B12 #114: answers the confirm before a game end: <paramref name="end"/> true ends the game with the pending result (the reveal), false
     /// cancels it (undoes the step that proposed it). Null when done (a remote port: when sent; the host's refusal comes as a notice), else
     /// the refusal. The default (a port written before B12) refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.

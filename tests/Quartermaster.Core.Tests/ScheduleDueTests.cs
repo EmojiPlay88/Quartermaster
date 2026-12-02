@@ -301,6 +301,42 @@ public class ScheduleDueTests
     }
 
     [Fact]
+    public void MarkScheduledRows_adds_new_ids_and_logs_once()
+    {
+        // B18 #109: the bulk dismiss: every id not done yet, in order, one line; nothing new = no line.
+        var pk = Pack(Row("r1", 3, "NS"), Row("r2", 3, "NS"), Row("r3", 3, "NS"));
+        var s = Board(pk, P(pk, 3, 1, "NS"));
+        s.Apply(new MarkScheduled("r2", "Schedule: r2"));
+        var before = s.Log.Count;
+        s.Apply(new MarkScheduledRows(new[] { "r1", "r2", " ", null!, "r3", "r1" }, "Schedule: 2 overdue rows dismissed", Who: "Ann"));
+        Assert.Equal(new[] { "r2", "r1", "r3" }, s.ScheduleDone);
+        var line = Assert.Single(s.Log.Skip(before));
+        Assert.Equal((LogKind.Turn, "Schedule: 2 overdue rows dismissed", "Ann"), (line.Kind, line.Text, line.Who));
+        s.Apply(new MarkScheduledRows(new[] { "r1", "r3" }, "again"));
+        s.Apply(new MarkScheduledRows(null!, "none"));
+        Assert.Single(s.Log.Skip(before));
+        Assert.Empty(ScheduleDue.For(pk, s, Model, null));
+
+        GameCommand c = new MarkScheduledRows(new[] { "r1", "r3" }, "t");
+        var json = JsonSerializer.Serialize(c, QuartermasterJson.Options);
+        Assert.Contains("\"$t\":\"markScheduledRows\"", json);
+        var back = Assert.IsType<MarkScheduledRows>(JsonSerializer.Deserialize<GameCommand>(json, QuartermasterJson.Options));
+        Assert.Equal(new[] { "r1", "r3" }, back.RowIds);
+    }
+
+    [Fact]
+    public void PendingRun_then_omitted_when_null_and_round_trips()
+    {
+        // B18 #111: the formulas a schedule run still has to run.
+        var run = new PendingRun("r1", "f1", "Muster", "schedule", new[] { new PendingUnit("a", "Barge", null, false) }, false);
+        Assert.DoesNotContain("then", JsonSerializer.Serialize(run, QuartermasterJson.Options));
+        var chained = run with { Then = new[] { "f2", "f3" } };
+        var json = JsonSerializer.Serialize(chained, QuartermasterJson.Options);
+        Assert.Contains("\"then\":[\"f2\",\"f3\"]", json);
+        Assert.Equal(new[] { "f2", "f3" }, JsonSerializer.Deserialize<PendingRun>(json, QuartermasterJson.Options)!.Then);
+    }
+
+    [Fact]
     public void ScheduleDone_omitted_when_null()
     {
         var pk = Pack(Row("r1", 3, "NS"));

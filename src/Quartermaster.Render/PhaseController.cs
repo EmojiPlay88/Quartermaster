@@ -496,6 +496,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                 SetNotice(relocated);
                 LogNotRun(from, cur);
                 LogDiscarded(from);
+                LogChainsNotRun();
                 if (Decides && GameEnd.Reached(pack, cur, step.To))
                 {
                     // The last turn (or stage) has been played: the game ends in this press's action, every victory condition checked
@@ -605,29 +606,203 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             return ScheduleRefusedText;
         var row = due.Row;
         var leave = row.Action == ScheduleAction.Leave;
-        MovePieces? move = null;
+        (string MapId, PointD Pos)? to = null;
         if (leave && !string.IsNullOrWhiteSpace(row.ZoneMapId))
         {
             if (ScheduleDue.ZoneMap(s.Model, row.ZoneMapId) is not { Boards.Count: > 0 } map) return ScheduleRefusedText;   // the validator reports it
             var board = map.Boards[0];
-            move = new MovePieces(due.PieceIds.ToList(), map.Id, new PointD(board.Offset.X + board.Width / 2.0, board.Offset.Y + board.Height / 2.0), null);
+            to = (map.Id, new PointD(board.Offset.X + board.Width / 2.0, board.Offset.Y + board.Height / 2.0));
         }
         var queued = new List<PendingRun>();
         using (g.BeginAction(due.Label))
         {
-            if (move != null) Exec(move);   // straight to the game: a schedule move fires no OnMove entries
-            else if (leave) foreach (var id in due.PieceIds) Exec(new RemovePiece(id));
+            // B18 #110: a Leave row's check runs before the move; a counter it refuses or cannot decide stays where it is.
+            var ids = leave ? Checked(phase, row, due.PieceIds) : due.PieceIds.ToList();
+            if (to is { } z && ids.Count > 0) Exec(new MovePieces(ids, z.MapId, z.Pos, null));   // straight to the game: a schedule move fires no OnMove entries
+            else if (leave && to == null) foreach (var id in ids) Exec(new RemovePiece(id));
             Exec(new MarkScheduled(row.Id, "Schedule: " + due.Label));
             // A deleting row has no counters left to run a formula on (the validator refuses that combination).
-            if (!string.IsNullOrWhiteSpace(row.FormulaId) && !(leave && move == null) && FindFormula(phase, row.FormulaId) is { } f)
+            if (row.RunFormulaIds() is { Count: > 0 } formulas && !(leave && to == null))
             {
-                var units = due.PieceIds.Where(g.State.Pieces.ContainsKey)
+                var units = ids.Where(g.State.Pieces.ContainsKey)
                     .Select(id => new Unit(id, PieceInfo.Name(g.State.Pieces[id]), null)).ToList();
-                Apply(f, "schedule", units, queued);
+                RunChain(phase.Name, formulas, units, queued, row.Id);   // B18 #111: each formula after the previous one applied
             }
         }
         RaiseQueued(queued);
         return null;
+    }
+
+    /// <summary>
+    /// B18 #111: runs a schedule row's formulas in order as schedule runs (<see cref="Apply"/>): the units each one applies go on to the next.
+    /// A unit refused or failed by one is not run through the rest. A unit left waiting (Semi-automatic and Hardcore: every unit; Fully
+    /// automatic: one that needs an input) is queued with the formulas still to run (<see cref="PendingRun.Then"/>) and the row's id; review
+    /// I1: each such unit goes on by itself as soon as it is applied (<see cref="ContinueChain"/>). A missing formula stops the chain for
+    /// every unit (a later one may read its writes).
+    /// </summary>
+    private void RunChain(string where, IReadOnlyList<string> formulas, List<Unit> units, List<PendingRun> queued, string? rowId)
+    {
+        for (var k = 0; k < formulas.Count && units.Count > 0; k++)
+        {
+            if (FindFormula(where, formulas[k]) is not { } f) return;
+            var applied = new List<Unit>();
+            var rest = formulas.Skip(k + 1).ToList();
+            Apply(f, "schedule", units, queued, then: rest.Count > 0 ? rest : null, applied: applied, rowId: rowId);
+            units = applied.Where(u => u.PieceId == null || s.Game!.State.Pieces.ContainsKey(u.PieceId)).ToList();
+        }
+    }
+
+    /// <summary>
+    /// B18 review I1: after an answer applied unit <paramref name="pieceId"/> of chained run <paramref name="run"/> (read before the answer),
+    /// in the answer's action: that unit alone goes on through the run's next formulas (Fully automatic: applied at once; otherwise queued as a
+    /// run of its own). The other units of the run are not waited for. A unit whose piece is gone goes no further.
+    /// </summary>
+    private void ContinueChain(PendingRun? run, string? pieceId, List<PendingRun> queued)
+    {
+        if (run?.Then is not { Count: > 0 } then || s.Game?.State is not { } st) return;
+        if (pieceId != null && !st.Pieces.ContainsKey(pieceId)) return;
+        if ((run.Units ?? Array.Empty<PendingUnit>()).FirstOrDefault(u => u != null && !u.Applied && u.PieceId == pieceId) is not { } unit) return;
+        RunChain(CurrentPhase()?.Name ?? "Schedule", then, new List<Unit> { new(unit.PieceId, unit.Label, unit.Moved) }, queued, run.RowId);
+    }
+
+    /// <summary>
+    /// B18 review I1: before leaving a phase, one line per chained schedule run still open (some unit not applied): <c>{row label}: not run:
+    /// {formula names}</c>, the formulas after the open one that those units never reach. No counter names and no counts; stamped with the
+    /// side of the run's first open counter (null when it has none), so only that side's view keeps it.
+    /// </summary>
+    private void LogChainsNotRun()
+    {
+        if (s.Game?.State is not { } st || s.Rules is not { } pack) return;
+        var lines = new List<(string Text, string? Side)>();
+        foreach (var r in st.Pending ?? new())
+        {
+            if (r?.Then is not { Count: > 0 } then) continue;
+            var open = (r.Units ?? Array.Empty<PendingUnit>()).FirstOrDefault(u => u != null && !u.Applied);
+            if (open == null) continue;
+            var row = pack.Schedule?.FirstOrDefault(x => x != null && x.Id == r.RowId);
+            var label = row != null ? ScheduleDue.Label(row) : r.FormulaName;
+            var names = string.Join(", ", then.Select(id => pack.ById<FormulaDef>(id)?.Name ?? id));
+            var side = open.PieceId != null && st.Pieces.TryGetValue(open.PieceId, out var p) && p != null ? Ownership.SideOfPiece(p, st, pack) : null;
+            lines.Add(($"{label}: not run: {names}", side));
+        }
+        foreach (var (text, side) in lines) Exec(new AddLogLine(LogKind.Calc, text, null, SideId: side, FormulaId: LogKind.NoWorking));
+    }
+
+    /// <summary>B18 #110: the refusal line's reason when a Leave row's check could not decide on a counter (no result, no error).</summary>
+    public const string CheckUndecidedText = "the check cannot be decided here";
+
+    /// <summary>
+    /// B18 #110: the counters of a Leave row that pass its check formula (all of them without one), in order. Each counter is run through the
+    /// check on the full state as <see cref="Applicable"/> checks a manual start unit, but with auto values: no typed inputs, no dice. A
+    /// counter the check refuses, fails or cannot decide stays (fail closed) and gets the refusal line
+    /// <c>{check}: {counter}: {reason}</c> (an error Calc line with the piece and the check's id, stamped for the actor, so other sides read it
+    /// exactly as any refusal line). A missing check formula is logged as skipped and keeps every counter. The check's outputs are never applied.
+    /// </summary>
+    private List<string> Checked(PhaseDef phase, ScheduleRow row, IReadOnlyList<string> ids)
+    {
+        if (string.IsNullOrWhiteSpace(row.CheckFormulaId)) return ids.ToList();
+        if (FindFormula(phase, row.CheckFormulaId) is not { } f || s.Runner is not { } runner || s.Game is not { } g) return new();
+        var none = new Dictionary<string, string>();
+        var noRolls = new Dictionary<string, IReadOnlyList<int>>();
+        Func<string, int, int, IReadOnlyList<int>> dice = (_, _, _) => throw new NoRollsHere();
+        var pass = new List<string>();
+        var refused = new List<(string Id, string Text)>();
+        using (runner.BeginPass(g.State))
+            foreach (var id in ids)
+            {
+                if (!g.State.Pieces.TryGetValue(id, out var piece) || piece == null) continue;
+                var trace = runner.Run(g.State, new RunRequest(f.Id, id, none, none, noRolls, null, true, dice));
+                if (!trace.Refused && trace.Error == null && trace.Result != null) pass.Add(id);
+                else refused.Add((id, $"{f.Name}: {PieceInfo.Name(piece)}: {trace.Error ?? CheckUndecidedText}"));
+            }
+        foreach (var (id, text) in refused) Calc(text, id, f.Id, error: true);   // after the pass: a log line is a state change
+        return pass;
+    }
+
+    /// <summary>B18 #109: the refusal of Dismiss overdue when the actor's due list holds no overdue row.</summary>
+    public const string NothingOverdueText = "No schedule row is overdue.";
+
+    /// <summary>B18 #109: the Turn line of a dismissed row (no counter names, no counts).</summary>
+    public static string DismissedText(string label) => "Schedule dismissed: " + label;
+
+    /// <summary>B18 #109: the Turn line of Dismiss overdue.</summary>
+    public static string DismissedOverdueText(int n) => n == 1 ? "Schedule: 1 overdue row dismissed" : $"Schedule: {n} overdue rows dismissed";
+
+    /// <summary>
+    /// B18 #109: Dismiss: marks a due row done without touching its counters or running its formulas, as one action <c>Dismiss: {label}</c>
+    /// logging <c>Schedule dismissed: {label}</c>. Any row of the actor's due list may be dismissed (in solo also one without counters); the
+    /// refusals are Place's (<see cref="ActOnSchedule"/>).
+    /// </summary>
+    public string? DismissSchedule(string rowId)
+    {
+        if (ScheduleRefusal() is { } why) return why;
+        if (string.IsNullOrWhiteSpace(rowId)) return ScheduleRefusedText;
+        if (ScheduleDue.For(s.Rules!, s.Game!.State, s.Model, ActorSides).FirstOrDefault(d => d.Row.Id == rowId) is not { } due) return ScheduleRefusedText;
+        using (s.Game.BeginAction("Dismiss: " + due.Label)) Exec(new MarkScheduled(due.Row.Id, DismissedText(due.Label)));
+        return null;
+    }
+
+    /// <summary>
+    /// B18 #109: Dismiss overdue: marks every overdue row of the actor's due list (reached, not due now, not done) done in one action
+    /// <c>Dismiss overdue rows</c> with one line <c>Schedule: {n} overdue row(s) dismissed</c>; rows due now stay. Refused as Place is, and
+    /// with <see cref="NothingOverdueText"/> when there is none.
+    /// </summary>
+    public string? DismissOverdue()
+    {
+        if (ScheduleRefusal() is { } why) return why;
+        var ids = ScheduleDue.For(s.Rules!, s.Game!.State, s.Model, ActorSides).Where(d => !d.Now && !string.IsNullOrWhiteSpace(d.Row.Id))
+            .Select(d => d.Row.Id).Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count == 0) return NothingOverdueText;
+        using (s.Game.BeginAction("Dismiss overdue rows")) Exec(new MarkScheduledRows(ids, DismissedOverdueText(ids.Count)));
+        return null;
+    }
+
+    /// <summary>B18 review I2: the refusal of Mark earlier rows done when no row before this position is open.</summary>
+    public const string NothingEarlierText = "No schedule row before this position is open.";
+
+    /// <summary>B18 review I2: the ids of the schedule rows before this position (reached, not due now) not done yet, in pack order, whoever's
+    /// counters they name (none needed). Depends only on the position and the public done list.</summary>
+    private List<string> EarlierRowIds()
+    {
+        if (s.Game?.State is not { Position: { } pos } st || s.Rules is not { Schedule: { Count: > 0 } rows } pack) return new();
+        var done = new HashSet<string>(st.ScheduleDone?.Where(x => x != null) ?? Enumerable.Empty<string>(), StringComparer.Ordinal);
+        return rows.Where(r => r != null && !string.IsNullOrWhiteSpace(r.Id) && !done.Contains(r.Id)
+                && ScheduleDue.Reached(pack, r, pos) && !ScheduleDue.IsNow(pack, r, pos))
+            .Select(r => r.Id).Distinct(StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>B18 review I2: how many rows <see cref="MarkEarlierScheduleDone"/> would mark (0 after the end).</summary>
+    public int EarlierScheduleRows() => s.Game?.State is { GameOver: null } ? EarlierRowIds().Count : 0;
+
+    /// <summary>
+    /// B18 review I2: the host's (or a local game's) catch-up for a loaded game: marks every schedule row before this position done, on the full
+    /// state and whatever counters it names (also rows no side can act on), in one action <c>Mark earlier schedule rows done</c> with one
+    /// public Turn line <c>Schedule: {n} rows before this position marked done</c>. Nothing is moved or run. The result depends only on the
+    /// position and the public done list, so it reveals nothing hidden. Not offered to guests (no intent). Refused when the game is over or an
+    /// end is pending, and with <see cref="NothingEarlierText"/>.
+    /// </summary>
+    public string? MarkEarlierScheduleDone()
+    {
+        if (s.Game is not { } g || s.Rules == null) return ScheduleRefusedText;
+        if (g.State.GameOver != null) return GameOverText;
+        if (g.State.EndPending != null) return EndPendingText;
+        var ids = EarlierRowIds();
+        if (ids.Count == 0) return NothingEarlierText;
+        var text = ids.Count == 1 ? "Schedule: 1 row before this position marked done" : $"Schedule: {ids.Count} rows before this position marked done";
+        using (g.BeginAction("Mark earlier schedule rows done")) Exec(new MarkScheduledRows(ids, text));
+        return null;
+    }
+
+    /// <summary>The refusals every schedule action shares (no game, game over, end pending, another side's phase, no phase); null when the
+    /// actor may act on schedule rows now.</summary>
+    private string? ScheduleRefusal()
+    {
+        if (s.Game is not { } g || s.Rules is not { } pack) return ScheduleRefusedText;
+        if (g.State.GameOver != null) return GameOverText;
+        if (g.State.EndPending != null) return EndPendingText;
+        var phase = CurrentPhase();
+        if (phase != null && !Sequencer.MayAct(pack, phase, ActorSides)) return ScheduleOtherPhaseText;
+        return phase == null ? ScheduleRefusedText : null;
     }
 
     /// <summary>Applies a formula result; <paramref name="runId"/> (when set) marks that unit of the pending run done.</summary>
@@ -646,6 +821,8 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         var unit = name ?? trace.Formula.Name;
         var tag = calculated ? "auto-calculated" : null;
         var groupRolls = runId == null ? null : GroupRollsOf(runId, pieceId, trace);   // read before the run's own changes
+        // B18 #111 (review I1): the answered run when it is chained; its unit goes on through the next formulas once applied.
+        var chained = runId == null ? null : s.Game.State.Pending.FirstOrDefault(r => r is { Then.Count: > 0 } && r.Id == runId);
         List<PendingRun> queued = new();
         IReadOnlyList<GameCommand> executed = Array.Empty<GameCommand>();
         using (s.Game.BeginAction(string.IsNullOrWhiteSpace(name) ? trace.Formula.Name : $"{trace.Formula.Name} on {name}"))
@@ -660,7 +837,8 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             finally { _askStamp = null; }
             if (runId != null) Exec(new ResolveRun(runId, new[] { pieceId }) { GroupRolls = groupRolls });
             var swept = executed.Any(x => x is RemovePiece) && ResolveGoneUnits();
-            if (runId != null || swept) queued = ContinueEntries();   // inside the answer's action: one undo takes back the answer and what it released
+            ContinueChain(chained, pieceId, queued);
+            if (runId != null || swept) queued.AddRange(ContinueEntries());   // inside the answer's action: one undo takes back the answer and what it released
         }
         RaiseQueued(queued);
         return true;
@@ -1102,10 +1280,12 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         finally { _triggerSide = outer; }
     }
 
-    private FormulaDef? FindFormula(PhaseDef phase, string id)
+    private FormulaDef? FindFormula(PhaseDef phase, string id) => FindFormula(phase.Name, id);
+
+    private FormulaDef? FindFormula(string where, string id)
     {
         var f = s.Rules!.ById<FormulaDef>(id);
-        if (f == null) Calc($"{phase.Name}: formula \"{id}\" not found — skipped", formulaId: LogKind.NoWorking, error: true);
+        if (f == null) Calc($"{where}: formula \"{id}\" not found — skipped", formulaId: LogKind.NoWorking, error: true);
         return f;
     }
 
@@ -1192,7 +1372,11 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
 
     /// <param name="askSideId">An entry that asks a side (spec #72): its run is always queued, for that side, in every difficulty.</param>
     /// <returns>True when a run was queued.</returns>
-    private bool Apply(FormulaDef f, string trigger, List<Unit> units, List<PendingRun> queued, string? askSideId = null)
+    /// <param name="then">B18 #111: the formulas still to run after this one (set on a queued run as <see cref="PendingRun.Then"/>).</param>
+    /// <param name="applied">B18 #111: receives the units applied here and now (Fully automatic).</param>
+    /// <param name="rowId">B18 review I1: the schedule row of a chained run (set as <see cref="PendingRun.RowId"/> with <paramref name="then"/>).</param>
+    private bool Apply(FormulaDef f, string trigger, List<Unit> units, List<PendingRun> queued, string? askSideId = null,
+        IReadOnlyList<string>? then = null, List<Unit>? applied = null, string? rowId = null)
     {
         if (units.Count == 0 || s.Game == null) return false;
         var mode = s.Game.State.Difficulty;
@@ -1203,7 +1387,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             if (units.Count == 0) return false;   // every unit refused: the entry counts as done
             var groups = Groups(f, units);
             var run = new PendingRun(Guid.NewGuid().ToString("N"), f.Id, f.Name, trigger,
-                units.Select((u, i) => new PendingUnit(u.PieceId, u.Label, u.Moved, false) { Group = groups?[i] }).ToList(), false) { AskSideId = ask };
+                units.Select((u, i) => new PendingUnit(u.PieceId, u.Label, u.Moved, false) { Group = groups?[i] }).ToList(), false) { AskSideId = ask, Then = then, RowId = then == null ? null : rowId };
             Exec(new QueueRuns(new[] { run }));
             queued.Add(run);
             return true;
@@ -1211,7 +1395,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
 
         var none = new Dictionary<string, string>();
         var noRolls = new Dictionary<string, IReadOnlyList<int>>();
-        var applied = 0;
+        var appliedCount = 0;
         var removed = 0;
         var needInput = new List<(Unit U, string? Group)>();
         var g = s.Game;
@@ -1237,7 +1421,8 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                     var executed = FormulaApply.Execute(s, s.Runner.Commands(trace, null, "auto", u.Label, Stamp()), Exec);
                     LogWorking(trace, u.Label, "auto");
                     s.Runner.AfterApply(executed);
-                    applied++;
+                    appliedCount++;
+                    applied?.Add(u);
                     // Only dice that were logged (an applied unit's) become the group's; per key the first wins.
                     if (group != null && Drawn(trace) is { } own)
                     {
@@ -1246,7 +1431,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                     }
                 }
             if (units.Count > 1)
-                Calc(removed > 0 ? $"{f.Name}: {units.Count} units, {applied} applied, {removed} removed" : $"{f.Name}: {units.Count} units, {applied} applied",
+                Calc(removed > 0 ? $"{f.Name}: {units.Count} units, {appliedCount} applied, {removed} removed" : $"{f.Name}: {units.Count} units, {appliedCount} applied",
                     formulaId: LogKind.NoWorking);
         }
         if (needInput.Count > 0)
@@ -1256,7 +1441,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                 .ToDictionary(k => k, k => (IReadOnlyDictionary<string, IReadOnlyList<int>>)groupDice[k], StringComparer.Ordinal);
             var run = new PendingRun(Guid.NewGuid().ToString("N"), f.Id, f.Name, trigger,
                 needInput.Select(x => new PendingUnit(x.U.PieceId, x.U.Label, x.U.Moved, false) { Group = x.Group }).ToList(), true)
-                { GroupRolls = kept.Count == 0 ? null : kept };
+                { GroupRolls = kept.Count == 0 ? null : kept, Then = then, RowId = then == null ? null : rowId };
             Exec(new QueueRuns(new[] { run }));
             queued.Add(run);
             return true;

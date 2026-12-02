@@ -63,6 +63,8 @@ public partial class MainWindow
         game.Items.Add(new Separator());
         game.Items.Add(_gameCurrentPlayer);
         game.Items.Add(BuildLastMovedItem());
+        // B18 review I2: the host's catch-up for a loaded game (a guest's port refuses it).
+        _markEarlierRows = Item(game, "&Mark Earlier Schedule Rows Done…", () => RunAsync(MarkEarlierRowsAsync));
         _gameOnlineSep = new Separator { IsVisible = false };
         game.Items.Add(_gameOnlineSep);
         _gamePlayers = Item(game, "&Players…", () => RunAsync(ShowPlayersDialogAsync));
