@@ -47,7 +47,7 @@ public static class FormulaEdit
     public static bool IsConfigured(VariableBinding b) =>
         b.Kind != BindingKind.Input || b.PieceFilter != null || b.Property != null || b.HolderId != null || b.TableId != null || b.RowExpr != null || b.ColExpr != null
         || b.Min != null || b.Max != null || b.Choices != null || b.DiceCount != null || b.DiceSides != null || b.Caption != null || b.AutoValue != null || b.AlwaysAsk || b.When != null || b.DiceCountExpr != null || b.ChoicesTable != null || b.ChoicesFilter != null
-        || b.HolderChoices != null || b.DrawCount != null || b.SameHex;
+        || b.HolderChoices != null || b.DrawCount != null || b.SameHex || b.WeightExpr != null;
 
     /// <summary>Bindings whose variable no longer appears in the text.</summary>
     public static IReadOnlyList<VariableBinding> Stale(FormulaDef f, IReadOnlyList<string> variables) =>
@@ -96,18 +96,24 @@ public static class FormulaEdit
 
     private static bool IsPool(BindingKind k) => k is BindingKind.Piece or BindingKind.Draw;
 
-    /// <summary>B9: sets the kind and clears the fields that kind does not use: holder choices off Holder, the draw count off Draw, "same hex" off Piece and Draw.</summary>
+    /// <summary>B9: sets the kind and clears the fields that kind does not use: holder choices off Holder, the draw count and (B16) the weight
+    /// expression off Draw, "same hex" off Piece and Draw.</summary>
     public static VariableBinding WithKind(VariableBinding b, BindingKind kind) =>
         b with
         {
             Kind = kind,
             HolderChoices = kind == BindingKind.Holder ? b.HolderChoices : null,
             DrawCount = kind == BindingKind.Draw ? b.DrawCount : null,
+            WeightExpr = kind == BindingKind.Draw ? b.WeightExpr : null,
             SameHex = IsPool(kind) && b.SameHex,
         };
 
     /// <summary>B9: a Draw binding's draw count expression; blank is null, never "".</summary>
     public static VariableBinding WithDrawCount(VariableBinding b, string? count) => b with { DrawCount = Blank(count) };
+
+    /// <summary>B16 #83: a Draw binding's weight expression; blank is null, never "". Setting one clears the weight property (never both).</summary>
+    public static VariableBinding WithWeightExpr(VariableBinding b, string? expr) =>
+        Blank(expr) is { } e ? b with { WeightExpr = e, Property = null } : b with { WeightExpr = null };
 
     /// <summary>
     /// B9: a Holder binding's holder choices from the cell text: holder names (any case) separated by commas, a name holding a comma in
@@ -455,7 +461,7 @@ public static class FormulaEdit
     }
 
     public static VariableBinding ApplyTarget(VariableBinding b, TargetOption o) =>
-        b with { Property = o.Property, HolderId = o.HolderId, TableId = o.TableId };
+        b with { Property = o.Property, HolderId = o.HolderId, TableId = o.TableId, WeightExpr = o.Property != null ? null : b.WeightExpr };   // B16: a weight property replaces a weight expression
 
     /// <summary>The Target cell text for a binding; "(missing)" when the id no longer resolves, empty for kinds with no target.</summary>
     public static string TargetDisplay(RulesPack pack, VariableBinding b)

@@ -1364,7 +1364,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         /// <summary>
         /// B9 #55: a Draw binding. The pool is every counter of this run's state matching the binding's filter (with "same hex", only those in
         /// the run piece's hex, the run piece included), in piece id order, each with its weight (the property as a binding reads it, Default
-        /// when unset, a computed property that does not apply 0; no property: 1), a whole number from 0 to 1000. k = min(count, members); for
+        /// when unset, a computed property that does not apply 0; no property: 1), a whole number from 0 to 1000; B16 #83: or the
+        /// weight expression worked out on the counter (0 or less, or a missing value: left out). k = min(count, members); for
         /// i = 1..k one die of the remaining members' number of faces under "draw:{Var}#{i}" (a pin in range, else <see cref="RunRequest.Dice"/>,
         /// else the roller) takes that member. On a player view a pool reading data the view lacks is missing (hidden).
         /// </summary>
@@ -1373,6 +1374,13 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             var name = b.Variable;
             if (b.SameHex && piece == null) throw new Missing("Needs a unit");
             var weight = b.Property == null ? null : Unkeyed(Prop(b));
+            // B16 #83: a weight expression worked out on each counter, in place of the weight property (never both)
+            AstExpr? weightExpr = null;
+            if (!string.IsNullOrWhiteSpace(b.WeightExpr))
+            {
+                if (weight != null) throw new EvalError($"{name} has both a weight property and a weight expression");
+                weightExpr = Parse(formula, b.WeightExpr!);
+            }
             var countText = string.Format(CultureInfo.InvariantCulture, DrawCountText, name);
             if (string.IsNullOrWhiteSpace(b.DrawCount)) throw new EvalError(countText);
             var cv = Evaluator.Evaluate(Parse(formula, b.DrawCount!), new RunContext(this));
@@ -1382,7 +1390,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
 
             var view = s.IsPlayerView;
             Func<string, bool>? held = view ? HiddenValues.HeldBy(s) : null;
-            if (view && (PieceAccess.PiecesMayHide(owner._pack, owner._model, s.ViewSides?.ToHashSet(StringComparer.Ordinal)) || FormulaVariables.FilterMayHide(owner._pack, b.PieceFilter)))
+            if (view && (PieceAccess.PiecesMayHide(owner._pack, owner._model, s.ViewSides?.ToHashSet(StringComparer.Ordinal)) || FormulaVariables.FilterMayHide(owner._pack, b.PieceFilter)
+                    || FormulaVariables.FilterMayHide(owner._pack, b.WeightExpr)))
                 throw new Missing(HiddenText);
             var pool = new List<(PieceInstance Piece, int Count)>();
             string? hexLoc = null;
@@ -1397,6 +1406,17 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                     if (!match(p)) continue;
                     if (view && (PlayerView.IsPlaceholder(p) || (weight != null && HiddenValues.PieceValueHidden(owner._pack, weight, p, Sides, held!))))
                         throw new Missing(HiddenText);
+                    if (weightExpr != null)
+                    {
+                        // B16 #83: 0 or less (or a missing value) leaves the counter out; above 0 a whole number up to 1000
+                        var we = ExprWeight(p, weightExpr);
+                        if (we is not { } wv) continue;
+                        if (wv <= 0) continue;
+                        if (!double.IsFinite(wv) || wv != Math.Floor(wv) || wv > 1000)
+                            throw new EvalError($"The weight of {RealName(p)} must be a whole number from 0 to 1000 to draw from");
+                        pool.Add((p, (int)wv));
+                        continue;
+                    }
                     var w = weight == null ? 1 : Weight(p, weight);
                     if (!double.IsFinite(w) || w != Math.Floor(w) || w < 0 || w > 1000)
                         throw new EvalError($"{weight!.Name} of {RealName(p)} must be a whole number from 0 to 1000 to draw from");
@@ -1433,6 +1453,18 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             if (Ok(given, faces)) return given![0];
             var rolled = owner._roller(1, faces);
             return rolled is { Count: > 0 } ? Math.Clamp(rolled[0], 1, faces) : 1;
+        }
+
+        /// <summary>B16 #83: a pool member's weight from the binding's weight expression, worked out on the counter as a unit filter reads it;
+        /// null for a missing value (no member). A value that is not a number is NaN (refused by the caller); data hidden from this view is
+        /// missing (hidden); any other error fails the run.</summary>
+        private double? ExprWeight(PieceInstance p, AstExpr e)
+        {
+            Value v;
+            try { v = PieceFilter.EvaluateOn(e, p, s, owner._pack, Filters); }
+            catch (EvalError ex) when (ex.HiddenData) { throw new Missing(HiddenText); }
+            catch (EvalError ex) when (ex.MissingValue) { return null; }
+            return v.Kind == ValueKind.Number ? v.Number : double.NaN;
         }
 
         /// <summary>A pool member's weight: its stored value (Default when unset), or a computed value (0 when it does not apply to the counter).</summary>

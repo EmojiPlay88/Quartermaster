@@ -1290,6 +1290,7 @@ public static class RulesValidator
             if (b.SameHex && b.Kind is not (BindingKind.Piece or BindingKind.Draw)) Warn($"variable \"{b.Variable}\" has \"same hex\" but is not a Piece binding");
             CheckHolderChoices(pack, b, Err, Warn);
             if (!string.IsNullOrWhiteSpace(b.DrawCount) && b.Kind != BindingKind.Draw) Err($"variable \"{b.Variable}\" has a draw count but is not a Draw binding");
+            CheckWeightExpr(pack, b, Err, Warn);
             if (b.Kind == BindingKind.Draw)
             {
                 string dv = $"variable \"{b.Variable}\"";
@@ -1514,6 +1515,21 @@ public static class RulesValidator
                 if (b.DiceSides is not { } s || s < 2) err($"{v} needs dice with at least 2 sides");
                 break;
         }
+    }
+
+    /// <summary>B16 #83: a Draw binding's weight expression: Draw only, not with a weight property; it parses, names known properties and
+    /// tables (as a unit filter), never calls dice(); with two or more sides one that may read hidden values warns, as a draw filter does.</summary>
+    private static void CheckWeightExpr(RulesPack pack, VariableBinding b, Action<string> err, Action<string> warn)
+    {
+        if (string.IsNullOrWhiteSpace(b.WeightExpr)) return;
+        string v = $"variable \"{b.Variable}\"";
+        if (b.Kind != BindingKind.Draw) { err($"{v} has a weight expression but is not a Draw binding"); return; }
+        if (!string.IsNullOrWhiteSpace(b.Property)) err($"{v} has a weight property and a weight expression; remove one");
+        if (ParseProblem(b.WeightExpr!) is { } pe) { err($"{v} weight expression does not parse: {pe}"); return; }
+        foreach (var u in FilterRefProblems(b.WeightExpr!, pack)) err($"{v} weight expression {u}");
+        if (ExprFacts.CallsFunction(Parser.Parse(b.WeightExpr!), "dice")) err($"{v} weight expression cannot use dice()");
+        if (SideFacts.Groups(pack) >= 2 && FormulaVariables.FilterMayHide(pack, b.WeightExpr))
+            warn($"{v}: its draw weight reads values another side may not see; the draw is made from every matching counter, and players who cannot see those values see it masked");
     }
 
     /// <summary>B9: the holder choices of a binding: Holder bindings only; each listed holder exists, is not Global and keeps the property.</summary>

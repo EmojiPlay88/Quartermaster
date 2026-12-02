@@ -53,6 +53,11 @@ public sealed record VariableBinding
     /// <summary>Draw only: expression giving how many members to draw at random (a whole number from 0 to 1000); it may read earlier bindings, not this one. Null = none (never "").</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DrawCount { get; init; }
+    /// <summary>B16 #83, Draw only: expression giving each pool counter's number of members, worked out on that counter as a unit filter reads it
+    /// (in place of the weight <see cref="Property"/>); 0 or less leaves the counter out. Null = the weight property, or one each (never "").
+    /// Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? WeightExpr { get; init; }
 }
 
 public sealed record FormulaOutput
