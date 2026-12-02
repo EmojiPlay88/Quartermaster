@@ -254,9 +254,11 @@ public static class PieceFilter
 
     /// <summary>The context a computed property is evaluated in for a piece: the unit filter's (the piece's properties, globals, functions).</summary>
     /// <param name="pending">Values about to be seeded on the piece (see <see cref="MatchesWithPending"/>), read as if already in its ledger.</param>
+    /// <param name="heldDefaults">B11/B17 #94: on a player view, a held side's own piece reads an unset Private value as its Default (as the full
+    /// state does); see <see cref="FilterContext"/>.</param>
     internal static FilterContext PieceContext(PieceInstance p, GameState s, RulesPack pack, AggregateFilters filters,
-        IReadOnlyDictionary<string, double>? pending = null) =>
-        new(p, s, pack, ReferenceEquals(filters.State, s) ? filters.Sides : SideMap(s, pack), filters, pending);
+        IReadOnlyDictionary<string, double>? pending = null, bool heldDefaults = false) =>
+        new(p, s, pack, ReferenceEquals(filters.State, s) ? filters.Sides : SideMap(s, pack), filters, pending, heldDefaults: heldDefaults);
 
     /// <summary>The turn, stage, segment and phase an expression reads: the phase condition's candidate (<see cref="AggregateFilters.At"/>), else the game's.</summary>
     internal static double TurnAt(GameState s, AggregateFilters? f) => f?.At is { } at ? at.Turn : TurnOf(s);

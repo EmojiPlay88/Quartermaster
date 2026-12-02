@@ -98,7 +98,9 @@ public static class PropertyValues
             Value v;
             if (piece != null)
             {
-                var ctx = PieceFilter.PieceContext(piece, s, pack, filters, pending);
+                // B17 #94: in a player view, a held side's own piece keeps every value, so an unset Private value it reads is unset on the
+                // host too: it reads the Default, as the full state does (not inside a side's unit filter, where the side is not known yet).
+                var ctx = PieceFilter.PieceContext(piece, s, pack, filters, pending, heldDefaults: s.IsPlayerView && !Ownership.InUnitFilter);
                 if (!ctx.Declared(def)) return null;
                 v = Evaluator.Evaluate(parsed.Expr, ctx);
             }
