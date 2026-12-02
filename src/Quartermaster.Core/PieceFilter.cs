@@ -207,6 +207,22 @@ public static class PieceFilter
         return Value.Of(id == null ? "" : (pack.Sides ?? new List<SideDef>()).FirstOrDefault(x => x != null && x.Id == id)?.Name ?? "");
     }
 
+    /// <summary>B20 #77: alliance() of the piece (<see cref="SideFacts.AllianceText"/> of its owning side), as <see cref="SideValue"/> finds the side.</summary>
+    internal static Value AllianceValue(PieceInstance? p, RulesPack pack, Lazy<Func<PieceInstance, string?>> sides)
+    {
+        if (p == null) throw new EvalError("This formula needs a unit");
+        if (Ownership.InUnitFilter) throw new EvalError("alliance() is not available in a side's unit filter");
+        var id = sides.Value(p);
+        return Value.Of(id == null ? "" : SideFacts.AllianceText(pack, (pack.Sides ?? new List<SideDef>()).FirstOrDefault(x => x != null && x.Id == id)));
+    }
+
+    /// <summary>B20 #77: phasealliance(): the alliance of the phase's acting side; "" when there is no phase or it has no (existing) side.</summary>
+    internal static Value PhaseAllianceValue(RulesPack pack, PhaseDef? phase) =>
+        Value.Of(phase == null ? "" : SideFacts.AllianceText(pack, Sequencer.ActingSide(pack, phase)));
+
+    internal static Value PhaseAllianceAt(GameState s, RulesPack pack, AggregateFilters? f) =>
+        PhaseAllianceValue(pack, f?.At is { } at ? PhaseConditions.PhaseAt(pack, at) : Sequencer.Current(pack, s));
+
     /// <summary>The name of the phase's acting side; "" when there is no phase or it has no (existing) side.</summary>
     internal static Value PhaseSideValue(RulesPack pack, PhaseDef? phase) =>
         Value.Of(phase == null ? "" : Sequencer.ActingSide(pack, phase)?.Name ?? "");
@@ -376,6 +392,8 @@ public static class PieceFilter
         public double Segment() => SegmentAt(s, filters);
         public Value Side() => SideValue(p, pack, sides);
         public Value PhaseSide() => PhaseSideAt(s, pack, filters);
+        public Value Alliance() => AllianceValue(p, pack, sides);
+        public Value PhaseAlliance() => PhaseAllianceAt(s, pack, filters);
         public Value MapName() => MapValue(p);
         public Value HolderValue(string holder, string property) =>
             startingValue ? throw NotInStartingValue("holder") : HolderRead(s, pack, holder, property, filters.Model, filters);
@@ -427,6 +445,8 @@ public static class PieceFilter
         public double Segment() => SegmentAt(s, _filters);
         public Value Side() => SideValue(null, pack, SideMap(s, pack));
         public Value PhaseSide() => PhaseSideAt(s, pack, _filters);
+        public Value Alliance() => AllianceValue(null, pack, SideMap(s, pack));
+        public Value PhaseAlliance() => PhaseAllianceAt(s, pack, _filters);
         public Value MapName() => MapValue(null);
         public Value HolderValue(string holder, string property) => HolderRead(s, pack, holder, property, model, _filters);
         public Value Aggregate(string fn, string? property, string? filter) =>

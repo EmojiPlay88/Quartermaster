@@ -120,6 +120,7 @@ public static class PhaseConditions
         public double Stage() => at.Repeat;
         public double Segment() => at.Inner;
         public Value PhaseSide() => PieceFilter.PhaseSideValue(pack, PhaseAt(pack, at));
+        public Value PhaseAlliance() => PieceFilter.PhaseAllianceValue(pack, PhaseAt(pack, at));
         /// <summary>Whole-game aggregates only: there is no piece, so the hex ones are not available (inside a filter they are, given the model).</summary>
         public virtual Value Aggregate(string fn, string? property, string? filter) =>
             PieceAggregates.Evaluate(fn, property, filter, null, Filters);

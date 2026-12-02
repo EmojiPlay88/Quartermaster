@@ -40,6 +40,20 @@ public static class SideFacts
         return string.IsNullOrEmpty(a) ? null : a;
     }
 
+    /// <summary>
+    /// B20 #77: what <c>alliance()</c> / <c>phasealliance()</c> give for <paramref name="side"/>: the trimmed alliance of the first side in pack
+    /// order with the same alliance (case-insensitive), so allies compare equal however their alliance is spelled; the side's id when it has
+    /// no alliance; "" for no side.
+    /// </summary>
+    public static string AllianceText(RulesPack? pack, SideDef? side)
+    {
+        if (side is null) return "";
+        if (Alliance(side) is not { } a) return side.Id ?? "";
+        foreach (var s in pack?.Sides ?? new List<SideDef>())
+            if (Alliance(s) is { } other && string.Equals(other, a, StringComparison.OrdinalIgnoreCase)) return other;
+        return a;
+    }
+
     /// <summary>True when some side has an alliance.</summary>
     public static bool HasAlliances(RulesPack? pack) => pack != null && pack.Sides.Any(s => Alliance(s) != null);
 

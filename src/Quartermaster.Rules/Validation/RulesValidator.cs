@@ -616,18 +616,19 @@ public static class RulesValidator
         }
     }
 
-    /// <summary>True when the expression text parses and contains a side() call.</summary>
-    private static bool UsesSide(string text)
+    /// <summary>The first side() or alliance() (B20) call of the expression text, as "side()" or "alliance()"; null when it has none or does not parse.</summary>
+    private static string? UsesSide(string text)
     {
-        try { return Has(Parser.Parse(text)); }
-        catch (ParseError) { return false; }
+        try { return Find(Parser.Parse(text)); }
+        catch (ParseError) { return null; }
 
-        static bool Has(AstExpr e) => e switch
+        static string? Find(AstExpr e) => e switch
         {
-            Unary u => Has(u.Operand),
-            Binary b => Has(b.Left) || Has(b.Right),
-            Call c => c.Function == "side" || c.Args.Any(Has),
-            _ => false,
+            Unary u => Find(u.Operand),
+            Binary b => Find(b.Left) ?? Find(b.Right),
+            Call c when c.Function is "side" or "alliance" => c.Function + "()",
+            Call c => c.Args.Select(Find).FirstOrDefault(x => x != null),
+            _ => null,
         };
     }
 
@@ -673,8 +674,8 @@ public static class RulesValidator
         CheckPhaseExpr(pack, s.UnitFilter, $"Side \"{s.Name}\"", "unit filter",
             m => Add(issues, RulesIssueSeverity.Error, s.Id, s.Name, m));
         // A side's filter decides who owns a piece, so it cannot depend on the owning side.
-        if (!string.IsNullOrWhiteSpace(s.UnitFilter) && UsesSide(s.UnitFilter!))
-            Add(issues, RulesIssueSeverity.Error, s.Id, s.Name, $"Side \"{s.Name}\": unit filter may not use side()");
+        if (!string.IsNullOrWhiteSpace(s.UnitFilter) && UsesSide(s.UnitFilter!) is { } sideCall)
+            Add(issues, RulesIssueSeverity.Error, s.Id, s.Name, $"Side \"{s.Name}\": unit filter may not use {sideCall}");
         // A player's view strips Private values, so there a filter reading one cannot place another side's pieces; a computed property that is
         // Private in effect is hidden only on pieces of a side the viewer does not hold, so it would show on those pieces.
         if (!string.IsNullOrWhiteSpace(s.UnitFilter) && ParseProblem(s.UnitFilter!) == null
@@ -810,7 +811,7 @@ public static class RulesValidator
         catch (ParseError) { return false; }
     }
 
-    private static readonly string[] ForbiddenConditionFunctions = { "name", "marker", "layer", "has", "dice", "side", "map", "holder", "runs", "row", "hexsum", "hexcount", "hexmax", "hexmin", "attachedsum", "attachedcount", "attachedmax", "attachedmin", "hex", "distance" };
+    private static readonly string[] ForbiddenConditionFunctions = { "name", "marker", "layer", "has", "dice", "side", "alliance", "map", "holder", "runs", "row", "hexsum", "hexcount", "hexmax", "hexmin", "attachedsum", "attachedcount", "attachedmax", "attachedmin", "hex", "distance" };
 
     /// <summary>A phase's run condition reads only global properties, tables, turn()/stage(), constants and pure functions.</summary>
     private static void CheckPhaseCondition(RulesPack pack, PhaseDef ph, List<RulesIssue> issues)
