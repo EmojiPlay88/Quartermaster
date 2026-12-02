@@ -499,7 +499,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         bool IsDraw(FormulaOutput o) => o.Target == OutputTarget.Piece && o.PieceVariable != null && drawVars.Contains(o.PieceVariable);
 
         var result = Evaluator.Evaluate(expr, new RunContext(run));
-        var working = WorkingLine.Render(expr, formula.Text ?? "", n => run.Cached(n)?.Value, run.Label) + " = " + result.Display();
+        var working = WorkingLine.Render(expr, formula.Text ?? "", n => run.Cached(n)?.Value, run.Label, n => run.Cached(n)?.Skipped == true)
+            + " = " + result.Display();
 
         var outputs = new List<OutputPreview>();
         var parts = new List<string>();
@@ -1187,14 +1188,57 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         /// A condition's truth (numbers count as an <c>if</c> condition does; text is the evaluator's <c>if</c> error), or null when it reads a
         /// variable that cannot be filled yet. With <paramref name="rolls"/> false any roll throws <see cref="RollsForbidden"/>.
         /// </summary>
-        public bool? Condition(AstExpr cond, bool rolls = true)
+        /// <param name="partial">B22 #105: decided as soon as the known parts decide it (a binding's "Only when"): <c>a and b</c> is false
+        /// when either side is known false, <c>a or b</c> true when either is known true, <c>not</c> follows; a side that waits, is missing
+        /// or hidden is unknown. With both sides known the answer (and any error, left first) is exactly the plain one; an error on the
+        /// other side of an unknown one leaves the condition undecided, as before.</param>
+        public bool? Condition(AstExpr cond, bool rolls = true, bool partial = false)
         {
-            var test = new Call("if", new AstExpr[] { cond, new BoolLit(true, cond.Start, 0), new BoolLit(false, cond.Start, 0) }, cond.Start, cond.Length);
             var before = _noRolls;
             _noRolls = before || !rolls;
+            try { return partial ? Decide(cond) : Plain(cond); }
+            finally { _noRolls = before; }
+        }
+
+        private bool? Plain(AstExpr cond)
+        {
+            var test = new Call("if", new AstExpr[] { cond, new BoolLit(true, cond.Start, 0), new BoolLit(false, cond.Start, 0) }, cond.Start, cond.Length);
             try { return Evaluator.Evaluate(test, new RunContext(this)).Bool; }
             catch (Exception ex) when (ex is Missing or Waits or EvalError { HiddenData: true }) { return null; }   // hidden in this view: undecided
-            finally { _noRolls = before; }
+        }
+
+        /// <summary>B22 #105: the three-valued reading of <see cref="Condition"/> (partial).</summary>
+        private bool? Decide(AstExpr e) => e switch
+        {
+            Binary { Op: "and" } b => Join(b, false),
+            Binary { Op: "or" } b => Join(b, true),
+            Unary { Op: "not" } u => Operand(u.Operand, "not") is { } v ? !v : null,
+            _ => Plain(e),
+        };
+
+        /// <summary>and (<paramref name="stop"/> false) / or (true): the left side first, as the evaluator; an unknown left side lets a
+        /// right side equal to <paramref name="stop"/> decide.</summary>
+        private bool? Join(Binary b, bool stop)
+        {
+            var l = Operand(b.Left, b.Op);
+            if (l == stop) return stop;
+            if (l != null) return Operand(b.Right, b.Op);
+            bool? r;
+            try { r = Operand(b.Right, b.Op); }
+            catch (EvalError) { r = null; }   // the plain reading never got here: undecided, as before
+            return r == stop ? stop : null;
+        }
+
+        /// <summary>One side of and/or/not: nested and/or/not read three-valued; anything else evaluated with the evaluator's own truth
+        /// rule for that operator (text is an error), unknown when it waits, is missing or hidden.</summary>
+        private bool? Operand(AstExpr e, string op)
+        {
+            if (e is Binary { Op: "and" or "or" } or Unary { Op: "not" }) return Decide(e);
+            Value v;
+            try { v = Evaluator.Evaluate(e, new RunContext(this)); }
+            catch (Exception ex) when (ex is Missing or Waits or EvalError { HiddenData: true }) { return null; }
+            if (v.Kind == ValueKind.Text) throw new EvalError($"'{op}' needs true/false or a number, got text", e);
+            return v.IsTruthy;
         }
 
         /// <summary>The value, or throws <see cref="Missing"/> when it cannot be filled (or waits on another variable), or
@@ -1233,7 +1277,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 var auto = b != null && b.Kind != BindingKind.Input && !FormulaVariables.PicksPiece(b) && !HolderChoices.IsPicker(b);   // a pick is always asked
                 try
                 {
-                    var use = b == null || string.IsNullOrWhiteSpace(b.When) || r.ForceWhen?.Contains(name) == true ? true : Condition(Parse(formula, b.When));
+                    var use = b == null || string.IsNullOrWhiteSpace(b.When) || r.ForceWhen?.Contains(name) == true ? true : Condition(Parse(formula, b.When), partial: true);
                     if (use == false && b is { Kind: BindingKind.Roll }) SkipRoll(b);
                     st = use == false ? new(name, null, auto, false, null, Skipped: true)
                         : use == null ? throw new Waits()

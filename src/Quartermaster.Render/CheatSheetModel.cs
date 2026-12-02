@@ -18,6 +18,12 @@ public static class CheatSheetModel
             if (hidden != null && hidden.Contains(v.Variable)) continue;
             var b = expected.Formula.Bindings.FirstOrDefault(x => x.Variable == v.Variable);
             var source = v.Source ?? "";
+            // B22 #105: a binding its "Only when" skipped (a die not to roll, a value not to look up) says so, as its box does.
+            if (v.Skipped)
+            {
+                rows.Add(new(v.Variable, source, FormulaDialogModel.NotUsedText, null, null, null));
+                continue;
+            }
             if (b?.Kind == BindingKind.Roll)
             {
                 rows.Add(new(v.Variable, source, $"{b.DiceCount ?? 1}d{b.DiceSides ?? 6} — roll it", null, null, null));

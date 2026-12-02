@@ -148,7 +148,33 @@ public sealed class MenuBatchModel : IBatchRows
     private VariableBinding? Binding(string variable) => Formula?.Bindings.FirstOrDefault(b => b?.Variable == variable);
 
     /// <summary>True for a column the <see cref="AllRows"/> line may fill: an Input, a Piece binding or a holder picker (B9 #13b).</summary>
-    public bool IsAllRowsColumn(string variable) => IsTypedColumn(Binding(variable));
+    /// <remarks>B22 #105: not while every evaluated row shows the column's box as <see cref="FormulaDialogModel.NotUsedText"/> (its "Only
+    /// when" false in every row, as the rows already show; a guard over hidden data is never shown so).</remarks>
+    public bool IsAllRowsColumn(string variable) => IsTypedColumn(Binding(variable)) && !EveryRowSkips(variable);
+
+    private bool EveryRowSkips(string variable)
+    {
+        if (s.Game?.State == null || Formula == null || s.Runner == null) return false;
+        var any = false;
+        foreach (var link in Chain())
+        {
+            if (link.View is not { } dv) continue;
+            any = true;
+            if (dv.Boxes.FirstOrDefault(b => b.Variable == variable) is not { Enabled: false } box || box.Text != FormulaDialogModel.NotUsedText)
+                return false;
+        }
+        return any;
+    }
+
+    /// <summary>B22 #105: the first earlier open row on the same counter with the same typed cells (its own, else the All rows line's), or -1.</summary>
+    private int RepeatedRow(int row)
+    {
+        string Typed(int i) => string.Join("\u001f", (Formula?.Bindings ?? new List<VariableBinding>()).Where(b => b?.Variable != null && IsTypedColumn(b))
+            .Select(b => (_rows[i].Own.GetValueOrDefault(b.Variable) is { } own && !string.IsNullOrWhiteSpace(own) ? own : _all.GetValueOrDefault(b.Variable) ?? "").Trim()));
+        for (var k = 0; k < row; k++)
+            if (_rows[k].PieceId == _rows[row].PieceId && string.Equals(Typed(k), Typed(row), StringComparison.OrdinalIgnoreCase)) return k;
+        return -1;
+    }
 
     /// <summary>An Input, a Piece binding or a holder picker: the cell is what the player types or picks.</summary>
     private static bool IsTypedColumn(VariableBinding? b) => b is { Kind: BindingKind.Input } || FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b);
@@ -167,7 +193,7 @@ public sealed class MenuBatchModel : IBatchRows
     /// <summary>Sets an All rows cell (Input and Piece columns only): every row whose own cell is blank takes it.</summary>
     public void SetAllRowsCell(string variable, string text)
     {
-        if (!IsAllRowsColumn(variable)) return;
+        if (!IsTypedColumn(Binding(variable))) return;   // (not IsAllRowsColumn: a keystroke never evaluates the rows)
         _all[variable] = text ?? "";
         Invalidate();
     }
@@ -437,12 +463,15 @@ public sealed class MenuBatchModel : IBatchRows
             if (links[i] is { Skipped: true } skipped && skipped.Exceptions != ModuleSession.OtherSideText) continue;   // removed: skipped
             if (links[i].View is not { CanApply: true })
             {
-                Status = FormulaWindowRules.NothingAppliedRowText(i + 1);
+                var refused = links[i].View;
+                // B22 #105: the row's own status as this viewer sees it (masked: the neutral text), and the row it repeats
+                Status = FormulaWindowRules.NothingAppliedRowText(i + 1, refused?.Status ?? links[i].Exceptions, RepeatedRow(i));
                 return 0;
             }
         }
         var applied = 0;
         var failed = -1;
+        string? reason = null;
         var group = new Dictionary<string, IReadOnlyList<int>>(StringComparer.Ordinal);
         using (g.BeginAction(ActionLabel))
         {
@@ -453,13 +482,15 @@ public sealed class MenuBatchModel : IBatchRows
                 var m = Model(i);
                 m.SharedRolls = f.GroupRoll && group.Count > 0 ? new Dictionary<string, IReadOnlyList<int>>(group, StringComparer.Ordinal) : null;
                 var trace = m.Run(g.State);
-                if (!m.View(trace).CanApply || !_apply(null, id, trace, m.AutoCalculated)) { failed = i; break; }
+                var view = m.View(trace);
+                if (!view.CanApply) { failed = i; reason = view.Status; break; }
+                if (!_apply(null, id, trace, m.AutoCalculated)) { failed = i; break; }
                 applied++;
                 if (f.GroupRoll) BatchChain.AddDrawn(group, trace);
             }
         }
         FullyApplied = failed < 0 && applied > 0;
-        Status = failed < 0 ? FormulaWindowRules.AppliedRunsText(applied) : FormulaWindowRules.StoppedText(applied, failed + 1);
+        Status = failed < 0 ? FormulaWindowRules.AppliedRunsText(applied) : FormulaWindowRules.StoppedText(applied, failed + 1, reason, RepeatedRow(failed));
         Invalidate();
         return applied;
     }

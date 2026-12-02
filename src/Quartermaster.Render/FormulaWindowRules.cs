@@ -137,6 +137,23 @@ public static class FormulaWindowRules
 
     public static string AppliedRunsText(int runs) => $"Applied {runs} run(s) as one step.";
     public static string NothingAppliedRowText(int row) => $"Nothing applied: row {row} cannot be applied yet.";
+
+    /// <summary>B22 #105: as <see cref="NothingAppliedRowText(int)"/> with the row's reason (its status as the viewer sees it) and, when it
+    /// repeats an earlier row (<paramref name="repeats"/>, 0-based; -1 none), that row:
+    /// <c>Nothing applied: row {n} cannot be applied yet: {reason} (it repeats row {k}).</c></summary>
+    public static string NothingAppliedRowText(int row, string? reason, int repeats) => $"Nothing applied: row {row} {Why(reason, repeats)}";
+
+    /// <summary>B22 #105: as <see cref="StoppedText(int, int)"/> with the row's reason and the row it repeats.</summary>
+    public static string StoppedText(int applied, int row, string? reason, int repeats) =>
+        applied == 0 ? NothingAppliedRowText(row, reason, repeats) : AppliedRunsText(applied) + " " + RowMessage(row, Why(reason, repeats));
+
+    /// <summary>"cannot be applied yet[: {reason}][ (it repeats row {k})]." (the old text when there is neither).</summary>
+    private static string Why(string? reason, int repeats)
+    {
+        var why = (reason ?? "").Trim().TrimEnd('.');
+        var tail = repeats >= 0 ? $" (it repeats row {repeats + 1})" : "";
+        return why.Length == 0 ? $"cannot be applied yet{tail}." : $"cannot be applied yet: {why}{tail}.";
+    }
     public static string HostAppliedRunsText(int runs) => $"The host applied {runs} run(s) as one step.";
 
     /// <summary>The host's message for a refused menu batch row (1-based), with the single run's neutral text.</summary>

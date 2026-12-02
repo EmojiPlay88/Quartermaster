@@ -10,12 +10,20 @@ public static class WorkingLine
 
     /// <summary>As <see cref="Render(AstExpr, string, Func{string, Value?})"/>; a variable whose value <paramref name="label"/> names
     /// (variable, value → label, null for none) is written "{value} ({label})", e.g. "3 (Fog)".</summary>
-    public static string Render(AstExpr e, string source, Func<string, Value?> values, Func<string, Value, string?>? label)
+    public static string Render(AstExpr e, string source, Func<string, Value?> values, Func<string, Value, string?>? label) =>
+        Render(e, source, values, label, null);
+
+    /// <summary>As <see cref="Render(AstExpr, string, Func{string, Value?}, Func{string, Value, string?}?)"/>; B22 #105: a variable without a
+    /// value for which <paramref name="skipped"/> is true (its "Only when" was false) is written "{Var} (not used)", not "?".</summary>
+    public static string Render(AstExpr e, string source, Func<string, Value?> values, Func<string, Value, string?>? label, Func<string, bool>? skipped)
     {
         var sb = new StringBuilder();
-        new Writer(source ?? "", values, label, sb).Write(e);
+        new Writer(source ?? "", values, label, skipped, sb).Write(e);
         return sb.ToString();
     }
+
+    /// <summary>B22 #105: how a skipped variable is written in a working line.</summary>
+    public static string NotUsed(string variable) => $"{variable} (not used)";
 
     internal static bool Parenthesised(AstExpr e, string src)
     {
@@ -25,7 +33,7 @@ public static class WorkingLine
         return true;
     }
 
-    private sealed class Writer(string src, Func<string, Value?> values, Func<string, Value, string?>? label, StringBuilder sb)
+    private sealed class Writer(string src, Func<string, Value?> values, Func<string, Value, string?>? label, Func<string, bool>? skipped, StringBuilder sb)
     {
         public void Write(AstExpr e)
         {
@@ -39,7 +47,7 @@ public static class WorkingLine
                 case VarRef v:
                 {
                     var val = values(v.Name);
-                    sb.Append(val is { } x ? x.Display() : "?");
+                    sb.Append(val is { } x ? x.Display() : skipped?.Invoke(v.Name) == true ? NotUsed(v.Name) : "?");
                     if (val is { } lv && label?.Invoke(v.Name, lv) is { Length: > 0 } l) sb.Append(" (").Append(l).Append(')');
                     break;
                 }

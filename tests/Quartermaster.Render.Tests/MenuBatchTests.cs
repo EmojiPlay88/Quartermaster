@@ -194,7 +194,7 @@ public class MenuBatchTests : OtherPiecesTestBase
         var cap = new MenuBatchModel(s, c, "g", new[] { "n1", "n1", "n1" });
         Assert.False(cap.Row(2).CanApply);
         Assert.Equal(0, cap.ApplyAll());
-        Assert.Equal("Nothing applied: row 3 cannot be applied yet.", cap.Status);
+        Assert.Equal("Nothing applied: row 3 cannot be applied yet: Capped cannot be run now (it repeats row 1).", cap.Status);   // B22 #105
         Assert.Equal(log, s.Game.State.Log.Count);
         Assert.Equal(actions, s.Game.Actions.Count);
     }
@@ -208,7 +208,7 @@ public class MenuBatchTests : OtherPiecesTestBase
         b.SetCell(0, "N", "1");
         var actions = s.Game!.Actions.Count;
         Assert.Equal(0, b.ApplyAll());
-        Assert.Equal("Nothing applied: row 2 cannot be applied yet.", b.Status);
+        Assert.Equal("Nothing applied: row 2 cannot be applied yet: Waiting for: N.", b.Status);   // B22 #105: the row's own status
         Assert.Equal(4, Str(s, "n1"));
         Assert.Equal(actions, s.Game.Actions.Count);
         b.SetCell(1, "N", "6");

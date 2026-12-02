@@ -543,9 +543,14 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         if (hostDecides) canApply = false;
         // B9 #55: a drawn counter going negative is never marked (it would tell which counters were drawn).
         var negative = !hostDecides && t.Error == null && t.Outputs.Any(o => o.Draw == null && o.After < 0 && (OutputVisible == null || OutputVisible(o)));
+        // B22 #105: a typed Input refused for its own value (not one of its choices, out of range) says so, as its tooltip does.
+        var refused = vars.FirstOrDefault(v => missing.Contains(v.Variable) && IsValueRefusal(v.MissingReason) && !IsHidden(v.Variable)
+            && !IsGuardBox(v.Variable) && !hostGuards.Contains(v.Variable) && Binding(v.Variable) is { Kind: BindingKind.Input }
+            && Raw(v.Variable).Trim().Length > 0);
         var status = wrong.Count > 0 ? "Doesn't match: " + string.Join(", ", wrong)
             : hostDecides ? (missing.Count > 0 ? "Waiting for: " + string.Join(", ", missing) : HostWaitText)
             : t.Error != null ? (masked || FormulaMasking.DrawErrorsHidden(formula) ? FormulaMasking.ErrorHiddenText : t.Error)
+            : refused != null ? $"{refused.Variable}: {refused.MissingReason}"
             : missing.Count > 0 ? "Waiting for: " + string.Join(", ", missing)
             : masked && t.Result == null ? (HostCalculates ? HostWaitText : HiddenWaitText)
             : t.Result == null && vars.Any(IsUndecided) ? "Waiting for the other inputs"
@@ -568,6 +573,13 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
     }
 
     private static readonly IReadOnlySet<string> NoHostGuards = new HashSet<string>();
+
+    /// <summary>B22 #105: the reasons an Input box refuses its own typed value (pack data and the chooser's own list only, never a hidden
+    /// value): not one of its choices, no choice for this piece, not one of a fixed list, out of range, not a number.</summary>
+    private static bool IsValueRefusal(string? reason) =>
+        reason is InputChoices.NotOneText or InputChoices.NoChoiceText or "Not a number"
+        || (reason?.StartsWith("Choose one of ", StringComparison.Ordinal) ?? false)
+        || (reason?.StartsWith("Must be ", StringComparison.Ordinal) ?? false);
 
     /// <summary>Shown on a typed dice box that may hold several dice (what count() reads).</summary>
     public const string TypeEachDieHint = "Type each die, separated by spaces";
