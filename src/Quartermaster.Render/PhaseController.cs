@@ -605,29 +605,62 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             return ScheduleRefusedText;
         var row = due.Row;
         var leave = row.Action == ScheduleAction.Leave;
-        MovePieces? move = null;
+        (string MapId, PointD Pos)? to = null;
         if (leave && !string.IsNullOrWhiteSpace(row.ZoneMapId))
         {
             if (ScheduleDue.ZoneMap(s.Model, row.ZoneMapId) is not { Boards.Count: > 0 } map) return ScheduleRefusedText;   // the validator reports it
             var board = map.Boards[0];
-            move = new MovePieces(due.PieceIds.ToList(), map.Id, new PointD(board.Offset.X + board.Width / 2.0, board.Offset.Y + board.Height / 2.0), null);
+            to = (map.Id, new PointD(board.Offset.X + board.Width / 2.0, board.Offset.Y + board.Height / 2.0));
         }
         var queued = new List<PendingRun>();
         using (g.BeginAction(due.Label))
         {
-            if (move != null) Exec(move);   // straight to the game: a schedule move fires no OnMove entries
-            else if (leave) foreach (var id in due.PieceIds) Exec(new RemovePiece(id));
+            // B18 #110: a Leave row's check runs before the move; a counter it refuses or cannot decide stays where it is.
+            var ids = leave ? Checked(phase, row, due.PieceIds) : due.PieceIds.ToList();
+            if (to is { } z && ids.Count > 0) Exec(new MovePieces(ids, z.MapId, z.Pos, null));   // straight to the game: a schedule move fires no OnMove entries
+            else if (leave && to == null) foreach (var id in ids) Exec(new RemovePiece(id));
             Exec(new MarkScheduled(row.Id, "Schedule: " + due.Label));
             // A deleting row has no counters left to run a formula on (the validator refuses that combination).
-            if (!string.IsNullOrWhiteSpace(row.FormulaId) && !(leave && move == null) && FindFormula(phase, row.FormulaId) is { } f)
+            if (!string.IsNullOrWhiteSpace(row.FormulaId) && !(leave && to == null) && FindFormula(phase, row.FormulaId) is { } f)
             {
-                var units = due.PieceIds.Where(g.State.Pieces.ContainsKey)
+                var units = ids.Where(g.State.Pieces.ContainsKey)
                     .Select(id => new Unit(id, PieceInfo.Name(g.State.Pieces[id]), null)).ToList();
                 Apply(f, "schedule", units, queued);
             }
         }
         RaiseQueued(queued);
         return null;
+    }
+
+    /// <summary>B18 #110: the refusal line's reason when a Leave row's check could not decide on a counter (no result, no error).</summary>
+    public const string CheckUndecidedText = "the check cannot be decided here";
+
+    /// <summary>
+    /// B18 #110: the counters of a Leave row that pass its check formula (all of them without one), in order. Each counter is run through the
+    /// check on the full state as <see cref="Applicable"/> checks a manual start unit, but with auto values: no typed inputs, no dice. A
+    /// counter the check refuses, fails or cannot decide stays (fail closed) and gets the refusal line
+    /// <c>{check}: {counter}: {reason}</c> (an error Calc line with the piece and the check's id, stamped for the actor, so other sides read it
+    /// exactly as any refusal line). A missing check formula is logged as skipped and keeps every counter. The check's outputs are never applied.
+    /// </summary>
+    private List<string> Checked(PhaseDef phase, ScheduleRow row, IReadOnlyList<string> ids)
+    {
+        if (string.IsNullOrWhiteSpace(row.CheckFormulaId)) return ids.ToList();
+        if (FindFormula(phase, row.CheckFormulaId) is not { } f || s.Runner is not { } runner || s.Game is not { } g) return new();
+        var none = new Dictionary<string, string>();
+        var noRolls = new Dictionary<string, IReadOnlyList<int>>();
+        Func<string, int, int, IReadOnlyList<int>> dice = (_, _, _) => throw new NoRollsHere();
+        var pass = new List<string>();
+        var refused = new List<(string Id, string Text)>();
+        using (runner.BeginPass(g.State))
+            foreach (var id in ids)
+            {
+                if (!g.State.Pieces.TryGetValue(id, out var piece) || piece == null) continue;
+                var trace = runner.Run(g.State, new RunRequest(f.Id, id, none, none, noRolls, null, true, dice));
+                if (!trace.Refused && trace.Error == null && trace.Result != null) pass.Add(id);
+                else refused.Add((id, $"{f.Name}: {PieceInfo.Name(piece)}: {trace.Error ?? CheckUndecidedText}"));
+            }
+        foreach (var (id, text) in refused) Calc(text, id, f.Id, error: true);   // after the pass: a log line is a state change
+        return pass;
     }
 
     /// <summary>B18 #109: the refusal of Dismiss overdue when the actor's due list holds no overdue row.</summary>

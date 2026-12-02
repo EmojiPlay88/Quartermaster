@@ -134,8 +134,9 @@ public class TurnStructureEditTests
         pack = ScheduleEdit.Add(pack, 1);
         Assert.Equal(new[] { "sched-1", "sched-2" }, pack.Schedule!.Select(r => r.Id));
         Assert.Equal("p1", pack.Schedule![0].PhaseId);
-        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { Piece = "Fuel > 0", ZoneMapId = " ", FormulaId = "", Label = "  ", Turn = 4 });
+        pack = ScheduleEdit.Update(pack, "sched-1", r => r with { Piece = "Fuel > 0", ZoneMapId = " ", FormulaId = "", Label = "  ", Turn = 4, CheckFormulaId = " " });
         var r1 = pack.Schedule![0];
+        Assert.Null(r1.CheckFormulaId);   // B18 #110
         Assert.Equal(4, r1.Turn);
         Assert.Null(r1.ZoneMapId);
         Assert.Null(r1.FormulaId);

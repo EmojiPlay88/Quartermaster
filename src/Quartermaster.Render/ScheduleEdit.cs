@@ -26,6 +26,7 @@ public static class ScheduleEdit
     {
         ZoneMapId = string.IsNullOrWhiteSpace(r.ZoneMapId) ? null : r.ZoneMapId,
         FormulaId = string.IsNullOrWhiteSpace(r.FormulaId) ? null : r.FormulaId,
+        CheckFormulaId = string.IsNullOrWhiteSpace(r.CheckFormulaId) ? null : r.CheckFormulaId,
         Label = string.IsNullOrWhiteSpace(r.Label) ? null : r.Label,
     };
 

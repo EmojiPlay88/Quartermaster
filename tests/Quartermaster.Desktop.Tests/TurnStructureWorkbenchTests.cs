@@ -316,6 +316,23 @@ public sealed class TurnStructureWorkbenchTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void Schedule_check_column_writes_check_formula()
+    {
+        // B18 #110: the Check (Leave) column picks a formula; (none) clears it.
+        var s = Session();
+        var tab = ScheduleFor(s);
+        Assert.Equal("Check (Leave)", tab.Grid.HeaderText(8));
+        Click(tab.AddButton);
+        Pick(tab.Grid, 0, 3, "Leave");
+        Assert.Contains("(none)", tab.Grid.CellItems(0, 8)!);
+        Pick(tab.Grid, 0, 8, "Daily water");
+        Assert.Equal("f-water", s.Rules!.Schedule!.Single().CheckFormulaId);
+        Assert.Equal("Daily water", tab.Grid.Cell(0, 8));
+        Pick(tab.Grid, 0, 8, "(none)");
+        Assert.Null(s.Rules.Schedule!.Single().CheckFormulaId);
+    }
+
+    [AvaloniaFact]
     public void Schedule_filter_error_shown()
     {
         var s = Session();

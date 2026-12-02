@@ -12,7 +12,7 @@ namespace Quartermaster.Desktop.Workbench;
 
 /// <summary>
 /// Schedule editor of the rules workbench (B5 #72): the rows that bring counters in, take them out or return them on set turns, one grid row each
-/// (Turn, Stage, Phase, Action, Counters, Zone map, Formula, Label). Edits go through UpdateRules; the cells commit when their edit ends.
+/// (Turn, Stage, Phase, Action, Counters, Zone map, Formula, Label, Check (Leave)). Edits go through UpdateRules; the cells commit when their edit ends.
 /// </summary>
 public sealed class ScheduleTab : UserControl
 {
@@ -35,9 +35,11 @@ public sealed class ScheduleTab : UserControl
         _grid.SetColumns([
             new EditColumn("Turn", Weight: 30), new EditColumn("Stage", Weight: 30), new EditColumn("Phase", EditColumnKind.Combo, Weight: 70),
             new EditColumn("Action", EditColumnKind.Combo, Weight: 50), new EditColumn("Counters", Weight: 110),
-            new EditColumn("Zone map", EditColumnKind.Combo, Weight: 70), new EditColumn("Formula", EditColumnKind.Combo, Weight: 70), new EditColumn("Label", Weight: 80)]);
+            new EditColumn("Zone map", EditColumnKind.Combo, Weight: 70), new EditColumn("Formula", EditColumnKind.Combo, Weight: 70), new EditColumn("Label", Weight: 80),
+            new EditColumn("Check (Leave)", EditColumnKind.Combo, Weight: 70)]);
         _grid.SetHeaderToolTip(1, "Blank = any stage.");
         _grid.SetHeaderToolTip(4, "A unit filter choosing the counters, for example Fuel > 0.");
+        _grid.SetHeaderToolTip(8, "Leave rows: a formula whose precondition is checked on each counter before it leaves; a refused counter stays.");
 
         var btns = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
         foreach (var b in new[] { _bAdd, _bDel, _bUp, _bDown }) { b.Margin = new Thickness(0, 0, 2, 2); btns.Children.Add(b); }
@@ -112,7 +114,7 @@ public sealed class ScheduleTab : UserControl
             rows.Add(new[]
             {
                 r.Turn.ToString(), r.Stage?.ToString() ?? AnyStage, PhaseText(r.PhaseId), ActionNames[(int)r.Action], r.Piece,
-                MapText(r.ZoneMapId), FormulaText(r.FormulaId), r.Label ?? "",
+                MapText(r.ZoneMapId), FormulaText(r.FormulaId), r.Label ?? "", FormulaText(r.CheckFormulaId),
             });
         _grid.SetRows(rows);
         var phases = pack?.Phases.Select(p => p.Name).ToList() ?? new List<string>();
@@ -133,6 +135,9 @@ public sealed class ScheduleTab : UserControl
             var f = new List<string>(formulas);
             if (FormulaText(r.FormulaId) == MissingText) f.Add(MissingText);
             _grid.SetCellItems(i, 6, f);
+            var c = new List<string>(formulas);
+            if (FormulaText(r.CheckFormulaId) == MissingText) c.Add(MissingText);
+            _grid.SetCellItems(i, 8, c);
             _grid.SetCellError(i, 4, FormulaEdit.SyntaxProblem(r.Piece));
         }
         if (Rows.Count > 0) _grid.SelectCell(Math.Clamp(keep, 0, Rows.Count - 1), 0);
@@ -200,6 +205,11 @@ public sealed class ScheduleTab : UserControl
                 break;
             case 7:
                 edit = r => r with { Label = text };
+                break;
+            case 8:
+                if (text == MissingText) return;
+                var check = text == NoneText ? null : pack.Formulas.FirstOrDefault(f => f.Name == text)?.Id;
+                edit = r => r with { CheckFormulaId = check };
                 break;
             default: return;
         }

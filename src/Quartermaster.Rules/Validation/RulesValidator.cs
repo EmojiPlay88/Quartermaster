@@ -1134,6 +1134,13 @@ public static class RulesValidator
                     Err($"{who}: formula \"{row.FormulaId}\" does not exist");
                 if (row.Action == ScheduleAction.Leave && string.IsNullOrEmpty(row.ZoneMapId) && !string.IsNullOrEmpty(row.FormulaId))
                     Err($"{who}: deletes its counters, so it cannot run a formula on them; give it a zone map");
+                if (!string.IsNullOrEmpty(row.CheckFormulaId))
+                {
+                    if (row.Action != ScheduleAction.Leave) Err($"{who}: only a Leave row can have a check formula");
+                    if (pack.ById<FormulaDef>(row.CheckFormulaId!) is not { } check) Err($"{who}: check formula \"{row.CheckFormulaId}\" does not exist");
+                    else if (string.IsNullOrWhiteSpace(check.Precondition))
+                        Warn($"{who}: check formula \"{check.Name}\" has no precondition, so it never refuses a counter");
+                }
                 if (pack.LastTurn is { } last && row.Turn > last) Warn($"{who}: comes after the last turn");
             });
         }

@@ -30,6 +30,11 @@ public sealed record ScheduleRow
     /// <summary>Id of a formula run on the counters when the row is done. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FormulaId { get; init; }
+    /// <summary>B18 #110: a Leave row's check: the id of a formula run on each counter before the move (no inputs, auto values, no dice); a
+    /// counter it refuses (its Precondition false) or cannot decide stays in place and is named in the row's refusal lines. Its outputs are never
+    /// applied. Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CheckFormulaId { get; init; }
     /// <summary>Text shown for the row; null = a default per action. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Label { get; init; }
