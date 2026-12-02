@@ -79,12 +79,18 @@ public static class ExprFacts
                 case Binary b: Walk(b.Left); Walk(b.Right); break;
                 case Call c:
                     if (c.Function == "keyed" && c.Args.Count >= 2 && c.Args[0] is VarRef p)
-                        found.Add((p.Name, c.Args.Count > 2 && c.Args[2] is VarRef h ? h.Name : null, c.Args[1]));
+                        found.Add((p.Name, c.Args.Count > 2 ? KeyedHolder(c.Args[2]) : null, c.Args[1]));
                     foreach (var a in c.Args) Walk(a);
                     break;
             }
         }
     }
+
+    /// <summary>
+    /// B14: the holder text of keyed()'s third argument: a bare name or a quoted text (a holder name, spaces allowed, or a holder id), resolved
+    /// with <see cref="Quartermaster.Rules.RulesPack.HolderByRef"/>; null for any other expression (keyed() needs a holder name).
+    /// </summary>
+    public static string? KeyedHolder(AstExpr arg) => arg switch { VarRef v => v.Name, TextLit t => t.Value, _ => null };
 
     private static readonly HashSet<string> WholeGameAggregates = new() { "sum", "countof", "maxof", "minof" };
     private static readonly HashSet<string> HexAggregates = new() { "hexsum", "hexcount", "hexmax", "hexmin" };

@@ -242,6 +242,23 @@ public class PlacesValidatorTests
         Has(Errors(WithFormula("keyed(Hulls, \"Barge\", Quay)")), "refers to \"Hulls\", which holder \"Quay\" does not keep");
 
     [Fact]
+    public void Keyed_holder_quoted_name_or_id()
+    {
+        // B14: a quoted holder name (any case), or a holder id quoted or bare, names the holder; the bare name keeps its meaning.
+        var spaced = Base() with { Holders = new() { new HolderDef { Id = "h1", Name = "Yard: North Slip" }, new HolderDef { Id = "h2", Name = "Quay" } } };
+        RulesPack F(RulesPack p, string text) => p with { Formulas = new() { new FormulaDef { Id = "f1", Name = "Shelling", Text = text } } };
+        Assert.Empty(Errors(F(spaced, "keyed(Hulls, \"Tug\", \"Yard: North Slip\")")));
+        Assert.Empty(Errors(F(spaced, "keyed(Hulls, \"Tug\", \"yard: north slip\")")));
+        Assert.Empty(Errors(F(spaced, "keyed(Hulls, \"Tug\", \"h1\")")));
+        Assert.Empty(Errors(F(spaced, "keyed(Hulls, \"Tug\", h1)")));
+        Assert.Empty(Errors(WithFormula("keyed(Hulls, \"Tug\", Yard)")));
+        Has(Errors(F(spaced, "keyed(Hulls, \"Ship\", \"Yard: North Slip\")")), "keyed() key \"Ship\" is not a row of table \"Hull types\"");
+        Has(Errors(F(spaced, "keyed(Hulls, \"Tug\", \"Dry Dock\")")), "refers to unknown holder \"Dry Dock\"");
+        Has(Errors(F(spaced, "keyed(Hulls, \"Tug\", \"Quay\")")), "refers to \"Hulls\", which holder \"Quay\" does not keep");
+        Has(Errors(WithFormula("keyed(Hulls, \"Tug\", 1 + 1)")), "keyed() needs a holder name");
+    }
+
+    [Fact]
     public void Keyed_constant_key_tails()
     {
         Has(Errors(WithFormula("keyed(Hulls, \"Ship\", Yard)")), "keyed() key \"Ship\" is not a row of table \"Hull types\"");

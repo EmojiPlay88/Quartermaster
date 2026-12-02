@@ -83,7 +83,7 @@ public static class WorkingLine
                     // B6: keyed(Property, key[, Holder]): the property and holder are names, not variables; the key is worked out
                     sb.Append("keyed(").Append(c.Args[0] is VarRef kp ? kp.Name : "?").Append(", ");
                     Write(c.Args[1]);
-                    if (c.Args.Count > 2) sb.Append(", ").Append(c.Args[2] is VarRef kh ? kh.Name : "?");
+                    if (c.Args.Count > 2) sb.Append(", ").Append(c.Args[2] switch { VarRef kh => kh.Name, TextLit kt => Lexer.Quote(kt.Value), _ => "?" });
                     sb.Append(')');
                     break;
                 case Call c when c.Function == "holder":

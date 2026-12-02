@@ -193,7 +193,7 @@ public static class RulesValidator
         if (!KeyedFacts.IsKeyed(prop)) found.Add($"keyed() reads \"{prop.Name}\", which is not keyed");
         if (c.Args.Count > 2)
         {
-            if (c.Args[2] is VarRef hn) found.AddRange(HolderCallProblems(hn.Name, prop.Name, pack));
+            if (ExprFacts.KeyedHolder(c.Args[2]) is { } hn) found.AddRange(HolderCallProblems(hn, prop.Name, pack, keyed: true));
             else found.Add("keyed() needs a holder name");
         }
         if (KeyedFacts.IsKeyed(prop))
@@ -444,13 +444,14 @@ public static class RulesValidator
     }
 
     /// <summary>Problems in a holder(H, P) call, as message tails: an unknown holder, an unknown property, a property that is not a holder property.</summary>
-    private static IEnumerable<string> HolderCallProblems(string holder, string property, RulesPack pack)
+    private static IEnumerable<string> HolderCallProblems(string holder, string property, RulesPack pack, bool keyed = false)
     {
-        if (pack.HolderByName(holder) is null) yield return $"refers to unknown holder \"{holder}\"";
+        HolderDef? Find() => keyed ? pack.HolderByRef(holder) : pack.HolderByName(holder);   // B14: keyed() also names a holder by id
+        if (Find() is null) yield return $"refers to unknown holder \"{holder}\"";
         var prop = pack.PropertyByName(property);
         if (prop is null) yield return UnknownPropertyTail(property);
         else if (prop.Scope == PropertyScope.Pieces) yield return $"refers to \"{prop.Name}\", which is not a holder property";
-        else if (pack.HolderByName(holder) is { } h && !PropertyFacts.KeptBy(prop, h.Id))
+        else if (Find() is { } h && !PropertyFacts.KeptBy(prop, h.Id))
             yield return $"refers to \"{prop.Name}\", which holder \"{h.Name}\" does not keep";
     }
 

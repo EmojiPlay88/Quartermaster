@@ -351,8 +351,8 @@ public static class Evaluator
                 string? holder = null;
                 if (a.Count > 2)
                 {
-                    if (a[2] is not VarRef kh) throw new EvalError("keyed() needs a holder name", a[2]);
-                    holder = kh.Name;
+                    // B14: a bare name, or a quoted holder name or id
+                    holder = ExprFacts.KeyedHolder(a[2]) ?? throw new EvalError("keyed() needs a holder name", a[2]);
                 }
                 return Num(ctx.Keyed(kp.Name, Eval(a[1], ctx), holder), c);
             }

@@ -160,7 +160,7 @@ public static class KeyedValues
         string? holderId = null;
         if (holder != null)
         {
-            var h = pack.HolderByName(holder) ?? throw new EvalError($"No holder named '{holder}'");
+            var h = pack.HolderByRef(holder) ?? throw new EvalError($"No holder named '{holder}'");
             if (def.Scope == PropertyScope.Pieces) throw new EvalError($"{def.Name} is not a holder property");
             holderId = h.Id;
         }
