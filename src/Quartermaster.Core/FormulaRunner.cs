@@ -744,8 +744,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                     var keyValue = Evaluator.Evaluate(Parse(formula, o.Key), new RunContext(run));
                     try { valueKey = KeyedValues.NormaliseKey(_pack, _model, prop, keyValue); }
                     catch (EvalError ex) { throw new EvalError($"The key for {prop.Name}: {ex.Message}"); }
-                    // a player view lacks a Private place's values: a change of one is not previewed (the host decides), as a hidden binding waits
-                    if (s.IsPlayerView && o.Op != OutputOp.Set && KeyedFacts.IsPlace(prop) && !PropertyFacts.IsPublic(_pack, prop))
+                    // a player view lacks a hidden place's values (B19: unless it holds the owner): a change of one is not previewed (the host decides), as a hidden binding waits
+                    if (s.IsPlayerView && o.Op != OutputOp.Set && KeyedFacts.IsPlace(prop) && HiddenValues.PlaceHidden(_pack, prop, HiddenValues.HeldBy(s)))
                         return new(formula, states, null, "", Array.Empty<OutputPreview>(), null, rolls, run.RollsByKey);
                 }
                 else if (!string.IsNullOrWhiteSpace(o.Key))

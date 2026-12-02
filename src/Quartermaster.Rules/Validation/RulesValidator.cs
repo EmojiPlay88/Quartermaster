@@ -88,6 +88,7 @@ public static class RulesValidator
     {
         foreach (var p in pack.Properties)
         {
+            if (p.PlaceSideId != null) CheckPlaceOwner(pack, p, issues);
             if (string.IsNullOrWhiteSpace(p.KeyedBy)) continue;
             void Err(string m) => Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, m);
             var (kind, tableId) = KeyedFacts.Parse(p.KeyedBy);
@@ -111,6 +112,19 @@ public static class RulesValidator
             if (p.Outliner != OutlinerAggregate.None)
                 Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name, $"Property \"{p.Name}\" is keyed, so the outliner does not total it");
         }
+    }
+
+    /// <summary>B19 #91: a place's owning side exists, is set only on a place, and hides nothing on a Public place (a warning).</summary>
+    private static void CheckPlaceOwner(RulesPack pack, PropertyDef p, List<RulesIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(p.PlaceSideId)) return;
+        var side = p.PlaceSideId.Trim();
+        if (!KeyedFacts.IsPlace(p))
+            Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, $"Property \"{p.Name}\" has an owning side but is not a place (keyed by hex)");
+        if (!pack.Sides.Any(s => s != null && s.Id == side))
+            Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, $"Property \"{p.Name}\" is owned by side \"{side}\", which does not exist");
+        if (p.Visibility == Visibility.Public)
+            Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name, $"Property \"{p.Name}\" is Public, so every player sees it; its owning side hides nothing");
     }
 
     /// <summary>A variable bound to a keyed property reads no single value: it must be read with keyed().</summary>

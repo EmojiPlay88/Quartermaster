@@ -674,6 +674,14 @@ A formula `Flood the ford`, run on the counter standing in the ford, has an outp
 
 A place has no side. A Public place property is seen by every player; a Private one only by a player who holds every side (solo play, a hot-seat player holding all sides, the host). New properties are Private by default, so set **Visibility** to Public for a map state players should see. The status bar and the map tooltip show a hex's place values ([Map](Window-Map#places-on-the-map)).
 
+### A place one side owns
+
+Some ground facts are known to one side only until they come out: snags one side sank in a channel, a ford it staked by night. Give the place property an owner in the **Place side** column: make `Snags` (scope Holders, **Keyed by** `Hex (place)`, **Visibility** Private) with **Place side** `Northern League`. Players holding the Northern League, and the players of every side in its alliance, see `Snags` everywhere a place value shows: the Ledger's Places tab, the map status bar and tooltip, `keyed(Snags, hex())` in their formulas, the formula working and the log. Every other player sees nothing of it: no value, no history, the log line reads `{Side} ledger changed`, and a formula reading or writing it shows them `calculated (inputs hidden)`. A guest who does not hold the owner cannot edit it by hand (`That value belongs to a side you don't hold.`). A Public place is seen by every player, owner or not (the Workbench warns).
+
+To bring a secret place into the open, keep a second, Public place (`KnownSnags`) and write it from the owned one: a formula `Snags spotted` with an output Target Global, Property `KnownSnags`, Op Set, Value `keyed(Snags, hex())`, **Key** `hex()`. The Public value shows in every view from then on; the formula's working stays hidden from the other side, since it reads the owned place. (A Reveal output shows one value of a counter or holder, not a keyed one.)
+
+The Problems list says: `Property "Snags" has an owning side but is not a place (keyed by hex)`; `Property "Snags" is owned by side "{id}", which does not exist`; and, as a warning, `Property "Snags" is Public, so every player sees it; its owning side hides nothing`.
+
 ### Values per turn
 
 **Keyed by** `Turn` gives a property one value per turn number. Make `BargesDue` (scope Holders, Keyed by `Turn`). An output with Target Global, Property `BargesDue`, Op Add, Value `1` and **Key** `turn() + 2` records a barge arriving in two turns. A phase's start entry such as `Count the barges` can read `keyed(BargesDue, turn())`.

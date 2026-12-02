@@ -43,8 +43,9 @@ namespace Quartermaster.Core;
 /// (<see cref="PendingRun.SealedAnswer"/>, B7 #53) follows the ask-run rule: it stays only on the asked side's run, so another side never
 /// holds it before release (once the game is over every view is the full state).</item>
 /// <item>Keyed values (<see cref="GameState.Keyed"/>, B6) are filtered exactly as Ledgers (a whole ledger key hidden, else per property). A place
-/// property (keyed by hex, kept by the Global holder) has no side: a Public one is shown to every player, any other only in a full view, so a
-/// player view drops its values and history entries and redacts its log lines. A formula whose keyed() reads may be hidden (a place that is
+/// property (keyed by hex, kept by the Global holder) has no side: a Public one is shown to every player, any other only in a full view (or,
+/// B19 #91, in a view holding the place's owning side, its allies included), so another player view drops its values and history entries
+/// and redacts its log lines. A formula whose keyed() reads may be hidden (a place that is
 /// not Public, a named holder the viewer may not see) never shows its working.</item>
 /// <item>A game that is over (B7 #73, <see cref="GameState.GameOver"/>) hides nothing: every player gets the full state
 /// (<see cref="GameState.IsPlayerView"/> false, <see cref="GameState.ViewSides"/> null), as a player holding every side and a state
@@ -179,7 +180,8 @@ public static class PlayerView
         /// (H ∋ s ⇒ H ⊇ the alliance of s). An entry without <c>SeenBy</c> (older saves) stays hidden.
         /// </summary>
         private readonly HashSet<string> _aggregateOnlyFormulas = new(StringComparer.Ordinal);
-        /// <summary>Place properties (keyed by hex) that are not Public: only a full view has their values (B6).</summary>
+        /// <summary>Place properties (keyed by hex) hidden from this viewer: not Public and (B19) not owned by a held side; only a full view,
+        /// or a view holding the owner, has their values (B6).</summary>
         private readonly HashSet<string> _privatePlaces = new(StringComparer.Ordinal);
         private readonly Regex? _names;
 
@@ -197,7 +199,7 @@ public static class PlayerView
                     if (p.Id != null) _props.TryAdd(p.Id, p);
                 }
             foreach (var p in pack.Properties ?? new())
-                if (p?.Id != null && KeyedFacts.IsPlace(p) && PropPrivate(p.Id)) _privatePlaces.Add(p.Id);
+                if (p?.Id != null && KeyedFacts.IsPlace(p) && PropPrivate(p.Id) && HiddenValues.PlaceHidden(pack, p, _holds)) _privatePlaces.Add(p.Id);   // B19: an owned place is its owner's
             foreach (var ph in pack.Phases ?? new())
             {
                 if (ph == null) continue;
