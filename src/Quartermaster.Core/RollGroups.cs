@@ -61,8 +61,8 @@ public static class RollGroups
     public static string GroupKey(string key, int sides) =>
         key.StartsWith("dice#", StringComparison.Ordinal) ? $"{key}@d{sides.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : key;
 
-    /// <summary>The dice a run drew itself (rolled, pinned or typed; not those it took from its group), under their group keys
-    /// (<see cref="GroupKey"/>); empty when none.</summary>
+    /// <summary>The dice a run drew itself (rolled, pinned or typed; not those it took from its group; B19: also those drawn for the group
+    /// for a secret die it skipped, <see cref="SkippedRoll.ForGroup"/>), under their group keys (<see cref="GroupKey"/>); empty when none.</summary>
     public static Dictionary<string, IReadOnlyList<int>> Drawn(FormulaTrace t)
     {
         ArgumentNullException.ThrowIfNull(t);
@@ -70,6 +70,9 @@ public static class RollGroups
         foreach (var (key, dice) in t.RollsByKey)
             if (dice != null && !t.SharedRollKeys.Contains(key))
                 res.TryAdd(t.RollSides.TryGetValue(key, out var sides) ? GroupKey(key, sides) : key, dice.ToList());
+        // B19: a secret die the run skipped is drawn for its group all the same, so the group logs one line per key
+        foreach (var x in t.SkippedRolls ?? Array.Empty<SkippedRoll>())
+            if (x.ForGroup && x.Key != null && x.Results is { Count: > 0 } drawn) res.TryAdd(GroupKey(x.Key, x.Sides), drawn.ToList());
         return res;
     }
 }

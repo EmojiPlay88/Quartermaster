@@ -18,8 +18,28 @@ namespace Quartermaster.Core;
 /// </remarks>
 public static class AggregateVisibility
 {
-    /// <summary>Data passes run on this thread (tests read it): one per (held set, call, scope) not already in a cache.</summary>
+    /// <summary>Data passes run on this thread (tests read it): B19 #88, one per (held set, filter, scope) not already in a cache, shared by
+    /// every call with that filter and scope whatever it totals (before B19: one per call).</summary>
     [ThreadStatic] internal static int Passes;
+
+    /// <summary>Test switch (B19 #88 equivalence tests): decide each call with its own pass, as before B19.</summary>
+    [ThreadStatic] internal static bool UngroupedForTest;
+
+    /// <summary>B19 #88: per thread, the verdict cache of each state object (weakly held), so the recalcs of a dialog and the runs on an
+    /// unchanged state share their passes; the cache drops its state-dependent memos when the state changes (<see cref="Cache"/>).</summary>
+    [ThreadStatic] private static System.Runtime.CompilerServices.ConditionalWeakTable<GameState, Cache>? _shared;
+
+    /// <summary>B19 #88: this thread's shared verdict cache for <paramref name="state"/> (a new one when the pack or module changed). Used by
+    /// callers that see a state as it changes by commands (a session's dialogs, a runner outside a pass); a caller that edits a state
+    /// directly without applying a command makes its own <see cref="Cache"/>.</summary>
+    public static Cache Shared(GameState state, RulesPack pack, ModuleModel? model)
+    {
+        var table = _shared ??= new();
+        if (table.TryGetValue(state, out var c) && ReferenceEquals(c.Pack, pack) && ReferenceEquals(c.Model, model)) return c;
+        c = new Cache(state, pack, model);
+        table.AddOrUpdate(state, c);
+        return c;
+    }
 
     /// <param name="held">The viewer's held set (the B8 closure). <b>Null means no player viewer</b>: the full state read by whoever sees
     /// everything (solo, a player holding every side), so nothing is hidden. A caller with a player view or a player must pass that player's
@@ -94,8 +114,12 @@ public static class AggregateVisibility
         private readonly Dictionary<string, Quartermaster.Rules.Expr.Expr?> _parsed = new(StringComparer.Ordinal);
         private readonly Dictionary<(string Filter, string Side), bool> _phantoms = new();
         private readonly Dictionary<(string Held, string Fn, string? Property, string? Filter, string Scope), bool> _verdicts = new();
+        /// <summary>B19 #88: the shared pass of each (held key, filter, scope).</summary>
+        private readonly Dictionary<(string Held, string? Filter, string Scope), ScopePass> _passes = new();
         private readonly Dictionary<string, Viewer> _viewers = new(StringComparer.Ordinal);
-        private readonly Dictionary<IReadOnlySet<string>, Viewer> _viewersByRef = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Viewer entries this cache holds (tests: bounded however many set objects ask).</summary>
+        internal int ViewerCount => _viewers.Count;
         private readonly Dictionary<(string Fn, string? Property, string? Filter), bool> _static = new();
         private readonly Dictionary<PropertyDef, bool> _appliesHidden = new(ReferenceEqualityComparer.Instance);
         private (long, object?, int, object?, int, object?, int, int, object?) _fingerprint;
@@ -124,6 +148,7 @@ public static class AggregateVisibility
             if (now.Equals(_fingerprint)) return;
             _fingerprint = now;
             _verdicts.Clear();
+            _passes.Clear();
             _phantoms.Clear();
             foreach (var v in _viewers.Values) v.Reset();
             if (_ownsFilters) _filters = new AggregateFilters(State, Pack, Model);
@@ -191,10 +216,77 @@ public static class AggregateVisibility
             }
             var key = (v.Key, fn, property, filter, scope);
             if (_verdicts.TryGetValue(key, out var known)) return known;
-            Passes++;
-            return _verdicts[key] = Data(v, property, filter, pieces, wholeGame);
+            if (UngroupedForTest)
+            {
+                Passes++;
+                return _verdicts[key] = Data(v, property, filter, pieces, wholeGame);
+            }
+            if (!_passes.TryGetValue((v.Key, filter, scope), out var pass))
+            {
+                Passes++;
+                _passes[(v.Key, filter, scope)] = pass = Pass(v, filter, pieces, wholeGame);
+            }
+            return _verdicts[key] = pass.Hidden(this, v, property == null ? null : Pack.PropertyByName(property));
         }
 
+        /// <summary>B19 #88: one tracked pass of a filter over a scope for a viewer, shared by every call with that filter and scope. It
+        /// records whether the filter is hidden whatever is totalled (an unsafe phantom, a hidden read on a seen counter, matched or not, or
+        /// any other error: the per-call pass gave true for each of these, or failed closed) and the sides of the matched seen counters. A
+        /// call's value is hidden exactly when one of those sides hides it (the piece value rule and the applies-to rule depend on the side
+        /// only), so every verdict equals the per-call pass's (<see cref="Data"/>, kept for the equivalence tests).</summary>
+        private ScopePass Pass(Viewer v, string? filter, IEnumerable<PieceInstance> pieces, bool wholeGame)
+        {
+            try
+            {
+                var e = Parse(filter);
+                foreach (var side in v.Phantoms(wholeGame))
+                    if (PhantomUnsafe(filter ?? "", e, side)) return ScopePass.HiddenAlways;
+                var matched = new ScopePass();
+                foreach (var p in pieces)
+                {
+                    if (p == null || !v.Seen(p)) continue;
+                    var side = _filters.SideOf(p);
+                    if (e != null)
+                    {
+                        var ctx = new Tracking(new PieceFilter.FilterContext(p, State, Pack, _filters.Sides, _filters, heldDefaults: State.IsPlayerView),
+                            Pack, side, v.Holds, AppliesHidden);
+                        try { if (!Evaluator.Evaluate(e, ctx).IsTruthy) continue; }
+                        catch (HiddenRead) { return ScopePass.HiddenAlways; }
+                        catch (EvalError ex) when (ex.MissingValue && !ex.HiddenData) { continue; }
+                    }
+                    matched.Add(side);
+                }
+                return matched;
+            }
+            catch (Exception) { return ScopePass.HiddenAlways; }   // fail closed, as the per-call pass's caller does
+        }
+
+        /// <summary>B19 #88: what one shared pass found (see <see cref="Pass"/>).</summary>
+        private sealed class ScopePass
+        {
+            public static readonly ScopePass HiddenAlways = new() { _always = true };
+            private bool _always;
+            private bool _noSide;
+            private readonly HashSet<string> _sides = new(StringComparer.Ordinal);
+
+            public void Add(string? side) { if (side == null) _noSide = true; else _sides.Add(side); }
+
+            /// <summary>The verdict of a call totalling <paramref name="def"/> (null: a count, or a property the pack lacks).</summary>
+            public bool Hidden(Cache c, Viewer v, PropertyDef? def)
+            {
+                if (_always) return true;
+                if (def == null) return false;
+                if (_noSide && HiddenValues.PieceValueHidden(c.Pack, def, null, v.Holds)) return true;
+                foreach (var side in _sides)
+                    if (HiddenValues.PieceValueHidden(c.Pack, def, side, v.Holds)
+                        // a computed value applies only where its applies-to matches (B11 review)
+                        || (PropertyFacts.IsComputed(def) && !v.Holds(side) && c.AppliesHidden(def)))
+                        return true;
+                return false;
+            }
+        }
+
+        /// <summary>The per-call pass (before B19 #88), kept as the reference of the equivalence tests (<see cref="UngroupedForTest"/>).</summary>
         private bool Data(Viewer v, string? property, string? filter, IEnumerable<PieceInstance> pieces, bool wholeGame)
         {
             var e = Parse(filter);
@@ -243,15 +335,15 @@ public static class AggregateVisibility
             return _phantoms[(text, sideName)] = unsafeResult;
         }
 
-        /// <summary>The viewer of a held set: found by the set's reference first (a held set must not change while a cache uses it), then by
-        /// its sorted ids (a copy made from the ids, so later changes to the caller's set do not reach it).</summary>
+        /// <summary>The viewer of a held set, found by its sorted ids (a copy made from the ids, so later changes to the caller's set do not
+        /// reach it). B19 fix: by contents only, not by the set object, so a shared cache living as long as its state holds one viewer per
+        /// held set however many set objects ask (a runner makes new sets per side for every run).</summary>
         private Viewer ViewerFor(IReadOnlySet<string> held)
         {
-            if (_viewersByRef.TryGetValue(held, out var byRef)) return byRef;
             var ids = held.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
             var key = string.Join("\u001f", ids);
             if (!_viewers.TryGetValue(key, out var v)) _viewers[key] = v = new Viewer(this, new HashSet<string>(ids, StringComparer.Ordinal), key);
-            return _viewersByRef[held] = v;
+            return v;
         }
 
         /// <summary>One held set's view of this state: which counters it sees, and its phantom classes.</summary>

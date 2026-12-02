@@ -169,11 +169,11 @@ public static class FormulaMasking
     public static IReadOnlySet<string>? PickSides(ModuleSession s) => s.IsGuest ? null : s.ViewSides;
 
     /// <summary>The hidden inputs of a formula for the current viewer of <paramref name="s"/> (empty in solo). <paramref name="cache"/>: an
-    /// aggregate verdict cache shared by the rows of one refresh (<see cref="NewCache"/>); one of another state is ignored.</summary>
+    /// aggregate verdict cache shared by the rows of one refresh (<see cref="NewCache"/>); one of another state is ignored; none: the state's shared cache (B19 #88).</summary>
     public static HashSet<string> HiddenFor(ModuleSession s, FormulaDef f, string? pieceId, AggregateVisibility.Cache? cache = null,
         bool staticAggregates = false) =>
         s.Rules is { } pack && s.Game?.State is { } st
-            ? HiddenVariables(pack, s.Model, st, f, pieceId, ViewerSides(s), cache, staticAggregates)
+            ? HiddenVariables(pack, s.Model, st, f, pieceId, ViewerSides(s), cache ?? AggregateVisibility.Shared(st, pack, s.Model), staticAggregates)
             : new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
@@ -192,9 +192,9 @@ public static class FormulaMasking
     /// (<see cref="ChangesPieces"/>) and an earlier row of the chain was evaluated.</summary>
     public static bool StaticAggregatesInChain(FormulaDef f, bool earlierRowEvaluated) => earlierRowEvaluated && ChangesPieces(f);
 
-    /// <summary>B11: one aggregate verdict cache for a refresh of many rows on the session's current state (null without a game).</summary>
+    /// <summary>B11: one aggregate verdict cache for a refresh of many rows on the session's current state (null without a game); B19 #88: the state's shared cache, so refreshes on an unchanged state share their passes.</summary>
     public static AggregateVisibility.Cache? NewCache(ModuleSession s) =>
-        s.Rules is { } pack && s.Game?.State is { } st ? new AggregateVisibility.Cache(st, pack, s.Model) : null;
+        s.Rules is { } pack && s.Game?.State is { } st ? AggregateVisibility.Shared(st, pack, s.Model) : null;   // B19 #88: shared across refreshes
 
     /// <summary>Masks a dialog model for the current viewer of <paramref name="s"/> on its current state: its hidden inputs, and whether the
     /// host calculates them (guest). The B11 aggregate verdict depends on the state, so every caller runs it again when the state may have
@@ -291,7 +291,7 @@ public static class FormulaMasking
         // B6: keyed(P, key[, H]) reads a keyed value as PlayerView and keyed() on a view decide; a place output's working shows its Before.
         // Packs without keyed properties (most packs) never parse the formula for keyed() calls.
         if (props.Any(KeyedFacts.IsKeyed))
-            AddKeyedHidden(pack, f, hidden, pieceId, UnitHidden, HolderHidden);
+            AddKeyedHidden(pack, f, hidden, pieceId, UnitHidden, HolderHidden, holds);
         // A computed property built from hidden data shows that data wherever it is read: through a binding of any kind (the viewer's own
         // unit and the global holder included) or a variable, which is hidden itself, and through holder(H, P), which hides like a hidden holder.
         hidden.UnionWith(FormulaVariables.ComputedHiddenVariables(pack, f));
@@ -369,14 +369,16 @@ public static class FormulaMasking
     /// <summary>
     /// B6: adds <see cref="KeyedCallInput"/> when any keyed() read of the formula may be hidden from the viewer, every binding whose own
     /// expressions (auto value, row/column, "Only when", dice count) make such a read (its value would show it), and
-    /// <see cref="PlaceOutputInput"/> when an output writes a place that is not Public. The rule is the one of <see cref="PlayerView"/> and
-    /// keyed() on a view: a place that is not Public is hidden from every viewer not holding every side; a named holder hides as a Holder
+    /// <see cref="PlaceOutputInput"/> when an output writes a place the viewer may not see. The rule is the one of <see cref="PlayerView"/> and
+    /// keyed() on a view (<see cref="HiddenValues.PlaceHidden"/>): a place that is not Public is hidden from every viewer not holding every
+    /// side, except (B19) from the holders of its owning side; a named holder hides as a Holder
     /// binding does; a run piece's value hides as a Unit binding does; an unknown property or holder fails closed.
     /// </summary>
     private static void AddKeyedHidden(RulesPack pack, FormulaDef f, HashSet<string> hidden, string? pieceId,
-        Func<string?, bool> unitHidden, Func<string?, PropertyDef?, bool> holderHidden)
+        Func<string?, bool> unitHidden, Func<string?, PropertyDef?, bool> holderHidden, Func<string, bool> holds)
     {
-        bool PrivatePlace(PropertyDef? p) => KeyedFacts.IsPlace(p) && !PropertyFacts.IsPublic(pack, p);
+        // B19 #91: a place the viewer may not see (not Public, and its owning side, if any, not held)
+        bool PrivatePlace(PropertyDef? p) => KeyedFacts.IsPlace(p) && HiddenValues.PlaceHidden(pack, p, holds);
         bool ReadHidden((string Property, string? Holder, Quartermaster.Rules.Expr.Expr Key) r)
         {
             if (pack.PropertyByName(r.Property ?? "") is not { } def) return true;   // fail closed
@@ -398,8 +400,9 @@ public static class FormulaMasking
             if (string.IsNullOrWhiteSpace(src)) return false;
             try
             {
+                // a place is the Global holder's, the same for every candidate: hidden as the place rule says (B19: its owner sees it)
                 return ExprFacts.KeyedReads(Parser.Parse(src)).Any(k => k.Holder != null
-                    || pack.PropertyByName(k.Property ?? "") is not { } d || !PropertyFacts.IsPublic(pack, d));
+                    || pack.PropertyByName(k.Property ?? "") is not { } d || (KeyedFacts.IsPlace(d) ? PrivatePlace(d) : !PropertyFacts.IsPublic(pack, d)));
             }
             catch (ParseError) { return false; }   // never runs
         }

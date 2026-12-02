@@ -524,7 +524,8 @@ sealed class FormulaDialog : Form
         _apply.PerformClick();
         if (!IsDisposed && Visible) return "dialog stayed open after Apply";
         if (game.State.LedgerHistory.Count != ledger + v.Trace.Outputs.Count) return $"expected {v.Trace.Outputs.Count} ledger entries, got {game.State.LedgerHistory.Count - ledger}";
-        if (game.State.DiceHistory.Count != dice + v.Trace.Rolls.Count) return $"expected {v.Trace.Rolls.Count} dice entries, got {game.State.DiceHistory.Count - dice}";
+        var logged = v.Trace.Rolls.Count + v.Trace.SkippedRolls.Count;   // B19 #104: a skipped die of a secret roll is logged too
+        if (game.State.DiceHistory.Count != dice + logged) return $"expected {logged} dice entries, got {game.State.DiceHistory.Count - dice}";
         return null;
     }
 

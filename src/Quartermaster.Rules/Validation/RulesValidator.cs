@@ -88,6 +88,7 @@ public static class RulesValidator
     {
         foreach (var p in pack.Properties)
         {
+            if (p.PlaceSideId != null) CheckPlaceOwner(pack, p, issues);
             if (string.IsNullOrWhiteSpace(p.KeyedBy)) continue;
             void Err(string m) => Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, m);
             var (kind, tableId) = KeyedFacts.Parse(p.KeyedBy);
@@ -111,6 +112,19 @@ public static class RulesValidator
             if (p.Outliner != OutlinerAggregate.None)
                 Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name, $"Property \"{p.Name}\" is keyed, so the outliner does not total it");
         }
+    }
+
+    /// <summary>B19 #91: a place's owning side exists, is set only on a place, and hides nothing on a Public place (a warning).</summary>
+    private static void CheckPlaceOwner(RulesPack pack, PropertyDef p, List<RulesIssue> issues)
+    {
+        if (string.IsNullOrWhiteSpace(p.PlaceSideId)) return;
+        var side = p.PlaceSideId.Trim();
+        if (!KeyedFacts.IsPlace(p))
+            Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, $"Property \"{p.Name}\" has an owning side but is not a place (keyed by hex)");
+        if (!pack.Sides.Any(s => s != null && s.Id == side))
+            Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, $"Property \"{p.Name}\" is owned by side \"{side}\", which does not exist");
+        if (p.Visibility == Visibility.Public)
+            Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name, $"Property \"{p.Name}\" is Public, so every player sees it; its owning side hides nothing");
     }
 
     /// <summary>A variable bound to a keyed property reads no single value: it must be read with keyed().</summary>
@@ -1432,6 +1446,10 @@ public static class RulesValidator
             && !new[] { f.Text }.Concat(f.Bindings.SelectMany(FormulaVariables.Sources)).Concat(FormulaVariables.OutputSources(f))
                     .Any(src => !string.IsNullOrWhiteSpace(src) && ParseProblem(src!) is null && ExprFacts.CallsFunction(Parser.Parse(src!), "dice")))
             Warn("rolls once for the group but has no dice");
+        // B19: a skipped secret die is drawn for its group only with a fixed count (its count expression is never worked out when skipped)
+        if (f.GroupRoll && f.PrivateRolls)
+            foreach (var b in f.Bindings.Where(b => b.Kind == BindingKind.Roll && !string.IsNullOrWhiteSpace(b.When) && !string.IsNullOrWhiteSpace(b.DiceCountExpr)))
+                Warn($"roll \"{b.Variable}\" has an \"Only when\" and a count expression; rolled once per group and secret, a unit that skips it cannot keep the group's die, so the number of dice lines other sides see can show which way it went");
 
         var outputNo = 0;
         var hasPlace = f.Outputs.Any(x => x.Action == OutputAction.Place);
