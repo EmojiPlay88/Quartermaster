@@ -774,6 +774,11 @@ public static class RulesValidator
             {
                 if (e.ForEach != ForEachMode.Units) Err($"{who}: {kind} entry {n} asks each unit's side, so it must run for each unit");
                 if (!string.IsNullOrEmpty(ph.SideId)) Err($"{who}: {kind} entry {n} asks a side, but only a phase without a side may ask one");
+                // Who is asked shows to every player (the phase panel, a refused press), so a filter over hidden values would tell which
+                // sides have units it picks.
+                if ((!string.IsNullOrWhiteSpace(e.UnitFilter) && FilterMayReadHidden(pack, e.UnitFilter!))
+                    || (!string.IsNullOrWhiteSpace(f?.Precondition) && FilterMayReadHidden(pack, f!.Precondition!)))
+                    Add(issues, RulesIssueSeverity.Warning, ph.Id, ph.Name, $"{who}: {kind} entry {n} asks each unit's side, but its filter reads values another side may not see: every player learns which sides have units it picks");
             }
             if (string.IsNullOrEmpty(e.AskSideId) && string.IsNullOrEmpty(e.AskSideFrom)) continue;
             if (!string.IsNullOrEmpty(e.AskSideId) && pack.ById<SideDef>(e.AskSideId!) is null) Err($"{who}: {kind} entry {n} asks side \"{e.AskSideId}\", which does not exist");

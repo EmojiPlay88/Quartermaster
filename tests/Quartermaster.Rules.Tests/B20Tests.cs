@@ -160,4 +160,16 @@ public class B20Tests
         Assert.Contains("Phase \"Dawn\": end entry 1 asks a side in more than one way; keep one",
             Messages(WithEntry(new StartEntry { FormulaId = "f-roll", ForEach = ForEachMode.Units, AskOwner = true, AskSideId = "north" }, end: true)));
     }
+
+    [Fact]
+    public void Ask_owner_warns_when_its_filter_reads_hidden_values()
+    {
+        var p = Base() with { Properties = Base().Properties.Append(new PropertyDef { Id = "p-hid", Name = "Hidden", Scope = PropertyScope.Pieces, Visibility = Visibility.Private }).ToList() };
+        var entry = new StartEntry { FormulaId = "f-roll", ForEach = ForEachMode.Units, AskOwner = true, UnitFilter = "Hidden > 1" };
+        var withEntry = p with { Phases = p.Phases.Select(ph => ph.Id == "ph-dawn" ? ph with { OnEnd = new() { entry } } : ph).ToList() };
+        const string text = "Phase \"Dawn\": end entry 1 asks each unit's side, but its filter reads values another side may not see: every player learns which sides have units it picks";
+        Assert.Contains(RulesValidator.Validate(withEntry), i => i.Severity == RulesIssueSeverity.Warning && i.Message == text);
+        var open = withEntry with { Phases = withEntry.Phases.Select(ph => ph.Id == "ph-dawn" ? ph with { OnEnd = new() { entry with { UnitFilter = "Strength > 1" } } } : ph).ToList() };
+        Assert.DoesNotContain(Messages(open), m => m == text);
+    }
 }
