@@ -30,11 +30,12 @@ public class B20ResumeTests : IDisposable
 
     /// <summary>Weather's start entries: optionally "Extra" (adds 1), "Weather roll" asked of Red (waits), "Mark" (adds 10).
     /// <paramref name="resetOrders"/>: the global Orders resets when Supply begins.</summary>
-    private static RulesPack Pack(string sha, bool withExtra, bool resetOrders = false)
+    private static RulesPack Pack(string sha, bool withExtra, bool resetOrders = false, bool markFirst = false)
     {
         var p = PhaseFixture.Pack(sha);
         var start = new List<StartEntry>();
         if (withExtra) start.Add(new StartEntry { FormulaId = "f-extra" });
+        if (markFirst) start.Add(new StartEntry { FormulaId = "f-mark" });
         start.Add(new StartEntry { FormulaId = "f-weather", AskSideId = "red" });
         start.Add(new StartEntry { FormulaId = "f-mark" });
         return p with
@@ -110,6 +111,20 @@ public class B20ResumeTests : IDisposable
         s.UpdateRules(p => Pack(p.ModuleSha256, withExtra: false));
         AnswerWeather(s, c);
         Assert.Equal(1, Marks(s));   // index 2 is past the entries: counted as done, as before
+    }
+
+    [Fact]
+    public void A_repeated_formula_resumes_at_its_own_occurrence_after_entries_were_inserted_above()
+    {
+        var (s, c) = Make(sha => Pack(sha, withExtra: false, markFirst: true));   // Mark, Weather (waits), Mark
+        c.Start();
+        Assert.Equal(10, Marks(s));
+        Assert.Equal(1, s.Game!.State.StartCursor!.NextOccurrence);
+        s.UpdateRules(p => Pack(p.ModuleSha256, withExtra: true, markFirst: true));   // Extra, Mark, Weather, Mark
+        AnswerWeather(s, c);
+        Assert.Equal(20, Marks(s));   // only the second Mark ran; the first did not run again
+        Assert.Null(s.Game.State.StartCursor);
+        Assert.Empty(s.Game.State.Pending);
     }
 
     private const string ResetWarning =
