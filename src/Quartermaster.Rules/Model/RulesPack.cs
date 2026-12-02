@@ -70,6 +70,11 @@ public sealed record PropertyDef
     /// <summary>An expression worked out once for each piece that gets this property and has no sheet value; blank = <see cref="Default"/>. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DefaultExpr { get; init; }
+    /// <summary>B17 #97: a condition on the piece (read as a starting value is: no dice(), holder(), runs() or piece sums); the starting value
+    /// (sheet value, <see cref="DefaultExpr"/> or <see cref="Default"/>) is stored the first time it holds, at the end of the action that makes
+    /// it true (or at the game's start or load). Until then the piece has no stored value. Null = seeded as before. Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DefaultWhen { get; init; }
     /// <summary>Ids of the phases that clear this property's values when they begin. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ResetAt { get; init; }

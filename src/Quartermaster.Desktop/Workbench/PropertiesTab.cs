@@ -33,6 +33,9 @@ public sealed class PropertiesTab : UserControl
     internal const int KeyedByColumn = 16;
     /// <summary>B15: column index of "Resets to" (after Keyed by).</summary>
     internal const int ResetsToColumn = 17;
+    /// <summary>B17 #97: column index of "Default when" (last, so the older columns keep their places).</summary>
+    internal const int DefaultWhenColumn = 18;
+    internal const string DefaultWhenTip = "A condition on the counter, e.g. InPlay == 1: the starting value (sheet value, Starting value or Default) is stored the first time it holds, at the end of the action that makes it true. It reads the counter as a starting value does; no dice. Blank = stored at once, as before.";
     internal const string ResetsToTip = "What a reset sets instead of clearing: a number or an expression worked out on each counter the property applies to, from its values before the reset, e.g. 50 or Max - Damage. No dice. Blank = the reset clears the value.";
     internal const string KeyedByTip = "Keep one value per key instead of one value: per row of a table, per turn (keys of past turns are dropped when a new turn starts) or per hex (place values, kept by the Global holder). Read a value with keyed(Property, key); an output's Key chooses the key it writes.";
     /// <summary>Column index of the holder grid's "Rule ref" (after Notes).</summary>
@@ -78,6 +81,7 @@ public sealed class PropertiesTab : UserControl
             new EditColumn("Resets at", Weight: 90),
             new EditColumn("Keyed by", EditColumnKind.Combo, Weight: 90),
             new EditColumn("Resets to", Weight: 90),
+            new EditColumn("Default when", Weight: 100),
         ]);
         _holders.SetColumns([new EditColumn("Name", Weight: 80), new EditColumn("Notes", Weight: 200), new EditColumn("Rule ref", EditColumnKind.Combo, Weight: 100)]);
         _props.SetHeaderToolTip(3, SheetTip);
@@ -92,6 +96,7 @@ public sealed class PropertiesTab : UserControl
         _props.SetHeaderToolTip(ResetsAtColumn, ResetsAtTip);
         _props.SetHeaderToolTip(KeyedByColumn, KeyedByTip);
         _props.SetHeaderToolTip(ResetsToColumn, ResetsToTip);
+        _props.SetHeaderToolTip(DefaultWhenColumn, DefaultWhenTip);
 
         var propsBox = Box("Properties", _props, Bar(_bAddProp, _bDelProp));
         var holdersBox = Box("Holders (the built-in \"global\" holder always exists)", _holders, Bar(_bAddHolder, _bDelHolder));
@@ -245,6 +250,7 @@ public sealed class PropertiesTab : UserControl
             ResetAtText(pack!, p.ResetAt),
             KeyedFacts.Display(pack!, p.KeyedBy),
             p.ResetTo ?? "",
+            p.DefaultWhen ?? "",
         }).ToList());
         var tableNames = new List<string> { "" };
         tableNames.AddRange((pack?.Tables ?? new List<TableDef>()).Select(t => t.Name));
@@ -282,6 +288,8 @@ public sealed class PropertiesTab : UserControl
             _props.SetCellToolTip(i, KeyedByColumn, KeyedByTip);
             _props.SetCellToolTip(i, ResetsToColumn, ResetsToTip);
             _props.SetCellError(i, ResetsToColumn, FormulaEdit.SyntaxProblem(props[i].ResetTo));
+            _props.SetCellToolTip(i, DefaultWhenColumn, DefaultWhenTip);
+            _props.SetCellError(i, DefaultWhenColumn, FormulaEdit.SyntaxProblem(props[i].DefaultWhen));
         }
         ApplySheetItems();
         var rows = new List<IReadOnlyList<string>> { new[] { HolderDef.GlobalId, "Built in; always exists.", "" } };
@@ -502,6 +510,15 @@ public sealed class PropertiesTab : UserControl
             {
                 var kb = KeyedFacts.FromDisplay(pack, text);
                 Commit(p => Edit(p, id, x => PropertyEdit.WithKeyedBy(x, kb)));
+                break;
+            }
+            case DefaultWhenColumn:
+            {
+                var dw = text.Trim().Length == 0 ? null : text.Trim();
+                Commit(p => Edit(p, id, x => x with { DefaultWhen = dw }));
+                var dwProblem = FormulaEdit.SyntaxProblem(dw);
+                if (dwProblem != null) _status.Text = "Default when: " + dwProblem;
+                _props.SetCellError(row, DefaultWhenColumn, dwProblem);
                 break;
             }
             case ResetsToColumn:

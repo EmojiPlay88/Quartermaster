@@ -58,6 +58,8 @@ public static class Parser
         // B16: text from parts, pairs of dice
         ["concat"] = (1, -1),
         ["countpairs"] = (3, 3),
+        // B17: an effect output's condition reads the result
+        ["result"] = (0, 0),
     };
 
     public static Expr Parse(string text)
