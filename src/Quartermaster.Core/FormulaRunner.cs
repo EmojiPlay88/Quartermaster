@@ -315,7 +315,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             if (s.Players is not { Count: > 0 }) return null;   // solo: nothing is hidden, no aggregate is parsed
             if (FormulaVariables.AggregateReads(formula).Count == 0) return null;   // no aggregate: no cache is built (T2 review M3)
             var self = pieceId != null && s.Pieces.TryGetValue(pieceId, out var p) ? p : null;
-            var cache = PassFor(s) is { } pass ? new AggregateVisibility.Cache(pass.Filters) : null;
+            // B19 #88: outside a pass, the state's shared cache, so the runs of a dialog on an unchanged state share their passes
+            var cache = PassFor(s) is { } pass ? new AggregateVisibility.Cache(pass.Filters) : AggregateVisibility.Shared(s, _pack, _model);
             return AggregateVisibility.SeenBy(s, _pack, _model, formula, self, cache);
         }
         catch (Exception) { return null; }

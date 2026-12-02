@@ -169,11 +169,11 @@ public static class FormulaMasking
     public static IReadOnlySet<string>? PickSides(ModuleSession s) => s.IsGuest ? null : s.ViewSides;
 
     /// <summary>The hidden inputs of a formula for the current viewer of <paramref name="s"/> (empty in solo). <paramref name="cache"/>: an
-    /// aggregate verdict cache shared by the rows of one refresh (<see cref="NewCache"/>); one of another state is ignored.</summary>
+    /// aggregate verdict cache shared by the rows of one refresh (<see cref="NewCache"/>); one of another state is ignored; none: the state's shared cache (B19 #88).</summary>
     public static HashSet<string> HiddenFor(ModuleSession s, FormulaDef f, string? pieceId, AggregateVisibility.Cache? cache = null,
         bool staticAggregates = false) =>
         s.Rules is { } pack && s.Game?.State is { } st
-            ? HiddenVariables(pack, s.Model, st, f, pieceId, ViewerSides(s), cache, staticAggregates)
+            ? HiddenVariables(pack, s.Model, st, f, pieceId, ViewerSides(s), cache ?? AggregateVisibility.Shared(st, pack, s.Model), staticAggregates)
             : new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>
@@ -192,9 +192,9 @@ public static class FormulaMasking
     /// (<see cref="ChangesPieces"/>) and an earlier row of the chain was evaluated.</summary>
     public static bool StaticAggregatesInChain(FormulaDef f, bool earlierRowEvaluated) => earlierRowEvaluated && ChangesPieces(f);
 
-    /// <summary>B11: one aggregate verdict cache for a refresh of many rows on the session's current state (null without a game).</summary>
+    /// <summary>B11: one aggregate verdict cache for a refresh of many rows on the session's current state (null without a game); B19 #88: the state's shared cache, so refreshes on an unchanged state share their passes.</summary>
     public static AggregateVisibility.Cache? NewCache(ModuleSession s) =>
-        s.Rules is { } pack && s.Game?.State is { } st ? new AggregateVisibility.Cache(st, pack, s.Model) : null;
+        s.Rules is { } pack && s.Game?.State is { } st ? AggregateVisibility.Shared(st, pack, s.Model) : null;   // B19 #88: shared across refreshes
 
     /// <summary>Masks a dialog model for the current viewer of <paramref name="s"/> on its current state: its hidden inputs, and whether the
     /// host calculates them (guest). The B11 aggregate verdict depends on the state, so every caller runs it again when the state may have
