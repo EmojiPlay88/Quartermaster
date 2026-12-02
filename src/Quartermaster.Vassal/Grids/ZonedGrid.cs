@@ -135,6 +135,17 @@ public sealed class ZonedGrid : IMapGrid
         return _background;
     }
 
+    /// <summary>B21 #92: the grid of each point's zone (the background grid outside every zone, or for a zone using it) when
+    /// <see cref="GridFor"/> has no grid for the pair (they lie in different zones and there is no background grid); else null.</summary>
+    internal (IMapGrid? A, IMapGrid? B)? ZoneGrids(PointD a, PointD b)
+    {
+        if (GridFor(a, b) != null) return null;
+        var za = FindZone(a);
+        var zb = FindZone(b);
+        if (za == null || zb == null || ReferenceEquals(za, zb)) return null;
+        return (za.GridOf(_background), zb.GridOf(_background));
+    }
+
     public bool Visible => true;
 
     public RgbColor Color => _background?.Color ?? new RgbColor(0, 0, 0);

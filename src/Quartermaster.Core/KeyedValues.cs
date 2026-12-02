@@ -268,7 +268,8 @@ public static class KeyedValues
             if (BoardCells.Find(model, an, hb.Board) is { } again && ReferenceEquals(again.Board, hb.Board)) ha = again;
             else throw new EvalError($"distance(): \"{an}\" and \"{bn}\" are not on the same board");
         }
-        return BoardCells.Cells(ha.Board.Grid, ha.Local, hb.Local) ?? throw new EvalError("distance() needs a hex or square grid");
+        return BoardCells.Cells(ha.Board.Grid, ha.Local, hb.Local, out var misaligned)
+            ?? throw new EvalError(misaligned ? $"distance(): the grids of \"{an}\" and \"{bn}\" do not line up" : "distance() needs a hex or square grid");
     }
 
     /// <summary>The error of a read of a keyed property by its bare name (a binding, a filter, holder()).</summary>

@@ -54,9 +54,25 @@ public static class BoardCells
     }
 
     /// <summary>Cells between <paramref name="a"/> and <paramref name="b"/> (board-local pixels); null when there is no usable grid.</summary>
-    public static int? Cells(IMapGrid? grid, PointD a, PointD b)
+    public static int? Cells(IMapGrid? grid, PointD a, PointD b) => Cells(grid, a, b, out _);
+
+    /// <summary>
+    /// Cells between <paramref name="a"/> and <paramref name="b"/> (board-local pixels); null when there is no usable grid. B21 #92: two points
+    /// in different zones of a zoned grid without a background grid are measured on the first point's zone grid when the two zones' grids line
+    /// up (<see cref="LineUp"/>); when both zones have a grid and they do not line up, null with <paramref name="misaligned"/> true.
+    /// </summary>
+    public static int? Cells(IMapGrid? grid, PointD a, PointD b, out bool misaligned)
     {
-        if (grid is ZonedGrid z) grid = z.GridFor(a, b);
+        misaligned = false;
+        if (grid is ZonedGrid z)
+        {
+            if (z.ZoneGrids(a, b) is { A: { } ga, B: { } gb })
+            {
+                if (!LineUp(ga, gb)) { misaligned = true; return null; }
+                grid = ga;
+            }
+            else grid = z.GridFor(a, b);
+        }
         switch (grid)
         {
             case SquareGrid sq:
@@ -69,6 +85,40 @@ public static class BoardCells
                 return Math.Max(Math.Abs(x1 - x2), Math.Max(Math.Abs(y1 - y2), Math.Abs(z1 - z2)));
             default:
                 return null;
+        }
+    }
+
+    /// <summary>
+    /// True when every cell centre of <paramref name="b"/> is a cell centre of <paramref name="a"/>, so a point of either grid has the same cell
+    /// in both: two hex grids of the same width, height (within 0.01 px) and orientation, or two square grids of the same cell size, whose
+    /// origins differ by whole cells (the origin of <paramref name="b"/> is within 1 px of a centre of <paramref name="a"/>). Zones of one board
+    /// share its coordinates, so this is "the offset known from the zone positions".
+    /// </summary>
+    internal static bool LineUp(IMapGrid a, IMapGrid b)
+    {
+        const double Size = 0.01, Px = 1.0;
+        switch (a, b)
+        {
+            case (HexGrid ha, HexGrid hb):
+                if (Math.Abs(ha.Dx - hb.Dx) > Size || Math.Abs(ha.Dy - hb.Dy) > Size || ha.Sideways != hb.Sideways) return false;
+                if (!(ha.Dx > 0 && ha.Dy > 0)) return false;
+                {
+                    // In the unrotated frame the origin of b is the centre of its column 0 (an even column); it must be a centre of a.
+                    double ox = hb.OriginX - ha.OriginX, oy = hb.OriginY - ha.OriginY;
+                    var col = Math.Round(ox / ha.Dx);
+                    if (Math.Abs(ox - col * ha.Dx) > Px) return false;
+                    var shift = ((long)col & 1) == 1 ? ha.Dy / 2 : 0;
+                    var rows = (oy - shift) / ha.Dy;
+                    return Math.Abs(oy - shift - Math.Round(rows) * ha.Dy) <= Px;
+                }
+            case (SquareGrid sa, SquareGrid sb):
+                if (Math.Abs(sa.Dx - sb.Dx) > Size || Math.Abs(sa.Dy - sb.Dy) > Size || !(sa.Dx > 0 && sa.Dy > 0)) return false;
+                {
+                    double ox = sb.OriginX - sa.OriginX, oy = sb.OriginY - sa.OriginY;
+                    return Math.Abs(ox - Math.Round(ox / sa.Dx) * sa.Dx) <= Px && Math.Abs(oy - Math.Round(oy / sa.Dy) * sa.Dy) <= Px;
+                }
+            default:
+                return false;
         }
     }
 
