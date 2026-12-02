@@ -57,7 +57,7 @@ public static class GameEnd
             if (phaseId != null && v.PhaseIds != null && !v.PhaseIds.Contains(phaseId, StringComparer.Ordinal)) continue;
             try
             {
-                if (PhaseConditions.Evaluate(pack, s, v.Condition, at, model).IsTruthy) return v;
+                if (Evaluator.Evaluate(Parser.Parse(v.Condition), new VictoryContext(pack, s, at, model)).IsTruthy) return v;
             }
             catch (Exception ex) when (ex is EvalError or ParseError)
             {
@@ -65,6 +65,24 @@ public static class GameEnd
             }
         }
         return null;
+    }
+
+    /// <summary>B22 #107: the phase-condition context plus <c>holder(Holder, Prop)</c>, read on the state as a formula reads it (stored, else
+    /// Default; a computed holder property evaluated). On a player view a hidden holder value is an error (never its Default).</summary>
+    private sealed class VictoryContext : PhaseConditions.PhaseContext, IEvalContext
+    {
+        private readonly RulesPack _pack;
+        private readonly GameState _s;
+        private readonly ModuleModel? _model;
+
+        public VictoryContext(RulesPack pack, GameState s, PhasePosition at, ModuleModel? model) : base(pack, s, at, model)
+        {
+            _pack = pack;
+            _s = s;
+            _model = model;
+        }
+
+        public Value HolderValue(string holder, string property) => PieceFilter.HolderRead(_s, _pack, holder, property, _model);
     }
 
     /// <summary>

@@ -875,7 +875,9 @@ public static class RulesValidator
     /// The phase-condition rules for any condition text (a phase's, a victory condition's); errors read "{who}: condition {problem}".
     /// <paramref name="neverTrue"/> is called when the condition reads nothing and is always false (null = not reported).
     /// </summary>
-    private static void CheckConditionExpr(RulesPack pack, string? text, string who, Action<string> Err, Action? neverTrue)
+    /// <param name="allowHolder">B22 #107: a victory condition may read <c>holder(Holder, Prop)</c> (checked as everywhere else); a phase
+    /// condition may not.</param>
+    private static void CheckConditionExpr(RulesPack pack, string? text, string who, Action<string> Err, Action? neverTrue, bool allowHolder = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
@@ -918,6 +920,12 @@ public static class RulesValidator
                 case Unary u: Walk(u.Operand); break;
                 case Binary b: Walk(b.Left); Walk(b.Right); break;
                 case Call c:
+                    if (c.Function == "holder" && allowHolder)
+                    {
+                        dynamic = true;
+                        if (c.Args is [VarRef hn, VarRef hp]) aggregateProblems.AddRange(HolderCallProblems(hn.Name, hp.Name, pack));
+                        break;
+                    }
                     if (ForbiddenConditionFunctions.Contains(c.Function)) forbidden.Add(c.Function);
                     if (c.Function == "keyed")
                     {
@@ -1171,7 +1179,7 @@ public static class RulesValidator
                 if (string.IsNullOrWhiteSpace(v.Id)) Err($"{who}: has no id");
                 else if (!seen.Add(v.Id)) Err($"{who}: id \"{v.Id}\" is used twice");
                 if (string.IsNullOrWhiteSpace(v.Condition)) Err($"{who}: has no condition");
-                else CheckConditionExpr(pack, v.Condition, who, Err, null);
+                else CheckConditionExpr(pack, v.Condition, who, Err, null, allowHolder: true);   // B22 #107
                 if (!string.IsNullOrEmpty(v.SideId) && pack.ById<SideDef>(v.SideId!) is null)
                     Err($"{who}: side \"{v.SideId}\" does not exist");
                 foreach (var pid in (v.PhaseIds ?? new()).Distinct(StringComparer.Ordinal))
