@@ -350,7 +350,10 @@ public class PhasePipelineFieldsTests : IDisposable
         Assert.Empty(Msgs(WithProp(Roll("50"))));
         Assert.Empty(Msgs(WithProp(Roll("Steps + Fuel"))));
         Assert.Contains("Property \"Roll\" has a reset value but no phase resets it", Msgs(WithProp(Roll("50", at: new()))));
-        Assert.Contains(RulesValidator.Validate(WithProp(Roll("50", at: new()))), i => i.Severity == RulesIssueSeverity.Warning && i.Message.Contains("reset value"));
+        Assert.Contains(RulesValidator.Validate(WithProp(Roll("50", at: new()))), i => i.Severity == RulesIssueSeverity.Error && i.Message.Contains("reset value"));
+        // review M4: a computed property cannot have a reset value, with or without Resets at
+        Assert.Contains("Property \"Roll\" is computed, so it cannot have a reset value", Msgs(WithProp(Roll("50", at: new()) with { Expr = "Steps" })));
+        Assert.All(RulesValidator.Validate(WithProp(Roll("50", at: new()) with { Expr = "Steps" })), i => Assert.Equal(RulesIssueSeverity.Error, i.Severity));
         Assert.Contains("Property \"Roll\" has a reset value but is not a piece property", Msgs(WithProp(Roll("50", PropertyScope.Holders))));
         Assert.Contains("Property \"Roll\" is keyed, so it cannot have a reset value", Msgs(WithProp(Roll("50", keyed: "turn") with { Scope = PropertyScope.Holders })));
         Assert.Contains(Msgs(WithProp(Roll("1 +"))), m => m.StartsWith("Property \"Roll\": the reset value does not parse: ", StringComparison.Ordinal));

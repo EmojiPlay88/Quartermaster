@@ -285,8 +285,8 @@ public static class RulesValidator
     {
         if (string.IsNullOrWhiteSpace(p.ResetTo)) return;
         void Err(string m) => Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, m);
-        if (p.ResetAt is not { Count: > 0 })
-            Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name, $"Property \"{p.Name}\" has a reset value but no phase resets it");
+        if (p.ResetAt is not { Count: > 0 }) Err($"Property \"{p.Name}\" has a reset value but no phase resets it");
+        if (PropertyFacts.IsComputed(p)) Err($"Property \"{p.Name}\" is computed, so it cannot have a reset value");
         if (p.KeyedBy != null && KeyedFacts.IsKeyed(p)) Err($"Property \"{p.Name}\" is keyed, so it cannot have a reset value");
         else if (p.Scope == PropertyScope.Holders) Err($"Property \"{p.Name}\" has a reset value but is not a piece property");
         if (ParseProblem(p.ResetTo!) is { } pe)

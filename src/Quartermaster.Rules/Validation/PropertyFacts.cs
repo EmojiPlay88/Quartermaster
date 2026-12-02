@@ -17,21 +17,19 @@ public static class PropertyFacts
     /// <see cref="IsPublic"/> (directly or through another computed one), holder(), any piece aggregate, or lookup() of a table that a property
     /// which is not Public overrides (<see cref="Tables.CellOverrideFacts"/>). An expression that does not parse
     /// reads hidden, and so does a cycle (fail closed).
-    /// <para>B15 #99: a read of a Global holder value is not hidden, as every player view shows the Global holder's values: in a property
-    /// worked out on pieces (scope Pieces) a bare Holders-scope name reads the Global holder, and in one worked out on the Global holder only
-    /// (scope Holders, kept by the Global holder alone, or a computed Global read so) every Holders or Both name does. A computed Global read so
-    /// is followed at the Global holder. A Both-scope property, or one kept by other holders, reads the holder or piece it is worked out for,
-    /// so its reads are decided as before.</para>
+    /// <para>B15 #99: a read of a Global holder value is not hidden, as every player view shows the Global holder's values. Only a read that
+    /// is genuinely made at the Global holder counts: in a property worked out on pieces (scope Pieces) a bare Holders-scope name reads the
+    /// Global holder, and a computed Global read so is followed at the Global holder (where its Holders and Both names read the Global holder
+    /// too). A property's own verdict is never decided at the Global holder, even when only the Global holder keeps it: holder(H, P) and a
+    /// holder computed property work it out at any holder (kept-by is not enforced there), where its names read that holder's values (review
+    /// I1, fail closed). Both-scope and holder computed properties read the holder or piece they are worked out for, as before.</para>
     /// </summary>
     public static bool ReadsHidden(RulesPack pack, PropertyDef p) => ReadsHidden(pack, p, new HashSet<string>(StringComparer.Ordinal));
 
     /// <summary>Where a computed property's bare names are read (B15 #99).</summary>
     private enum ReadAt { Own, Piece, Global }
 
-    private static ReadAt NaturalContext(PropertyDef p) =>
-        p.Scope == PropertyScope.Pieces ? ReadAt.Piece
-        : p.Scope == PropertyScope.Holders && p.Holders is { Count: > 0 } hs && hs.All(h => h == HolderDef.GlobalId) ? ReadAt.Global
-        : ReadAt.Own;
+    private static ReadAt NaturalContext(PropertyDef p) => p.Scope == PropertyScope.Pieces ? ReadAt.Piece : ReadAt.Own;
 
     /// <summary>True when a bare name of <paramref name="q"/> read <paramref name="at"/> reads the Global holder's value (B15 #99). A keyed
     /// property cannot be read bare, so it never is.</summary>

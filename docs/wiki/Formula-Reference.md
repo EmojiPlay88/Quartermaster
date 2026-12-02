@@ -506,7 +506,9 @@ The name of the hex the counter is in, as text, such as `"0412"`: the same name 
 keyed(FordDepth, hex())
 ```
 
-The ford depth of the hex this counter stands in. Run with no counter it stops with `hex() needs a unit`; on a counter that is not on a grid, with `Raft A is not in a hex`.
+The ford depth of the hex this counter stands in. Run with no counter it stops with `hex() needs a unit`; on a counter on a map the module does not have, with `Raft A is not on a map`.
+
+A counter on a map but in no hex (outside every zone, or off the grid) gives `""`, empty text. Every counter in no hex gives the same `""`, so two of them compare as equal: guard a test of the same hex, or a piece sum over hexes, with `hex() != ""`, for example `countof("hex() != \"\" and side() == \"Red\"")`. `distance()` and a hex key refuse an empty hex name: `distance(): a hex name is empty (hex() is "" for a unit in no hex)`, and for a key `the hex name is empty (hex() is "" for a unit in no hex)`.
 
 ### distance(a, b)
 
@@ -762,7 +764,9 @@ Most of these end with "at position N", where N counts characters from the start
 | side() is not available in a side's unit filter | `side()` was used inside a side's own unit filter. | Describe the side's units with `name()`, `marker()` or a property instead. |
 | Unknown property 'x' | In a filter, a name is not a property in the pack. | Fix the name, or add the property. |
 | x has no value on this piece | In a filter, the property does not apply to this unit, or its value is another side's hidden value. | Check with `has(x)` first, or check the property's scope and Applies to. |
-| Raft A is not in a hex | `hex()` ran on a counter with no grid location (the message names the counter). | Run it on a counter on a gridded map. |
+| Raft A is not on a map | `hex()` ran on a counter whose map the module does not have (the message names the counter). | Move the counter to a map of the module. |
+| Raft A is not in a hex | `hexsum()`, `hexcount()` or another hex sum ran on a counter with no grid location (the message names the counter). | Run it on a counter in a hex. |
+| distance(): a hex name is empty (hex() is "" for a unit in no hex) | `distance()` got `""`, usually `hex()` of a counter in no hex. | Guard the formula with `hex() != ""`. |
 | hex() needs a unit / keyed() needs a unit | `hex()`, or `keyed()` of a counter property, ran with no counter. | Run the formula from a counter. |
 | hex() is not available here / distance() is not available here / keyed() is not available here | The function ran where there is no module or game to ask. | Use it in a formula run in a module. |
 | distance(): no hex named "0999" on any board | A name given to `distance()` is not a hex of any board. | Fix the name. |

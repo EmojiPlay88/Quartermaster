@@ -64,11 +64,45 @@ public class B15ReadsHiddenGlobalTests
     }
 
     [Fact]
-    public void Global_only_computed_property_reads_globals()
+    public void Global_only_computed_property_stays_hidden_on_its_own()
     {
+        // Fail closed (review I1): a holder() read or a holder computed property may work it out at another holder (kept-by is not enforced
+        // there), where its Holders name reads that holder's Private value. Only a piece's bare read genuinely reads it at the Global holder.
         var pack = Pack(P("Tide", vis: Visibility.Private, scope: PropertyScope.Holders),
             P("Flood", "Tide * 2", scope: PropertyScope.Holders, holders: new() { HolderDef.GlobalId }));
-        Assert.False(PropertyFacts.ReadsHidden(pack, Named(pack, "Flood")));
+        Assert.True(PropertyFacts.ReadsHidden(pack, Named(pack, "Flood")));
+        Assert.False(PropertyFacts.IsPublic(pack, Named(pack, "Flood")));
+    }
+
+    /// <summary>Review I1: Q (every holder, Public) = P * 2; P (Global only, Public) = Fuel; Fuel a Private holder value. holder(Camp, Q)
+    /// works P out at Camp, reading Camp's Private Fuel, so neither P nor Q may count as Public.</summary>
+    internal static RulesPack NestedPack() => Pack(
+        P("Fuel", vis: Visibility.Private, scope: PropertyScope.Holders),
+        P("Gauge", "Fuel", scope: PropertyScope.Holders, holders: new() { HolderDef.GlobalId }),
+        P("Twice", "Gauge * 2", scope: PropertyScope.Holders));
+
+    [Fact]
+    public void Holder_computed_over_a_global_only_computed_stays_hidden()
+    {
+        var pack = NestedPack();
+        Assert.True(PropertyFacts.ReadsHidden(pack, Named(pack, "Gauge")));
+        Assert.True(PropertyFacts.ReadsHidden(pack, Named(pack, "Twice")));
+        Assert.False(PropertyFacts.IsPublic(pack, Named(pack, "Twice")));
+        var msgs = RulesValidator.Validate(pack).Select(i => i.Message).ToList();
+        Assert.Contains("Property \"Twice\" is Public but is computed from hidden data; players who do not hold every side see it as Private", msgs);
+        Assert.Contains("Property \"Gauge\" is Public but is computed from hidden data; players who do not hold every side see it as Private", msgs);
+    }
+
+    [Fact]
+    public void Piece_read_of_a_global_only_computed_is_followed_at_the_global()
+    {
+        // a piece's bare read genuinely works the Global-only property out at the Global holder: Private Globals there are seen
+        var pack = Pack(P("Tide", vis: Visibility.Private, scope: PropertyScope.Holders),
+            P("Flood", "Tide * 2", scope: PropertyScope.Holders, holders: new() { HolderDef.GlobalId }), P("Draft", "Flood + 1"));
+        Assert.False(PropertyFacts.ReadsHidden(pack, Named(pack, "Draft")));
+        var nested = NestedPack();
+        var withPiece = nested with { Properties = nested.Properties.Append(P("Draft", "Gauge + 1")).ToList() };
+        Assert.False(PropertyFacts.ReadsHidden(withPiece, Named(withPiece, "Draft")));   // Gauge at the Global holder reads the Global's Fuel
     }
 
     [Fact]

@@ -32,7 +32,7 @@ aggregates, hex(), distance()). An error or a non-number sets nothing there (the
 warning once per property. `ResetPlan.Build` (Core) makes the command; `PhaseController` executes it on the host. The values
 travel in the `ResetProperties` command (`Values`, omitted when null), so the reducer stays pure and replay/undo are exact.
 - The reset line names it as `{Name} (to {expression})`.
-- Validator: a ResetTo needs ResetAt (warning otherwise), a piece property (not Holders), not keyed, not computed; it must parse, name
+- Validator (errors): a ResetTo needs ResetAt, a piece property (not Holders), not keyed, not computed; it must parse, name
   known properties and tables, and use no forbidden function.
 - Workbench: a "Resets to" column after "Keyed by" in the Properties tab.
 
@@ -40,9 +40,10 @@ travel in the `ResetProperties` command (`Values`, omitted when null), so the re
 **Fact checked.** Player views show every Global holder value to every seat (`HiddenValues.HolderValueHidden` returns false for the
 Global holder unless the property is a non-Public place, which cannot be read bare), so a Private Global is not hidden.
 **Design (decided).** In a computed piece property (scope Pieces), a bare read of a Holders-scope property reads the Global holder, so it
-is not hidden; a computed Global is followed (hidden when its own expression reads hidden data, read at the Global holder). A computed
-property kept only by the Global holder reads Globals the same way. Every other read is unchanged (a Both-scope or holder computed
-property reads the holder it is worked out for, so its Private reads stay hidden).
+is not hidden; a computed Global read so is followed at the Global holder (its Holders/Both names read the Global there). A property's own
+verdict is never decided at the Global holder, even when only the Global holder keeps it (review I1, fail closed): holder(H, P) and holder
+computed properties work it out at any holder, since kept-by is not enforced there, so its Private holder reads stay hidden. Both-scope and
+holder computed properties are unchanged.
 
 ## 101. The reset line only when something was reset
 **Problem.** Entering a phase with ResetAt properties logs one public System line naming all of them every time.

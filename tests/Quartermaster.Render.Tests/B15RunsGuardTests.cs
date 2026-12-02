@@ -98,4 +98,31 @@ public class B15RunsGuardTests : IDisposable
         Assert.Equal(Hidden(s, s.Game.State, Drill, PhaseFixture.RedOne, Blue), Hidden(s, view, Drill, PhaseFixture.RedOne, Blue));
         Assert.Equal(Hidden(s, s.Game.State, Drill, PhaseFixture.BlueOne, Blue), Hidden(s, view, Drill, PhaseFixture.BlueOne, Blue));
     }
+
+    // ---- review I1 (#99): a Global-only computed property read through another holder stays hidden ----
+
+    [Fact]
+    public void Holder_read_through_a_global_only_computed_is_masked_for_the_other_side()
+    {
+        var s = Open();
+        s.UpdateRules(p => p with
+        {
+            Holders = p.Holders.Append(new HolderDef { Id = "redcamp", Name = "RedCamp", SideId = "red" }).ToList(),
+            Properties = p.Properties.Concat(new[]
+            {
+                new PropertyDef { Id = "camp-fuel", Name = "CampFuel", Scope = PropertyScope.Holders, Visibility = Visibility.Private },
+                new PropertyDef { Id = "gauge", Name = "Gauge", Scope = PropertyScope.Holders, Visibility = Visibility.Public, Expr = "CampFuel",
+                    Holders = new() { HolderDef.GlobalId } },
+                new PropertyDef { Id = "twice", Name = "Twice", Scope = PropertyScope.Holders, Visibility = Visibility.Public, Expr = "Gauge * 2" },
+            }).ToList(),
+            Formulas = p.Formulas.Append(new FormulaDef { Id = "f-peek", Name = "Peek", Text = "holder(RedCamp, Twice)" }).ToList(),
+        });
+        s.Game!.Execute(new LedgerDelta(LedgerKey.Holder("redcamp"), "camp-fuel", 0, 4747, "manual", null, null, null, null));
+        var pack = s.Rules!;
+        // online guest / host masking of a Blue run: holder(RedCamp, Twice) reads Red's Private fuel, so the formula is masked
+        Assert.Contains(FormulaMasking.HolderCallInput, Hidden(s, s.Game.State, pack.ById<FormulaDef>("f-peek")!, PhaseFixture.BlueOne, Blue));
+        // hot-seat ledger column: Red's camp value of Twice is hidden from Blue
+        Assert.True(HiddenValues.HolderValueHidden(s.Game.State, pack, "redcamp", pack.ById<PropertyDef>("twice"), Blue.Contains));
+        Assert.DoesNotContain("4747", System.Text.Json.JsonSerializer.Serialize(PlayerView.For(s.Game.State, pack, s.Model, Blue), QuartermasterJson.Options));
+    }
 }
