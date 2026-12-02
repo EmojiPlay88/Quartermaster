@@ -154,6 +154,11 @@ public sealed record RunRequest(string FormulaId, string? PieceId, IReadOnlyDict
     /// <summary>B7: the side answering this run (an ask run's or a sealed run's <see cref="PendingRun.AskSideId"/>): <c>askside()</c> reads
     /// its name (the id when the name is blank). Null = no side answers (<c>askside()</c> is <c>""</c>).</summary>
     public string? AskSideId { get; init; }
+
+    /// <summary>B22 #106: a player view of the run's state for <see cref="PickSides"/> that the caller already built (the formula dialog's
+    /// cached list view): used as the chooser's view instead of building one. It must be <see cref="PlayerView.For"/> of the same state for
+    /// the same sides; ignored without PickSides or on a player view. Never saved or sent.</summary>
+    public GameState? ChooserState { get; init; }
 }
 
 /// <summary>Binds a formula's variables to game data, evaluates it and previews/produces the ledger commands. Run never throws.</summary>
@@ -1096,6 +1101,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 if (_chooserDone) return _chooser;
                 _chooserDone = true;
                 if (r.PickSides == null || s.IsPlayerView) return null;
+                if (r.ChooserState is { IsPlayerView: true } given) return _chooser = new Chooser(owner, given);   // B22 #106: the caller's view
                 PieceChoices.ViewBuilds++;
                 var view = PlayerView.For(s, owner._pack, owner._model, r.PickSides);
                 return _chooser = new Chooser(owner, view);
@@ -1675,7 +1681,12 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 {
                     // B7: judged on the chooser's view (the chooser's own list: a row excluded only by a value hidden from the chooser is
                     // kept), with the run piece as that view has it; a run piece the chooser cannot see has no choice.
-                    if (piece != null && !string.IsNullOrWhiteSpace(b.ChoicesFilter) && ChooserView is { } view)
+                    // B22 #106: a filter that reads nothing the chooser lacks gives the view's list on the full state (a missing value kept,
+                    // as on the view), so no view is built.
+                    if (piece != null && !string.IsNullOrWhiteSpace(b.ChoicesFilter) && r.PickSides != null && !s.IsPlayerView
+                        && r.ChooserState == null && !ChooserViews.Needed(owner._pack, owner._model, b.ChoicesFilter, r.PickSides))
+                        choices = InputChoices.Filter(s, owner._pack, b, keys, piece, Sides, Filters, strict: true, keepMissing: true);
+                    else if (piece != null && !string.IsNullOrWhiteSpace(b.ChoicesFilter) && ChooserView is { } view)
                         choices = view.State.Pieces.TryGetValue(r.PieceId!, out var shown) && shown != null
                             ? InputChoices.Filter(view.State, owner._pack, b, keys, shown, view.Sides, view.Filters, strict: true)
                             : new List<string>();

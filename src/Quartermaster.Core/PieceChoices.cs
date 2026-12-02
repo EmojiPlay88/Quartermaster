@@ -40,6 +40,11 @@ public static class PieceChoices
         string? runPieceId) =>
         Named(s, pack, model, b, sides, runPieceId).Select(c => new PieceChoice(c.Label, c.PieceId)).ToList();
 
+    /// <summary>B22 #106: the candidates listed on <paramref name="view"/>, a viewer's state already built (<see cref="PlayerView.For"/> for
+    /// the chooser's sides), so a caller that holds one builds no other: equal to the list for those sides on the full state.</summary>
+    public static IReadOnlyList<PieceChoice> OnView(GameState view, RulesPack pack, ModuleModel model, VariableBinding b, string? runPieceId) =>
+        Named(view, pack, model, b, runPieceId).Select(c => new PieceChoice(c.Label, c.PieceId)).ToList();
+
     /// <summary>How many viewer states were built on this thread for a list of choices (<see cref="PlayerView.For"/> by <see cref="Named"/>
     /// and by a run's chooser view, <see cref="RunRequest.PickSides"/>; tests read it).</summary>
     [ThreadStatic] internal static int ViewBuilds;

@@ -29,7 +29,12 @@ public static class InputChoices
     /// The variable's choices on <paramref name="pieceId"/>, or null when it is not an Input or offers none. A row whose filter fails is left
     /// out (the run reports the error); on a player view a row whose filter reads data the view lacks is kept (the host decides).
     /// </summary>
-    public static IReadOnlyList<string>? For(GameState s, RulesPack pack, ModuleModel model, FormulaDef f, string variable, string? pieceId)
+    public static IReadOnlyList<string>? For(GameState s, RulesPack pack, ModuleModel model, FormulaDef f, string variable, string? pieceId) =>
+        For(s, pack, model, f, variable, pieceId, keepMissing: false);
+
+    /// <param name="keepMissing">B22 #106: a row whose filter reads a missing value is kept, as on a player view: the full state stands in
+    /// for a chooser's view that holds the same values (<see cref="ChooserViews.Needed"/> false).</param>
+    public static IReadOnlyList<string>? For(GameState s, RulesPack pack, ModuleModel model, FormulaDef f, string variable, string? pieceId, bool keepMissing)
     {
         ArgumentNullException.ThrowIfNull(s);
         ArgumentNullException.ThrowIfNull(pack);
@@ -40,7 +45,7 @@ public static class InputChoices
         if (TableKeys(pack, b.ChoicesTable) is not { } keys) return null;
         var piece = pieceId != null && s.Pieces.TryGetValue(pieceId, out var p) ? p : null;
         var sides = PieceFilter.SideMap(s, pack);
-        return Filter(s, pack, b, keys, piece, sides, new AggregateFilters(s, pack, model) { SharedSides = sides }, strict: false);
+        return Filter(s, pack, b, keys, piece, sides, new AggregateFilters(s, pack, model) { SharedSides = sides }, strict: false, keepMissing);
     }
 
     /// <summary>The table's row keys, normalised and each once (ignoring case); null for an unknown table or one with range keys.</summary>
@@ -70,8 +75,10 @@ public static class InputChoices
     /// unit filter); on a player view a missing or hidden value keeps the row. Another error: with <paramref name="strict"/> an
     /// <see cref="EvalError"/> "Choices filter: {message}", else the row is left out.
     /// </summary>
+    /// <param name="keepMissing">B22 #106: a missing value keeps the row as on a player view (the full state standing in for a chooser's
+    /// view that would hold the same values, <see cref="ChooserViews.Needed"/>).</param>
     internal static List<string> Filter(GameState s, RulesPack pack, VariableBinding b, IReadOnlyList<string> keys, PieceInstance? piece,
-        Lazy<Func<PieceInstance, string?>> sides, AggregateFilters filters, bool strict)
+        Lazy<Func<PieceInstance, string?>> sides, AggregateFilters filters, bool strict, bool keepMissing = false)
     {
         if (piece == null || string.IsNullOrWhiteSpace(b.ChoicesFilter)) return keys.ToList();
         Quartermaster.Rules.Expr.Expr e;
@@ -87,7 +94,7 @@ public static class InputChoices
             var row = TryNum(k, out var n) ? Value.Of(n) : Value.Of(k);
             bool keep;
             try { keep = Evaluator.Evaluate(e, new PieceFilter.FilterContext(piece, s, pack, sides, filters, row: row)).IsTruthy; }
-            catch (EvalError ex) when (s.IsPlayerView && (ex.HiddenData || ex.MissingValue)) { keep = true; }
+            catch (EvalError ex) when ((s.IsPlayerView || keepMissing) && (ex.HiddenData || ex.MissingValue)) { keep = true; }
             catch (EvalError ex) when (ex.MissingValue) { keep = false; }
             catch (EvalError ex)
             {

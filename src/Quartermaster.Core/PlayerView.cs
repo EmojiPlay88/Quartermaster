@@ -77,8 +77,12 @@ public static class PlayerView
     /// <summary>Test hook: makes filtering throw on this thread.</summary>
     [ThreadStatic] internal static bool FailForTest;
 
+    /// <summary>B22 #106: how many views <see cref="For"/> built on this thread (tests read it).</summary>
+    [ThreadStatic] internal static int Builds;
+
     public static GameState For(GameState full, RulesPack? pack, ModuleModel model, IReadOnlySet<string> heldSides)
     {
+        Builds++;
         var view = full.DeepClone();
         var held = heldSides ?? new HashSet<string>();   // a missing set holds nothing (fail closed), as before B7
         if (pack == null || HiddenValues.SeesEverything(full, pack, held)) return view;

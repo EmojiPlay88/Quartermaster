@@ -214,7 +214,7 @@ public sealed class MenuBatchModel : IBatchRows
         }
         if (slot.Model == null)
         {
-            slot.Model = new FormulaDialogModel(runner, f, slot.PieceId) { EnforcePhaseLimit = true };
+            slot.Model = new FormulaDialogModel(runner, f, slot.PieceId) { EnforcePhaseLimit = true, ChooserViewSource = _chooserViews.SourceFor(s) };
             FormulaMasking.Configure(slot.Model, s);
         }
         slot.Model.Checked = s.Game?.State.Difficulty != Difficulty.FullyAuto;
@@ -373,7 +373,8 @@ public sealed class MenuBatchModel : IBatchRows
 
     private readonly Dictionary<(string Variable, string? Piece), IReadOnlyList<string>?> _choices = new();
     private object? _choicesKey;
-    private GameState? _shown;
+    /// <summary>B22 #106: the seat's view of a state, shared by the dropdowns and the rows' runs.</summary>
+    private readonly ChooserViewCache _chooserViews = new();
 
     /// <summary>
     /// The dropdown of a column for a row (<paramref name="row"/> -1: the All rows line, listed without a run piece): a Piece binding's
@@ -385,7 +386,7 @@ public sealed class MenuBatchModel : IBatchRows
         var piece = SlotAt(row)?.PieceId;
         var sides = FormulaMasking.PickSides(s);
         var key = (st, FormulaDialogModel.StateFingerprint(st), pack, f, sides == null ? "" : string.Join("\n", sides.Order(StringComparer.Ordinal)));
-        if (!Equals(_choicesKey, key)) { _choices.Clear(); _choicesKey = key; _shown = null; }
+        if (!Equals(_choicesKey, key)) { _choices.Clear(); _choicesKey = key; }
         if (_choices.TryGetValue((variable, piece), out var cached)) return cached;
         IReadOnlyList<string>? list;
         if (FormulaVariables.PicksPiece(b))
@@ -394,9 +395,11 @@ public sealed class MenuBatchModel : IBatchRows
             list = HolderChoices.For(st, pack, b, sides).Select(c => c.Label).ToList();   // B9 #13b: the seat's own dumps (every row alike)
         else if (b.Kind == BindingKind.Input && !string.IsNullOrWhiteSpace(b.ChoicesTable))
         {
-            // The seat's own view, built once per (state, viewer) for every row and column.
-            var shown = sides == null || st.IsPlayerView ? st : _shown ??= PlayerView.For(st, pack, s.Model, sides);
-            list = InputChoices.For(shown, pack, s.Model, f, variable, piece);
+            // The seat's own view, built once per (state, viewer) for every row, column and row run (B22 #106: none when the filter reads
+            // nothing the seat lacks).
+            if (sides != null && !st.IsPlayerView && !ChooserViews.Needed(pack, s.Model, b.ChoicesFilter, sides))
+                list = InputChoices.For(st, pack, s.Model, f, variable, piece, keepMissing: true);
+            else list = InputChoices.For(sides == null || st.IsPlayerView ? st : _chooserViews.For(st, pack, s.Model, sides), pack, s.Model, f, variable, piece);
         }
         else list = KeyChoices.For(pack, f, variable);
         _choices[(variable, piece)] = list;
