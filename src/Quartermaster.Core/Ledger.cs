@@ -65,6 +65,7 @@ public static class Ledger
             case "manual": return string.IsNullOrEmpty(e.Note) ? "manual" : "manual: " + e.Note;
             case "seed": return "seeded";
             case "formula":
+                if (e.FormulaId == LogKind.NoWorking) return "hidden formula";   // B15 #84: a player view's entry of another side's run
                 var name = (e.FormulaId == null ? null : pack?.ById<FormulaDef>(e.FormulaId)?.Name) ?? "deleted formula";
                 var rule = e.RuleRefId == null ? null : pack?.ById<RuleRef>(e.RuleRefId)?.Label;
                 return string.IsNullOrEmpty(rule) ? name : name + " · " + rule;

@@ -213,8 +213,9 @@ public class AggregateSeenByTests(ITestOutputHelper output)
         Assert.Equal(20, b.Result!.Value.Number);
         Assert.Contains("north", b.AggregateSeenBy!);
         var north = PlayerView.For(g.State, pack, Model(Variant.Full), North);
-        Assert.Null(north.LedgerHistory.Single(e => e.FormulaId == "pact-cache").Working);
-        Assert.Null(north.LedgerHistory.Single(e => e.FormulaId == "pact-unit").Working);
+        // B15 #84: an entry whose line north does not see names no formula, so the entries are found by their value
+        Assert.Null(north.LedgerHistory.Single(e => e.Key == LedgerKey.Piece("crate") && e.PropertyId == "tally").Working);
+        Assert.Null(north.LedgerHistory.Single(e => e.Key == LedgerKey.Holder("depot") && e.PropertyId == "stores").Working);
         Assert.DoesNotContain(north.Log, l => l.Text.Contains(a.Working, StringComparison.Ordinal) || l.Text.Contains(b.Working, StringComparison.Ordinal));
     }
 

@@ -320,6 +320,48 @@ public class PhasePipelineFieldsTests : IDisposable
             i => Assert.Equal(RulesIssueSeverity.Error, i.Severity));
     }
 
+    // ---- B15 #98: ResetTo ----
+
+    [Fact]
+    public void ResetTo_round_trips_and_is_omitted_when_absent()
+    {
+        var pack = WithProp(new PropertyDef { Id = "p9", Name = "Roll", Scope = PropertyScope.Pieces, ResetAt = new() { "ph1" }, ResetTo = "Steps * 2" });
+        var json = PackJsonOf(pack);
+        Assert.Contains("\"resetTo\": \"Steps * 2\"", json);
+        var back = RoundTrip(pack);
+        Assert.Equal("Steps * 2", back.Properties[^1].ResetTo);
+        Assert.Equal(json, PackJsonOf(back));
+        Assert.DoesNotContain("resetTo", PackJsonOf(Base()));
+        Assert.Equal(4, RulesPackIo.CurrentFormat);
+    }
+
+    [Fact]
+    public void ResetTo_blank_loads_as_null()
+    {
+        var back = RoundTrip(WithProp(new PropertyDef { Id = "p9", Name = "Roll", Scope = PropertyScope.Pieces, ResetAt = new() { "ph1" }, ResetTo = "  " }));
+        Assert.Null(back.Properties[^1].ResetTo);
+    }
+
+    [Fact]
+    public void Validator_reset_to()
+    {
+        PropertyDef Roll(string? to, PropertyScope scope = PropertyScope.Pieces, List<string>? at = null, string? keyed = null) =>
+            new() { Id = "p9", Name = "Roll", Scope = scope, ResetAt = at ?? new() { "ph1" }, ResetTo = to, KeyedBy = keyed };
+        Assert.Empty(Msgs(WithProp(Roll("50"))));
+        Assert.Empty(Msgs(WithProp(Roll("Steps + Fuel"))));
+        Assert.Contains("Property \"Roll\" has a reset value but no phase resets it", Msgs(WithProp(Roll("50", at: new()))));
+        Assert.Contains(RulesValidator.Validate(WithProp(Roll("50", at: new()))), i => i.Severity == RulesIssueSeverity.Error && i.Message.Contains("reset value"));
+        // review M4: a computed property cannot have a reset value, with or without Resets at
+        Assert.Contains("Property \"Roll\" is computed, so it cannot have a reset value", Msgs(WithProp(Roll("50", at: new()) with { Expr = "Steps" })));
+        Assert.All(RulesValidator.Validate(WithProp(Roll("50", at: new()) with { Expr = "Steps" })), i => Assert.Equal(RulesIssueSeverity.Error, i.Severity));
+        Assert.Contains("Property \"Roll\" has a reset value but is not a piece property", Msgs(WithProp(Roll("50", PropertyScope.Holders))));
+        Assert.Contains("Property \"Roll\" is keyed, so it cannot have a reset value", Msgs(WithProp(Roll("50", keyed: "turn") with { Scope = PropertyScope.Holders })));
+        Assert.Contains(Msgs(WithProp(Roll("1 +"))), m => m.StartsWith("Property \"Roll\": the reset value does not parse: ", StringComparison.Ordinal));
+        Assert.Contains(Msgs(WithProp(Roll("Nope + 1"))), m => m.StartsWith("Property \"Roll\": reset value ", StringComparison.Ordinal) && m.Contains("Nope"));
+        foreach (var fn in new[] { "dice(1, 6)", "runs(\"f1\")", "hexcount()", "sum(Steps, \"\")", "holder(Depot, Fuel)" })
+            Assert.Contains($"Property \"Roll\": {fn[..fn.IndexOf('(')]}() is not available in a reset value", Msgs(WithProp(Roll(fn))));
+    }
+
     private static RulesPack AskPack(PhaseDef ph) => Base() with { Phases = new() { ph } };
 
     [Fact]

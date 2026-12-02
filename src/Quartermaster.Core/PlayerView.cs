@@ -28,7 +28,9 @@ namespace Quartermaster.Core;
 /// (its PieceId), so its lines are redacted and its entries lose their working; a run on the viewer's own piece shows its own value.</item>
 /// <item>A log line's failure flag (<see cref="LogEntry.Error"/>) is cleared when the line is redacted and goes with a dropped line; a kept line
 /// keeps it (the viewer already holds that line's owner). The run stamp (<see cref="LogEntry.AppliedRun"/>, <see cref="LogEntry.Stage"/>) is
-/// cleared the same way, so <c>runs()</c> cannot count another side's runs from the view (it refuses such counts in a view anyway).</item>
+/// cleared the same way, so <c>runs()</c> cannot count another side's runs from the view (it refuses such counts in a view anyway). B15 #84:
+/// a redacted line's formula id becomes the neutral <see cref="LogKind.NoWorking"/>, and so does a hidden roll's and a formula history
+/// entry's whose line is not shown (which also loses its rule reference), so hidden runs of different formulas look the same.</item>
 /// <item>Dice of a formula with PrivateRolls follow the line's owner; hidden rolls lose their results and read "{Side} rolled dice". A roll
 /// carries the id of its formula (B7 #74d): it is private exactly when that formula is, whatever its current name, and an id the pack no
 /// longer has is private; only a roll without an id (an older log) follows the formula-name prefix.</item>
@@ -449,6 +451,8 @@ public static class PlayerView
                 if (e == null || ValueHidden(e.Key, e.PropertyId, out _) || NameHit(e.Note) || NameHit(e.Working)) continue;
                 var shown = lineOfEntry[k] >= 0 && outcomes[lineOfEntry[k]].Outcome == Outcome.Keep;
                 var ke = e.Working != null && e.Source == "formula" && (!shown || HidesInput(e)) ? e with { Working = null } : e;
+                // B15 #84: an entry whose line is not shown names no formula or rule (the neutral id, as on a redacted line).
+                if (!shown && ke.Source == "formula") ke = ke with { FormulaId = LogKind.NoWorking, RuleRefId = null };
                 kept.Add(ke.SeenBy == null ? ke : ke with { SeenBy = null });   // B11: decided here; the view never carries who saw what
             }
             v.LedgerHistory = kept;
@@ -478,7 +482,9 @@ public static class PlayerView
                         line = line with { Text = HiddenWorkingText(line.FormulaId) };
                     lines.Add(line.SeenBy == null ? line : line with { SeenBy = null });
                 }
-                else if (o == Outcome.Redact) lines.Add(log[i] with { Text = text!, PieceId = null, Error = false, AppliedRun = null, Stage = null, SeenBy = null });   // the flag would tell a failure apart
+                // The flag would tell a failure apart; the formula id (B15 #84) which formula ran: every redacted line carries the neutral id.
+                else if (o == Outcome.Redact)
+                    lines.Add(log[i] with { Text = text!, PieceId = null, Error = false, AppliedRun = null, Stage = null, SeenBy = null, FormulaId = LogKind.NoWorking });
             }
             v.Log = lines;
 
@@ -599,9 +605,9 @@ public static class PlayerView
                     var text = line < 0 ? $"{Unknown} rolled dice"
                         : outcomes[line].Outcome == Outcome.Redact ? outcomes[line].Text!
                         : $"{Label(ExplicitOwner(log[line], out var owner) ? owner : null)} rolled dice";   // line dropped
-                    result.Add(d with { Purpose = text, Results = new List<int>() });
+                    result.Add(d with { Purpose = text, Results = new List<int>(), FormulaId = LogKind.NoWorking });   // B15 #84: as its line
                 }
-                else if (!shown || NameHit(d.Purpose)) result.Add(d with { Purpose = "Dice roll" });
+                else if (!shown || NameHit(d.Purpose)) result.Add(d with { Purpose = "Dice roll", FormulaId = null });   // B15 #84: no formula named
                 else result.Add(d);
             }
             return result;

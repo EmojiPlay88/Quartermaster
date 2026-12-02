@@ -590,6 +590,37 @@ public class PhasePipelineTests : IDisposable
         Assert.Equal(2, s.Game!.Log.OfType<ResetProperties>().Count());
     }
 
+    // ---- B15: reset to a value (#98), the line only when something was reset (#101) ----
+
+    [Fact]
+    public void Reset_to_sets_the_value_and_names_it_on_the_line()
+    {
+        var (s, c) = Make(Difficulty.FullyAuto, p => WithProperty(p, "fuel", x => x with { ResetAt = new() { "ph-supply" }, ResetTo = "Fuel - 15" }));
+        c.Start();
+        SetFuel(s, "r1", 35);
+        c.Advance();
+        Assert.Equal(20, Fuel(s, "r1"));      // worked out on its value before the reset
+        Assert.Equal(25, Fuel(s, "b1"));      // its sheet value 40 - 15
+        Assert.Contains(s.Game!.State.Log, l => l.Text == "Supply: reset Fuel (to Fuel - 15)" && l.Kind == LogKind.System);
+        s.Game.Undo();
+        Assert.Equal(35, Fuel(s, "r1"));
+    }
+
+    [Fact]
+    public void Public_global_reset_logs_only_when_it_held_a_value()
+    {
+        var (s, c) = Make(Difficulty.FullyAuto, p => p with
+        {
+            Properties = p.Properties.Append(new PropertyDef { Id = "tide", Name = "Tide", Scope = PropertyScope.Holders, Visibility = Visibility.Public,
+                ResetAt = new() { "ph-supply" } }).ToList(),
+        });
+        c.Start();
+        var lines = s.Game!.State.Log.Count(l => l.Text.StartsWith("Supply: reset", StringComparison.Ordinal));
+        c.Advance();   // Supply: Tide held nothing
+        Assert.Equal(lines, s.Game.State.Log.Count(l => l.Text.StartsWith("Supply: reset", StringComparison.Ordinal)));
+        Assert.Single(s.Game.Log.OfType<ResetProperties>());   // the reset still ran (one undo step, as before)
+    }
+
     // ---- run stamps for runs without outputs (#71, carried from Task 2) ----
 
     [Fact]

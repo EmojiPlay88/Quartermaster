@@ -17,10 +17,29 @@ public static class PropertyFacts
     /// <see cref="IsPublic"/> (directly or through another computed one), holder(), any piece aggregate, or lookup() of a table that a property
     /// which is not Public overrides (<see cref="Tables.CellOverrideFacts"/>). An expression that does not parse
     /// reads hidden, and so does a cycle (fail closed).
+    /// <para>B15 #99: a read of a Global holder value is not hidden, as every player view shows the Global holder's values. Only a read that
+    /// is genuinely made at the Global holder counts: in a property worked out on pieces (scope Pieces) a bare Holders-scope name reads the
+    /// Global holder, and a computed Global read so is followed at the Global holder (where its Holders and Both names read the Global holder
+    /// too). A property's own verdict is never decided at the Global holder, even when only the Global holder keeps it: holder(H, P) and a
+    /// holder computed property work it out at any holder (kept-by is not enforced there), where its names read that holder's values (review
+    /// I1, fail closed). Both-scope and holder computed properties read the holder or piece they are worked out for, as before.</para>
     /// </summary>
     public static bool ReadsHidden(RulesPack pack, PropertyDef p) => ReadsHidden(pack, p, new HashSet<string>(StringComparer.Ordinal));
 
-    private static bool ReadsHidden(RulesPack pack, PropertyDef p, HashSet<string> path)
+    /// <summary>Where a computed property's bare names are read (B15 #99).</summary>
+    private enum ReadAt { Own, Piece, Global }
+
+    private static ReadAt NaturalContext(PropertyDef p) => p.Scope == PropertyScope.Pieces ? ReadAt.Piece : ReadAt.Own;
+
+    /// <summary>True when a bare name of <paramref name="q"/> read <paramref name="at"/> reads the Global holder's value (B15 #99). A keyed
+    /// property cannot be read bare, so it never is.</summary>
+    private static bool ReadsGlobal(ReadAt at, PropertyDef q) =>
+        !(q.KeyedBy != null && KeyedFacts.IsKeyed(q))
+        && ((at == ReadAt.Piece && q.Scope == PropertyScope.Holders) || (at == ReadAt.Global && q.Scope != PropertyScope.Pieces));
+
+    private static bool ReadsHidden(RulesPack pack, PropertyDef p, HashSet<string> path) => ReadsHidden(pack, p, path, NaturalContext(p));
+
+    private static bool ReadsHidden(RulesPack pack, PropertyDef p, HashSet<string> path, ReadAt at)
     {
         if (!path.Add(p.Id)) return true;   // a cycle
         try
@@ -33,7 +52,16 @@ public static class PropertyFacts
             foreach (var (kp, holder, _) in ExprFacts.KeyedReads(e))
                 if (holder != null || !IsPublic(pack, pack.PropertyByName(kp), path)) return true;
             foreach (var v in Parser.Variables(e))
-                if (pack.PropertyByName(v) is { } q && !IsPublic(pack, q, path)) return true;
+            {
+                if (pack.PropertyByName(v) is not { } q) continue;
+                if (ReadsGlobal(at, q))
+                {
+                    // the Global holder's value: seen by every player, unless computed from hidden data (followed at the Global holder)
+                    if (IsComputed(q) && ReadsHidden(pack, q, path, ReadAt.Global)) return true;
+                    continue;
+                }
+                if (!IsPublic(pack, q, path)) return true;
+            }
             // lookup() of a table some property overrides reads that property on the piece it is read for. An overrider already being decided
             // (on the path: a computed override reading its own cell reads the printed cell) adds nothing beyond what that decision finds.
             foreach (var t in ExprFacts.LookupTables(e))

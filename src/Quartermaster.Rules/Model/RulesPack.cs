@@ -73,6 +73,11 @@ public sealed record PropertyDef
     /// <summary>Ids of the phases that clear this property's values when they begin. Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? ResetAt { get; init; }
+    /// <summary>B15: what a reset at a <see cref="ResetAt"/> phase sets instead of deleting: an expression (a number, or the piece's own values,
+    /// globals and tables, as a starting value) worked out on every piece the property applies to, on the state before the reset. A piece
+    /// property only; blank = the reset deletes. Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ResetTo { get; init; }
     /// <summary>
     /// Keeps one value per key instead of one value: <c>table:{table id}</c> (per row key of that table), <c>turn</c> (per turn number; keys of past turns are dropped
     /// when a new turn's phase is entered) or <c>hex</c> (per hex name, kept by the Global holder only: place values). Matched case-insensitively after trimming

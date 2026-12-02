@@ -389,7 +389,9 @@ public sealed class GameState
             if (removed && inner.Count == 0) Ledgers.Remove(key);   // a ledger the reset emptied goes; one that was already empty stays
         }
         RemoveKeyed(ids, _ => true);   // a keyed property that resets loses every key
-        Log.Add(LogBuilder.Line(this, LogKind.System, rp.Text ?? "", rp.Who, rp.At));
+        foreach (var v in rp.Values ?? Array.Empty<LedgerSeed>())   // B15 #98: reset to a value
+            if (v?.Key != null && v.PropertyId != null && ids.Contains(v.PropertyId) && double.IsFinite(v.Value)) SetLedger(v.Key, v.PropertyId, v.Value);
+        if (!string.IsNullOrEmpty(rp.Text)) Log.Add(LogBuilder.Line(this, LogKind.System, rp.Text, rp.Who, rp.At));   // B15 #101: no line when nothing was reset
     }
 
     void DoDropPastTurns(DropPastTurns dp)

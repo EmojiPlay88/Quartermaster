@@ -74,8 +74,8 @@ public static class KeyedValues
             }
             case KeyKind.Hex:
             {
+                if (raw.Length == 0) throw new EvalError(EmptyHexText);   // B15 #86: hex() of a unit in no hex
                 var noHex = new EvalError($"no hex named \"{raw}\" on any board");
-                if (raw.Length == 0) throw noHex;
                 if (model != null && HasGrid(model))
                 {
                     var hit = BoardCells.Find(model, raw, null) ?? throw noHex;
@@ -233,15 +233,20 @@ public static class KeyedValues
         return holderId != null && HiddenValues.HolderValueHidden(s, pack, holderId, def, holds);
     }
 
-    /// <summary>hex(): the grid location name of the piece being evaluated, as text.</summary>
+    /// <summary>hex(): the grid location name of the piece being evaluated, as text. B15 #86: "" for a piece on a map of the module that is in
+    /// no named hex (outside every zone, off the grid), so <c>hex() != ""</c> can guard a filter; a piece on a map the module lacks errors.</summary>
     internal static Value Hex(PieceInstance? piece, ModuleModel? model)
     {
         PieceFilter.RefuseInStartingValue("hex");   // there is no grid while seeding
         if (piece == null) throw new EvalError("hex() needs a unit");
         if (model == null) throw new EvalError("hex() is not available here");
-        return Value.Of(PieceInfo.Location(piece, model)
-            ?? throw new EvalError($"{(PieceInfo.Name(piece)?.Trim() is { Length: > 0 } n ? n : "piece")} is not in a hex"));
+        if (PieceInfo.Location(piece, model) is { } name) return Value.Of(name);
+        if (model.Maps.Any(m => m.Id == piece.MapId || m.Name == piece.MapId)) return Value.Of("");
+        throw new EvalError($"{(PieceInfo.Name(piece)?.Trim() is { Length: > 0 } n ? n : "piece")} is not on a map");
     }
+
+    /// <summary>B15 #86: the error of a hex name that is empty (hex() of a unit in no hex), with the caller's prefix.</summary>
+    internal const string EmptyHexText = "the hex name is empty (hex() is \"\" for a unit in no hex)";
 
     /// <summary>
     /// distance(a, b): cells between two hex names. Each name is found on the board of <paramref name="piece"/> first, then on every board in
@@ -254,6 +259,7 @@ public static class KeyedValues
         if (model == null) throw new EvalError("distance() is not available here");
         var an = (a ?? "").Trim();
         var bn = (b ?? "").Trim();
+        if (an.Length == 0 || bn.Length == 0) throw new EvalError("distance(): a hex name is empty (hex() is \"\" for a unit in no hex)");   // B15 #86
         var prefer = piece == null ? null : PieceInfo.BoardOf(piece, model);
         var ha = BoardCells.Find(model, an, prefer) ?? throw new EvalError($"distance(): no hex named \"{an}\" on any board");
         var hb = BoardCells.Find(model, bn, ha.Board) ?? throw new EvalError($"distance(): no hex named \"{bn}\" on any board");

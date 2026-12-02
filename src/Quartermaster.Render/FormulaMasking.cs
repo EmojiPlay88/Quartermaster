@@ -77,6 +77,13 @@ public static class FormulaMasking
     public const string KeyedCallInput = "keyed()";
 
     /// <summary>
+    /// B15 #102: the entry <see cref="HiddenVariables"/> adds when the formula calls runs() and a player view would refuse the count
+    /// (as runs() on a view does: no run piece, a run piece the viewer cannot see, or one of no side or of a side not held).
+    /// Like <see cref="HolderCallInput"/>, it hides no box but masks the formula; a guard reaching a runs() call is the host's.
+    /// </summary>
+    public const string RunsCallInput = "runs()";
+
+    /// <summary>
     /// The entry <see cref="HiddenVariables"/> adds when an output writes a place that is not Public (B6): its working shows the value before
     /// the change. Like <see cref="HolderCallInput"/>, it hides no box but masks the formula.
     /// </summary>
@@ -268,6 +275,15 @@ public static class FormulaMasking
                 : FormulaVariables.AggregateReads(f).Any(r =>
                     AggregateVisibility.Hidden(state, pack, model, sides, r.Function, r.Property, r.Filter, self, cache)))
             hidden.Add(AggregateCallInput);
+        // B15 #102: runs() counts the run piece's applied runs, which a view keeps only for a visible piece of a held side (the view refuses
+        // the count otherwise), so the count is the host's to decide as RunIndex decides it on a view.
+        if (FormulaVariables.CallsRuns(f) && RunsHidden()) hidden.Add(RunsCallInput);
+        bool RunsHidden()
+        {
+            if (pieceId == null || !state.Pieces.TryGetValue(pieceId, out var p) || p == null || !access.CanSee(pieceId)) return true;
+            try { return access.SideOf(p) is not { } side || !holds(side); }
+            catch (Exception) { return true; }   // fail closed
+        }
         // lookup() of a table a non-Public property overrides reads the run piece's value, as a Table binding does.
         // Cheapest first: a pack with no hidden override (most packs) never parses the formula's expressions for lookup() calls.
         if (Quartermaster.Rules.Tables.CellOverrideFacts.AnyHidden(pack) && RunPieceHidden()
@@ -329,7 +345,7 @@ public static class FormulaMasking
     /// The one test of whether an expression of a formula reads data hidden from the viewer, given the formula's hidden entries
     /// (<see cref="HiddenVariables"/>): it names a hidden variable (when <paramref name="variables"/>), or it makes a holder(H, P) call while
     /// <see cref="HolderCallInput"/> is hidden, a piece aggregate while <see cref="AggregateCallInput"/> is, a lookup() while
-    /// <see cref="TableCallInput"/> is, or a keyed() read while <see cref="KeyedCallInput"/> is. Conservative: any such call counts once its
+    /// <see cref="TableCallInput"/> is, a keyed() read while <see cref="KeyedCallInput"/> is, or (B15) a runs() call while <see cref="RunsCallInput"/> is. Conservative: any such call counts once its
     /// entry is hidden. Used by the derived-binding fixpoint and by <see cref="GuardsOnHidden"/>. An expression that does not parse never runs.
     /// </summary>
     public static bool SourceReadsHidden(string? src, IReadOnlySet<string> hidden, bool variables = true) =>
@@ -340,7 +356,8 @@ public static class FormulaMasking
         || (hidden.Contains(HolderCallInput) && ExprFacts.HolderReads(e).Count > 0)
         || (hidden.Contains(AggregateCallInput) && ExprFacts.AggregateReads(e).Count > 0)
         || (hidden.Contains(TableCallInput) && ExprFacts.LookupTables(e).Count > 0)
-        || (hidden.Contains(KeyedCallInput) && ExprFacts.KeyedReads(e).Count > 0);
+        || (hidden.Contains(KeyedCallInput) && ExprFacts.KeyedReads(e).Count > 0)
+        || (hidden.Contains(RunsCallInput) && ExprFacts.CallsFunction(e, "runs"));
 
     private static Quartermaster.Rules.Expr.Expr? Parse(string? src)
     {

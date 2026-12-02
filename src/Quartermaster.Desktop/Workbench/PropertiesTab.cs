@@ -31,6 +31,9 @@ public sealed class PropertiesTab : UserControl
     internal const int RuleRefColumn = 10, LabelsColumn = 11, HoldersColumn = 12, CloneAsColumn = 13, StartingValueColumn = 14, ResetsAtColumn = 15;
     /// <summary>Column index of "Keyed by" (after Resets at).</summary>
     internal const int KeyedByColumn = 16;
+    /// <summary>B15: column index of "Resets to" (after Keyed by).</summary>
+    internal const int ResetsToColumn = 17;
+    internal const string ResetsToTip = "What a reset sets instead of clearing: a number or an expression worked out on each counter the property applies to, from its values before the reset, e.g. 50 or Max - Damage. No dice. Blank = the reset clears the value.";
     internal const string KeyedByTip = "Keep one value per key instead of one value: per row of a table, per turn (keys of past turns are dropped when a new turn starts) or per hex (place values, kept by the Global holder). Read a value with keyed(Property, key); an output's Key chooses the key it writes.";
     /// <summary>Column index of the holder grid's "Rule ref" (after Notes).</summary>
     internal const int HolderRuleRefColumn = 2;
@@ -74,6 +77,7 @@ public sealed class PropertiesTab : UserControl
             new EditColumn("Starting value", Weight: 120),
             new EditColumn("Resets at", Weight: 90),
             new EditColumn("Keyed by", EditColumnKind.Combo, Weight: 90),
+            new EditColumn("Resets to", Weight: 90),
         ]);
         _holders.SetColumns([new EditColumn("Name", Weight: 80), new EditColumn("Notes", Weight: 200), new EditColumn("Rule ref", EditColumnKind.Combo, Weight: 100)]);
         _props.SetHeaderToolTip(3, SheetTip);
@@ -87,6 +91,7 @@ public sealed class PropertiesTab : UserControl
         _props.SetHeaderToolTip(StartingValueColumn, StartingValueTip);
         _props.SetHeaderToolTip(ResetsAtColumn, ResetsAtTip);
         _props.SetHeaderToolTip(KeyedByColumn, KeyedByTip);
+        _props.SetHeaderToolTip(ResetsToColumn, ResetsToTip);
 
         var propsBox = Box("Properties", _props, Bar(_bAddProp, _bDelProp));
         var holdersBox = Box("Holders (the built-in \"global\" holder always exists)", _holders, Bar(_bAddHolder, _bDelHolder));
@@ -239,6 +244,7 @@ public sealed class PropertiesTab : UserControl
             p.DefaultExpr ?? "",
             ResetAtText(pack!, p.ResetAt),
             KeyedFacts.Display(pack!, p.KeyedBy),
+            p.ResetTo ?? "",
         }).ToList());
         var tableNames = new List<string> { "" };
         tableNames.AddRange((pack?.Tables ?? new List<TableDef>()).Select(t => t.Name));
@@ -274,6 +280,8 @@ public sealed class PropertiesTab : UserControl
             if (_props.Cell(i, KeyedByColumn) is { Length: > 0 } shownKey && !keyedBy.Contains(shownKey)) keyedBy = keyedBy.Append(shownKey).ToList();   // a malformed value shows as written
             _props.SetCellItems(i, KeyedByColumn, keyedBy);
             _props.SetCellToolTip(i, KeyedByColumn, KeyedByTip);
+            _props.SetCellToolTip(i, ResetsToColumn, ResetsToTip);
+            _props.SetCellError(i, ResetsToColumn, FormulaEdit.SyntaxProblem(props[i].ResetTo));
         }
         ApplySheetItems();
         var rows = new List<IReadOnlyList<string>> { new[] { HolderDef.GlobalId, "Built in; always exists.", "" } };
@@ -494,6 +502,15 @@ public sealed class PropertiesTab : UserControl
             {
                 var kb = KeyedFacts.FromDisplay(pack, text);
                 Commit(p => Edit(p, id, x => PropertyEdit.WithKeyedBy(x, kb)));
+                break;
+            }
+            case ResetsToColumn:
+            {
+                var rt = text.Trim().Length == 0 ? null : text.Trim();
+                Commit(p => Edit(p, id, x => x with { ResetTo = rt }));
+                var rtProblem = FormulaEdit.SyntaxProblem(rt);
+                if (rtProblem != null) _status.Text = "Resets to: " + rtProblem;
+                _props.SetCellError(row, ResetsToColumn, rtProblem);
                 break;
             }
             case ResetsAtColumn:

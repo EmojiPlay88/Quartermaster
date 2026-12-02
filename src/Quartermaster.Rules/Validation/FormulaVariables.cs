@@ -128,6 +128,14 @@ public static class FormulaVariables
     /// The tables read by lookup(Table, ...) in any expression of the formula (see <see cref="ExprFacts.LookupTables"/>), each once, in the
     /// order of <see cref="HolderReads(FormulaDef)"/>; null for a call whose table is not a bare name. A Table binding's own table is not listed.
     /// </summary>
+    /// <summary>B15 #102: true when any expression of the formula (those of <see cref="HolderReads(FormulaDef)"/>) calls runs().</summary>
+    public static bool CallsRuns(FormulaDef f) => ExpressionSources(f).Any(src =>
+    {
+        if (string.IsNullOrWhiteSpace(src) || !src.Contains("runs", StringComparison.OrdinalIgnoreCase)) return false;   // cheap: most formulas never call it
+        try { return ExprFacts.CallsFunction(Parser.Parse(src), "runs"); }
+        catch (ParseError) { return false; }   // never runs
+    });
+
     public static List<string?> TablesRead(FormulaDef f) => Collect(f, ExprFacts.LookupTables).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>

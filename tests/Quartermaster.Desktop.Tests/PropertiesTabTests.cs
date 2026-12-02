@@ -607,6 +607,28 @@ public sealed class PropertiesTabTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void PropertiesTab_resets_to_commit()
+    {
+        // B15 #98: "Resets to" after "Keyed by"; the older columns keep their places
+        var s = Session(p => p with { Phases = PhaseFixture.Pack("x").Phases });
+        var tab = Tab(s);
+        var g = tab.PropertyGrid;
+        Assert.Equal(17, PropertiesTab.ResetsToColumn);
+        Assert.Equal("Resets to", g.HeaderText(PropertiesTab.ResetsToColumn));
+        Assert.Equal(PropertiesTab.ResetsToTip, g.HeaderToolTip(PropertiesTab.ResetsToColumn));
+        Assert.Equal(PropertiesTab.ResetsToTip, g.CellToolTip(0, PropertiesTab.ResetsToColumn));
+        Assert.Equal("", g.Cell(0, PropertiesTab.ResetsToColumn));
+        Type(g, 0, PropertiesTab.ResetsToColumn, " 50 ");
+        Assert.Equal("50", s.Rules!.Properties[0].ResetTo);
+        Assert.Equal("", tab.Status.Text);
+        Type(g, 0, PropertiesTab.ResetsToColumn, "1 +");
+        Assert.Equal("1 +", s.Rules!.Properties[0].ResetTo);   // kept as typed, shown as a problem
+        Assert.StartsWith("Resets to: ", tab.Status.Text);
+        Type(g, 0, PropertiesTab.ResetsToColumn, " ");
+        Assert.Null(s.Rules!.Properties[0].ResetTo);
+    }
+
+    [AvaloniaFact]
     public void PropertiesTab_unknown_reset_phase_refused()
     {
         var s = Session(p => p with
