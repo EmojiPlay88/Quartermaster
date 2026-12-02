@@ -582,6 +582,16 @@ The piece sums (`sum`, `maxof`, `minof` and the `hex` and `attached` ones) canno
 
 **Hidden information.** In a player's view, `keyed()` of a value that player may not see (a Private place property, a counter property of a side that player does not hold, or a holder of such a side) stops with `keyed() reads data this player cannot see`, so the host works it out, as for a piece sum.
 
+### keyed2(Property, key1, key2) or keyed2(Property, key1, key2, Holder)
+
+The value of a property whose **Keyed by** has two parts (such as `Turn, Table: Hull types`) for one pair of keys. Everything else is as for `keyed()`: the property and holder are names, a pair never written reads the Default, and whose value it reads follows the same rules (the holder is the fourth argument).
+
+```formula
+keyed2(BargesPlanned, turn(), "Keelboat")
+```
+
+The keelboats planned for this turn. Each key is checked by its own part, as an output's **Key** and **Key 2** are: a bad key stops the run with `keyed2(): first key: the turn must be a whole number of at least 1` or `keyed2(): second key: no row "Sloop" in table "Hull types"`. `keyed()` of such a property stops with `keyed(): BargesPlanned has a key of two parts; read it with keyed2()`, and `keyed2()` of a property with a key of one part with `keyed2(): BargesDue does not have a key of two parts`. The Rules Workbench reports both before the game (`keyed() reads "BargesPlanned", whose key has two parts; use keyed2()`, `keyed2() reads "BargesDue", whose key does not have two parts`), and constant keys per part (`keyed2() second key "Sloop" is not a row of table "Hull types"`). Hidden information is as for `keyed()`.
+
 ### askside()
 
 The name of the side the run asks: in a run a start entry asks of one side, or in a sealed run (see [Making a Rules Pack](Making-a-Rules-Pack)), the side's name as `side()` gives it (its id when the name is blank). It is the run's side even when an ally answers it (see [Alliances](Making-a-Rules-Pack#alliances)). Anywhere else it is empty text. It is never an error.
@@ -749,7 +759,7 @@ Run on Raft A this gives 6; run on Raft B it gives 5, the printed cell. A Table 
 - **Do not read the cell through another computed property.** Suppose **Base Speed** is computed as `lookup(Rafts, name(), "Speed")` and **Upgraded Speed** as `Base Speed + 2` overrides `Rafts`, column `Speed`. Reading the table still works (Upgraded Speed is worked out, and its Base Speed reads the printed cell), but reading **Base Speed** on its own reads the table, which is Upgraded Speed, which reads Base Speed again: the error `Base Speed is computed from itself`. Read the cell inside the override's own expression instead: `lookup(Rafts, name(), "Speed") + 2`.
 - **Hidden information.** When the overriding property is not Public, a player who does not hold the piece's side cannot see its value, so reading that table counts as reading hidden data, exactly as a Unit binding of a Private property does: in a formula run on a counter of a side that player does not hold (or a counter they cannot see), a Table binding of that table and every `lookup` of it are hidden, the Formula dialog shows `hidden — the host calculates` to a guest, the working is not shown, and an "Only when" or precondition with a `lookup` is decided by the host. On the player's own counters nothing is hidden. A Public computed property whose expression looks up such a table counts as Private, and a piece sum whose filter looks one up counts as reading hidden data.
 
-**A key for a keyed property.** When an output writes a keyed property it also needs a **Key**, an expression worked out after the value: `hex()` for the counter's hex, `turn() + 2` for two turns ahead, or a table row in quotes such as `"Barge"`. The working line names the key: `FordDepth[0412] = 3 (Flooded)` or `BargesDue[5] 1 + 2 = 3`. A failure reads `The key for BargesDue: the turn must be a whole number of at least 1` (the same texts for a table row, a hex and a long key). **Key** is closed for an action other than Write. See [Places and keyed values](Making-a-Rules-Pack#places-and-keyed-values).
+**A key for a keyed property.** When an output writes a keyed property it also needs a **Key**, an expression worked out after the value: `hex()` for the counter's hex, `turn() + 2` for two turns ahead, or a table row in quotes such as `"Barge"`. The working line names the key: `FordDepth[0412] = 3 (Flooded)` or `BargesDue[5] 1 + 2 = 3`. A property whose key has two parts also needs **Key 2**, the second key (`BargesPlanned[3, Keelboat] = 2`); the Workbench reports a missing one (`output 1 writes property "BargesPlanned", whose key has two parts, but has no second key`) and one on a property with a key of one part (`output 1 has a second key but writes property "BargesDue", whose key has one part`), and a run stops with the same texts. A failure reads `The key for BargesDue: the turn must be a whole number of at least 1` (the same texts for a table row, a hex and a long key). **Key** is closed for an action other than Write. See [Places and keyed values](Making-a-Rules-Pack#places-and-keyed-values).
 
 ## Common errors
 
@@ -837,6 +847,7 @@ Most of these end with "at position N", where N counts characters from the start
 | "FordDepth" is keyed; read it with keyed() | A binding or a bare name in a filter read a keyed property. | Read it with `keyed(FordDepth, key)`. |
 | sum() cannot total keyed property "FordDepth" | A piece sum was given a keyed property. | Total another property. |
 | keyed() reads data this player cannot see | A player's view lacks a value `keyed()` reads (see `keyed` above). | Nothing to fix: the host works it out. |
+| keyed(): BargesPlanned has a key of two parts; read it with keyed2() | `keyed()` names a property keyed by two parts. | Read it with `keyed2(BargesPlanned, key1, key2)`. |
 | The key for FordDepth: no hex named "9999" on any board | An output's Key is not a hex of a board (the same prefix for the other key messages). | Fix the output's **Key**. |
 
 ### Messages about the formula's setup

@@ -155,15 +155,15 @@ public static class LedgerViewRules
     public static string? EditKey(RulesPack pack, Quartermaster.Vassal.ModuleModel? model, PropertyDef prop,
         string ledgerKey, string? valueKey)
     {
-        if (pack == null || !KeyedFacts.IsKeyed(prop) || valueKey == null || valueKey.Length > KeyedValues.MaxKeyLength) return null;
+        if (pack == null || !KeyedFacts.IsKeyed(prop) || valueKey == null || valueKey.Length > KeyedValues.MaxKeyLength * 2 + 1) return null;
         if (KeyedFacts.IsPlace(prop) && ledgerKey != LedgerKey.Holder(HolderDef.GlobalId)) return null;
-        try { return KeyedValues.NormaliseKey(pack, model, prop, Quartermaster.Rules.Expr.Value.Of(valueKey)); }
+        try { return KeyedValues.NormaliseStored(pack, model, prop, valueKey); }   // B21 #89: a key of two parts too
         catch (Quartermaster.Rules.Expr.EvalError) { return null; }
     }
 
     /// <summary>The working of a manual keyed edit: <c>{Prop}[{key}] {before} → {after}</c>.</summary>
     public static string KeyedWorking(PropertyDef prop, string valueKey, double before, double after) =>
-        $"{(string.IsNullOrWhiteSpace(prop.Name) ? prop.Id : prop.Name)}[{valueKey}] {LedgerTable.FormatNumber(before)} → {LedgerTable.FormatNumber(after)}";
+        $"{(string.IsNullOrWhiteSpace(prop.Name) ? prop.Id : prop.Name)}[{KeyedValues.ShowKey(valueKey)}] {LedgerTable.FormatNumber(before)} → {LedgerTable.FormatNumber(after)}";
 
     /// <summary>The manual delta writing <paramref name="after"/> at the normalised <paramref name="valueKey"/> (Before: the stored value or the
     /// Default); null when the value is already stored as <paramref name="after"/> (an unchanged value records nothing).</summary>

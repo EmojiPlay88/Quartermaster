@@ -54,6 +54,7 @@ public static class Parser
         ["hex"] = (0, 0),
         ["distance"] = (2, 2),
         ["keyed"] = (2, 3),
+        ["keyed2"] = (3, 4),   // B21 #89: keyed2(Property, key1, key2[, Holder])
         // B7: visibility
         ["askside"] = (0, 0),
         // B16: text from parts, pairs of dice
@@ -100,7 +101,7 @@ public static class Parser
                 case Call c:
                     if (ExprFacts.IsAggregate(c.Function)) break;
                     for (int i = c.Function is "lookup" or "lookuprange" ? 1 : c.Function == "holder" ? 2 : 0; i < c.Args.Count; i++)
-                        if (!(c.Function == "keyed" && i is 0 or 2)) Walk(c.Args[i]);   // keyed(Property, key, Holder): the two names are not variables
+                        if (!(c.Function == "keyed" && i is 0 or 2) && !(c.Function == "keyed2" && i is 0 or 3)) Walk(c.Args[i]);   // keyed(Property, key, Holder), keyed2(Property, k1, k2, Holder): the names are not variables
                     break;
             }
         }

@@ -770,8 +770,15 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                     if (string.IsNullOrWhiteSpace(o.Key)) throw new EvalError(OutputError(oi, $" writes keyed property \"{prop.Name}\" but has no key"));
                     if (KeyedFacts.IsPlace(prop) && key != LedgerKey.Holder(HolderDef.GlobalId))
                         throw new EvalError(OutputError(oi, $" writes place property \"{prop.Name}\" to a holder other than Global"));
+                    // B21 #89: a key of two parts takes the output's second key too
+                    bool pair = KeyedFacts.IsPair(prop);
+                    if (pair && string.IsNullOrWhiteSpace(o.Key2))
+                        throw new EvalError(OutputError(oi, $" writes property \"{prop.Name}\", whose key has two parts, but has no second key"));
+                    if (!pair && !string.IsNullOrWhiteSpace(o.Key2))
+                        throw new EvalError(OutputError(oi, $" has a second key but writes property \"{prop.Name}\", whose key has one part"));
                     var keyValue = Evaluator.Evaluate(Parse(formula, o.Key), new RunContext(run));
-                    try { valueKey = KeyedValues.NormaliseKey(_pack, _model, prop, keyValue); }
+                    var key2Value = pair ? Evaluator.Evaluate(Parse(formula, o.Key2!), new RunContext(run)) : (Value?)null;
+                    try { valueKey = key2Value is { } k2 ? KeyedValues.NormaliseKeys(_pack, _model, prop, keyValue, k2) : KeyedValues.NormaliseKey(_pack, _model, prop, keyValue); }
                     catch (EvalError ex) { throw new EvalError($"The key for {prop.Name}: {ex.Message}"); }
                     // a player view lacks a hidden place's values (B19: unless it holds the owner): a change of one is not previewed (the host decides), as a hidden binding waits
                     if (s.IsPlayerView && o.Op != OutputOp.Set && KeyedFacts.IsPlace(prop) && HiddenValues.PlaceHidden(_pack, prop, HiddenValues.HeldBy(s)))
@@ -792,7 +799,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                     OutputOp.Add => $"{what} {b} + {xs} = {a}",
                     _ => $"{what} = {PropertyLabels.Text(_pack, prop, after)}",
                 };
-                var shownName = valueKey == null ? prop.Name : $"{prop.Name}[{valueKey}]";   // a keyed write names its key: "Ford depth[0412] = 3"
+                var shownName = valueKey == null ? prop.Name : $"{prop.Name}[{KeyedValues.ShowKey(valueKey)}]";   // a keyed write names its key: "Ford depth[0412] = 3"
                 // a chosen holder is named in its own part, the acting side's line ("Stores of Ford Dump 10 - 3 = 7")
                 var part = chosen == null ? Part(shownName) : Part($"{shownName} of {chosen}");
                 outputs.Add(new OutputPreview(key, prop.Id, prop.Name, was, after)
@@ -1767,5 +1774,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         public double Distance(string a, string b) => KeyedValues.Distance(run.Model, run.Piece, a, b);
         public double Keyed(string property, Value key, string? holder) =>
             KeyedValues.Read(run.State, run.Pack, run.Model, run.Piece, property, key, holder, run.Sides);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) =>
+            KeyedValues.Read(run.State, run.Pack, run.Model, run.Piece, property, key1, holder, run.Sides, key2);
     }
 }

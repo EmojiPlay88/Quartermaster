@@ -520,6 +520,7 @@ public static class AggregateVisibility
         public Value Hex() => inner.Hex();
         public double Distance(string a, string b) => inner.Distance(a, b);
         public double Keyed(string property, Value key, string? holder) => inner.Keyed(property, key, holder);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) => inner.Keyed2(property, key1, key2, holder);
     }
 
     /// <summary>An unseen counter known only by its side: side() gives the side's name ("" for none); globals, turn, stage, segment and
@@ -566,6 +567,7 @@ public static class AggregateVisibility
         public Value Hex() => throw Unknown();
         public double Distance(string a, string b) => throw Unknown();
         public double Keyed(string property, Value key, string? holder) => throw Unknown();
+        public double Keyed2(string property, Value key1, Value key2, string? holder) => throw Unknown();
         public IReadOnlyList<int> DiceOf(string variable) => throw Unknown();
         public IReadOnlyList<int> DiceOf(string variable, string function) => throw Unknown();
         public Value AskSide() => throw Unknown();

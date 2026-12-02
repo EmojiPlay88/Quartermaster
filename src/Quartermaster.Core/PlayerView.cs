@@ -472,7 +472,7 @@ public static class PlayerView
                     var line = log[i];
                     if (entryOfLine[i] is { } e && HidesInput(e))
                     {
-                        var plain = $"{e.PropertyId}{(e.ValueKey == null ? "" : $"[{e.ValueKey}]")} {Num(e.Before)} → {Num(e.After)}";
+                        var plain = $"{e.PropertyId}{(e.ValueKey == null ? "" : $"[{KeyedValues.ShowKey(e.ValueKey)}]")} {Num(e.Before)} → {Num(e.After)}";
                         // Fail closed: when the working is not found verbatim, the whole line is replaced.
                         line = line with
                         {

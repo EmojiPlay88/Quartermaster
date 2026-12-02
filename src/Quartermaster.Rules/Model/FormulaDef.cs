@@ -98,6 +98,10 @@ public sealed record FormulaOutput
     /// <summary>Write to a keyed property: the expression giving the key this output writes (a hex name, a turn number or a table row key). Null = none (never ""). Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Key { get; init; }
+    /// <summary>B21 #89: write to a property whose key has two parts: the expression giving the second part (<see cref="Key"/> gives the
+    /// first). Null = none (never ""). Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Key2 { get; init; }
     /// <summary>Reveal only: expression giving how wide the revealed range is (a whole number from 0 to 1000); 0 or null shows the exact value. Null = 0 (the Workbench stores null, never ""). Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Margin { get; init; }

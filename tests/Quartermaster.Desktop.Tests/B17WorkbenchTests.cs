@@ -91,6 +91,23 @@ public sealed class B17WorkbenchTests : IDisposable
     static FormulaOutput Out(ModuleSession s, string id = "f-rev") => s.Rules!.Formulas.Single(f => f.Id == id).Outputs[0];
 
     [AvaloniaFact]
+    public void Outputs_key2_column_commits_and_closes_for_other_actions()
+    {
+        // B21 #89: the second key of a Write to a property keyed by two parts; the last column
+        var s = Session(Reveal(OutputAction.Write));
+        var tab = Formulas(s);
+        Assert.Equal("Key 2", tab.Outputs.HeaderText(16));
+        Assert.Equal(FormulasTab.Key2Hint, tab.Outputs.HeaderToolTip(16));
+        Assert.False(tab.Outputs.IsCellReadOnly(0, 16));
+        Type(tab.Outputs, 0, 16, " \"Barge\" ");
+        Assert.Equal("\"Barge\"", Out(s).Key2);
+        Assert.Equal("\"Barge\"", tab.Outputs.Cell(0, 16));
+        Pick(tab.Outputs, 0, 7, "Remove");   // only a Write takes a key: it is dropped and the cell closes
+        Assert.Null(Out(s).Key2);
+        Assert.True(tab.Outputs.IsCellReadOnly(0, 16));
+    }
+
+    [AvaloniaFact]
     public void Outputs_when_column_commits_and_closes_for_write()
     {
         var s = Session(Reveal());

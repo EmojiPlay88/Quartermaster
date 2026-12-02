@@ -36,6 +36,7 @@ public static class FormulaVariables
             if (!string.IsNullOrWhiteSpace(o.Expr)) yield return o.Expr!;
             if (o.PropertyChoice is { Count: > 0 } && !string.IsNullOrWhiteSpace(o.PropertySelect)) yield return o.PropertySelect!;   // only a list uses its selector
             if (!string.IsNullOrWhiteSpace(o.Key)) yield return o.Key!;
+            if (!string.IsNullOrWhiteSpace(o.Key2)) yield return o.Key2!;   // B21 #89: the second part of a key
             if (!string.IsNullOrWhiteSpace(o.Margin)) yield return o.Margin!;
             if (!string.IsNullOrWhiteSpace(o.When)) yield return o.When!;   // B17 #82: an effect's own condition
         }
@@ -96,6 +97,7 @@ public static class FormulaVariables
             yield return o.Expr;
             if (o.PropertyChoice is { Count: > 0 }) yield return o.PropertySelect;   // only a list uses its selector, as OutputSources
             yield return o.Key;
+            yield return o.Key2;
             yield return o.Margin;
             yield return o.When;
         }

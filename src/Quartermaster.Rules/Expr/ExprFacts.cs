@@ -80,6 +80,9 @@ public static class ExprFacts
                 case Call c:
                     if (c.Function == "keyed" && c.Args.Count >= 2 && c.Args[0] is VarRef p)
                         found.Add((p.Name, c.Args.Count > 2 ? KeyedHolder(c.Args[2]) : null, c.Args[1]));
+                    // B21 #89: keyed2(Property, k1, k2[, Holder]) reads the same way; its key expression is the first part
+                    if (c.Function == "keyed2" && c.Args.Count >= 3 && c.Args[0] is VarRef p2)
+                        found.Add((p2.Name, c.Args.Count > 3 ? KeyedHolder(c.Args[3]) : null, c.Args[1]));
                     foreach (var a in c.Args) Walk(a);
                     break;
             }
@@ -242,6 +245,13 @@ public static class ExprFacts
                     if (c.Args.Count < 2 || c.Args[0] is not VarRef kp) return false;
                     if (c.Args.Count == 2 && pack.PropertyByName(kp.Name) is not { Scope: PropertyScope.Holders }) return false;
                     return Check(c.Args[1], pack);
+                }
+                if (c.Function == "keyed2")
+                {
+                    // B21 #89: as keyed(), with two keys and the holder fourth
+                    if (c.Args.Count < 3 || c.Args[0] is not VarRef kp2) return false;
+                    if (c.Args.Count == 3 && pack.PropertyByName(kp2.Name) is not { Scope: PropertyScope.Holders }) return false;
+                    return Check(c.Args[1], pack) && Check(c.Args[2], pack);
                 }
                 if (IsAggregate(c.Function)) return true;   // the property and filter are read per piece, whatever they name
                 if (c.Function == "runs" && c.Args.Count > 0 && c.Args[0] is TextLit id && NeedsUnit(pack.ById<FormulaDef>(id.Value)))

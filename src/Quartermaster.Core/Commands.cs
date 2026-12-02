@@ -204,7 +204,13 @@ public sealed record MarkScheduledRows(IReadOnlyList<string> RowIds, string Text
 
 /// <summary>Removes every value key below <paramref name="Turn"/> of the listed turn-keyed properties, in every ledger (B6, spec #60); a ledger
 /// left empty goes. Logs nothing; ledger history is kept.</summary>
-public sealed record DropPastTurns(IReadOnlyList<string> PropertyIds, int Turn) : GameCommand;
+public sealed record DropPastTurns(IReadOnlyList<string> PropertyIds, int Turn) : GameCommand
+{
+    /// <summary>B21 #89: per listed property (same order), which part of its value key is the turn: 0 the whole key, 1 or 2 the first or
+    /// second part of a key of two parts. Null (omitted from JSON) for a command without such a property: every key is a turn.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? Parts { get; init; }
+}
 
 /// <summary>
 /// B7 #53: stores a side's sealed answer on its pending run (<see cref="PendingRun.SealedAnswer"/>; the run stays open until the group is

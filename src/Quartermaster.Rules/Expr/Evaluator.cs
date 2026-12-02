@@ -68,6 +68,8 @@ public interface IEvalContext
     double Distance(string a, string b) => throw new EvalError("distance() is not available here");
     /// <summary>The value of a keyed property for one key; <paramref name="holder"/> names the holder when the call has a third argument.</summary>
     double Keyed(string property, Value key, string? holder) => throw new EvalError("keyed() is not available here");
+    /// <summary>B21 #89: the value of a property whose key has two parts, for one pair of keys.</summary>
+    double Keyed2(string property, Value key1, Value key2, string? holder) => throw new EvalError("keyed2() is not available here");
     // B7: visibility
     /// <summary>The name of the side answering the run (an ask or sealed run); empty elsewhere.</summary>
     Value AskSide() => Value.Of("");
@@ -208,7 +210,7 @@ public static class Evaluator
         "sum", "countof", "maxof", "minof", "hexsum", "hexcount", "hexmax", "hexmin",
         "attachedsum", "attachedcount", "attachedmax", "attachedmin",
         // B6: places and keyed values
-        "hex", "distance", "keyed",
+        "hex", "distance", "keyed", "keyed2",
         // B7: visibility
         "askside",
         // B16: text from parts, pairs of dice
@@ -400,6 +402,14 @@ public static class Evaluator
                     holder = ExprFacts.KeyedHolder(a[2]) ?? throw new EvalError("keyed() needs a holder name", a[2]);
                 }
                 return Num(ctx.Keyed(kp.Name, Eval(a[1], ctx), holder), c);
+            }
+            case "keyed2":
+            {
+                // B21 #89: keyed2(Property, key1, key2[, Holder])
+                if (a[0] is not VarRef kp) throw new EvalError("keyed2() needs a property name", a[0]);
+                string? holder = null;
+                if (a.Count > 3) holder = ExprFacts.KeyedHolder(a[3]) ?? throw new EvalError("keyed2() needs a holder name", a[3]);
+                return Num(ctx.Keyed2(kp.Name, Eval(a[1], ctx), Eval(a[2], ctx), holder), c);
             }
             // B7: visibility
             case "askside": return ctx.AskSide();

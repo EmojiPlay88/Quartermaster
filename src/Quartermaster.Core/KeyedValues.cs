@@ -45,9 +45,55 @@ public static class KeyedValues
     /// </summary>
     public static string NormaliseKey(RulesPack pack, ModuleModel? model, PropertyDef p, Value key)
     {
+        var (kind, tableId) = KeyedFacts.Parse(p.KeyedBy);
+        if (kind == KeyKind.Pair) throw new EvalError($"{p.Name} has a key of two parts");
+        return NormalisePart(pack, model, p, kind, tableId, key);
+    }
+
+    /// <summary>B21 #89: the character joining the two normalised parts of a stored key of two parts (U+001F, the unit separator).</summary>
+    public const string PairSeparator = "\u001F";
+
+    /// <summary>
+    /// B21 #89: the stored key of a property whose key has two parts: each part normalised by its kind (as <see cref="NormaliseKey"/>), joined
+    /// by <see cref="PairSeparator"/>. Errors are prefixed <c>first key: </c> / <c>second key: </c>; a one-part property:
+    /// <c>{P} does not have a key of two parts</c>.
+    /// </summary>
+    public static string NormaliseKeys(RulesPack pack, ModuleModel? model, PropertyDef p, Value key1, Value key2)
+    {
+        var parts = KeyedFacts.Parts(p.KeyedBy);
+        if (parts.Count != 2) throw new EvalError($"{p.Name} does not have a key of two parts");
+        string a, b;
+        try { a = NormalisePart(pack, model, p, parts[0].Kind, parts[0].TableId, key1); }
+        catch (EvalError ex) { throw new EvalError("first key: " + ex.Message); }
+        try { b = NormalisePart(pack, model, p, parts[1].Kind, parts[1].TableId, key2); }
+        catch (EvalError ex) { throw new EvalError("second key: " + ex.Message); }
+        return a + PairSeparator + b;
+    }
+
+    /// <summary>
+    /// B21 #89: a stored (or typed) value key normalised for <paramref name="p"/>: a one-part property as <see cref="NormaliseKey"/>; a pair split at
+    /// <see cref="PairSeparator"/>, else at its last comma (as the Ledger shows it, <c>3, Barge</c>), each part normalised.
+    /// </summary>
+    public static string NormaliseStored(RulesPack pack, ModuleModel? model, PropertyDef p, string valueKey)
+    {
+        if (!KeyedFacts.IsPair(p)) return NormaliseKey(pack, model, p, Value.Of(valueKey ?? ""));
+        var text = valueKey ?? "";
+        var at = text.IndexOf(PairSeparator, StringComparison.Ordinal);
+        int len = 1;
+        if (at < 0) { at = text.LastIndexOf(','); }
+        if (at < 0) throw new EvalError("the key needs two parts, as \"first, second\"");
+        return NormaliseKeys(pack, model, p, Value.Of(text.Substring(0, at)), Value.Of(text.Substring(at + len)));
+    }
+
+    /// <summary>B21 #89: a stored value key as people read it: the two parts of a pair joined by ", "; any other key as it is.</summary>
+    public static string ShowKey(string valueKey) =>
+        valueKey != null && valueKey.Contains(PairSeparator, StringComparison.Ordinal) ? valueKey.Replace(PairSeparator, ", ", StringComparison.Ordinal) : valueKey ?? "";
+
+    private static string NormalisePart(RulesPack pack, ModuleModel? model, PropertyDef p, KeyKind kind, string? tableId, Value key)
+    {
         var raw = (key.Kind == ValueKind.Text ? key.Text ?? "" : key.Display()).Trim();
         if (raw.Length > MaxKeyLength) throw new EvalError("the key is too long");
-        var (kind, tableId) = KeyedFacts.Parse(p.KeyedBy);
+        if (raw.Contains(PairSeparator, StringComparison.Ordinal)) throw new EvalError("the key holds a control character");
         string result;
         switch (kind)
         {
@@ -124,17 +170,32 @@ public static class KeyedValues
     {
         if (s?.Keyed == null || pack == null) return null;
         List<string>? ids = null;
+        List<int>? parts = null;
+        bool anyPair = false;
         foreach (var p in pack.Properties)
         {
-            if (p?.KeyedBy == null || KeyedFacts.Parse(p.KeyedBy).Kind != KeyKind.Turn) continue;
+            if (p?.KeyedBy == null) continue;
+            int part;
+            if (KeyedFacts.Parse(p.KeyedBy).Kind == KeyKind.Turn) part = 0;
+            else if (KeyedFacts.IsPair(p) && KeyedFacts.Parts(p.KeyedBy) is var pp && pp.Count == 2 && pp.Any(x => x.Kind == KeyKind.Turn))
+                part = pp[0].Kind == KeyKind.Turn ? 1 : 2;   // B21 #89: the turn part of a key of two parts
+            else continue;
+            int? TurnPart(string k)
+            {
+                if (part == 0) return TurnOf(k);
+                var bits = k.Split(PairSeparator);
+                return bits.Length == 2 ? TurnOf(bits[part - 1]) : null;
+            }
             foreach (var props in s.Keyed.Values)
-                if (props != null && props.TryGetValue(p.Id, out var values) && values != null && values.Keys.Any(k => TurnOf(k) is { } t && t < turn))
+                if (props != null && props.TryGetValue(p.Id, out var values) && values != null && values.Keys.Any(k => TurnPart(k) is { } t && t < turn))
                 {
                     (ids ??= new()).Add(p.Id);
+                    (parts ??= new()).Add(part);
+                    anyPair |= part != 0;
                     break;
                 }
         }
-        return ids == null ? null : new DropPastTurns(ids, turn);
+        return ids == null ? null : new DropPastTurns(ids, turn) { Parts = anyPair ? parts : null };
     }
 
     /// <summary>The turn number of a stored turn key; null for a key that is not one.</summary>
@@ -150,13 +211,16 @@ public static class KeyedValues
     /// <see cref="EvalError.HiddenData"/>.
     /// </summary>
     internal static double Read(GameState s, RulesPack pack, ModuleModel? model, PieceInstance? piece, string property, Value key, string? holder,
-        Lazy<Func<PieceInstance, string?>>? sides)
+        Lazy<Func<PieceInstance, string?>>? sides, Value? key2 = null)
     {
-        PieceFilter.RefuseInStartingValue("keyed");   // a seed never reads another side's or a later state's values
+        var fn = key2 == null ? "keyed" : "keyed2";   // B21 #89: keyed2() reads a key of two parts
+        PieceFilter.RefuseInStartingValue(fn);   // a seed never reads another side's or a later state's values
         var name = (property ?? "").Trim();
-        if (name.Length == 0) throw new EvalError("keyed() needs a property name");
+        if (name.Length == 0) throw new EvalError($"{fn}() needs a property name");
         var def = pack.PropertyByName(name) ?? throw new EvalError($"Unknown property '{name}'");
         if (!KeyedFacts.IsKeyed(def)) throw new EvalError($"{def.Name} is not keyed");
+        if (key2 == null && KeyedFacts.IsPair(def)) throw new EvalError($"keyed(): {def.Name} has a key of two parts; read it with keyed2()");
+        if (key2 != null && !KeyedFacts.IsPair(def)) throw new EvalError($"keyed2(): {def.Name} does not have a key of two parts");
         string? holderId = null;
         if (holder != null)
         {
@@ -166,15 +230,15 @@ public static class KeyedValues
         }
         else if (def.Scope == PropertyScope.Pieces || (def.Scope == PropertyScope.Both && piece != null))
         {
-            if (piece == null) throw new EvalError("keyed() needs a unit");
+            if (piece == null) throw new EvalError($"{fn}() needs a unit");
         }
         else holderId = HolderDef.GlobalId;
         if (holderId != null) FormulaRunner.EnsureKept(pack, holderId, def);
         var ledgerKey = holderId != null ? LedgerKey.Holder(holderId) : LedgerKey.Piece(piece!.Id);
 
         string valueKey;
-        try { valueKey = NormaliseKey(pack, model, def, key); }
-        catch (EvalError ex) { throw new EvalError("keyed(): " + ex.Message); }
+        try { valueKey = key2 is { } k2 ? NormaliseKeys(pack, model, def, key, k2) : NormaliseKey(pack, model, def, key); }
+        catch (EvalError ex) { throw new EvalError($"{fn}(): " + ex.Message); }
         if (s.IsPlayerView && HiddenInView(s, pack, def, holderId, holderId == null ? piece : null, sides))
             throw new EvalError(HiddenText) { HiddenData = true };
         return GetOrDefault(s, ledgerKey, def, valueKey);

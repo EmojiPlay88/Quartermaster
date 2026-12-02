@@ -390,6 +390,8 @@ public static class PieceFilter
         public double Distance(string a, string b) => startingValue ? throw NotInStartingValue("distance") : KeyedValues.Distance(filters.Model, p, a, b);
         public double Keyed(string property, Value key, string? holder) =>
             startingValue ? throw NotInStartingValue("keyed") : KeyedValues.Read(s, pack, filters.Model, p, property, key, holder, sides);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) =>
+            startingValue ? throw NotInStartingValue("keyed2") : KeyedValues.Read(s, pack, filters.Model, p, property, key1, holder, sides, key2);
     }
 
     /// <summary>
@@ -439,5 +441,6 @@ public static class PieceFilter
         public Value Hex() => KeyedValues.Hex(null, model);
         public double Distance(string a, string b) => KeyedValues.Distance(model, null, a, b);
         public double Keyed(string property, Value key, string? holder) => KeyedValues.Read(s, pack, model, null, property, key, holder, null);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) => KeyedValues.Read(s, pack, model, null, property, key1, holder, null, key2);
     }
 }
