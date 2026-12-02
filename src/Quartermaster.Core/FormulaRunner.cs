@@ -373,6 +373,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 foreach (var v in Parser.Variables(Parse(formula, src)))
                     if (v != b.Variable && !names.Contains(v)) names.Add(v);
             }
+            // B16 #80: a binding reading another's pick: that pick is asked
+            if (FormulaVariables.SharedPickSource(b) is { } pick && pick != b.Variable && !names.Contains(pick)) names.Add(pick);
         }
 
         // The precondition runs before the text's variables are resolved and never rolls; unknown (an input not filled) waits.
@@ -1103,7 +1105,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             try
             {
                 var b = formula.Bindings.FirstOrDefault(x => x.Variable == name);
-                var auto = b is { Kind: not (BindingKind.Input or BindingKind.Piece) } && !HolderChoices.IsPicker(b);   // a pick is always asked
+                var auto = b != null && b.Kind != BindingKind.Input && !FormulaVariables.PicksPiece(b) && !HolderChoices.IsPicker(b);   // a pick is always asked
                 try
                 {
                     var use = b == null || string.IsNullOrWhiteSpace(b.When) || r.ForceWhen?.Contains(name) == true ? true : Condition(Parse(formula, b.When));
@@ -1133,7 +1135,9 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         private VariableState Bind(VariableBinding b)
         {
             var name = b.Variable;
-            var auto = b.Kind is not (BindingKind.Input or BindingKind.Piece) && !HolderChoices.IsPicker(b);
+            var auto = b.Kind != BindingKind.Input && !FormulaVariables.PicksPiece(b) && !HolderChoices.IsPicker(b);
+            // B16 #80: a binding reading another's pick is always read from that pick (never typed, never an override)
+            if (FormulaVariables.SharedPickSource(b) != null) return SharedPick(b);
             // B9 #13b: a holder picker's value is always read from its pick (never an override, never filled automatically)
             if (HolderChoices.IsPicker(b)) return PickedHolder(b);
             // B9 #55: a draw is always made by the engine (never typed, never an override, also with physical dice)
@@ -1282,6 +1286,28 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
 
         /// <summary>
+        /// B16 #80: a Piece binding reading another Piece binding's pick ("same pick as"): skipped when that binding is skipped, waiting when it
+        /// waits, missing ("Waiting for {source}") until it is picked; then its own property of the picked counter, hidden on a player view
+        /// exactly as a direct pick of that property. Filled automatically.
+        /// </summary>
+        private VariableState SharedPick(VariableBinding b)
+        {
+            var source = SharedSource(b);
+            var st = Resolve(source.Variable);
+            if (st.Skipped) return new(b.Variable, null, true, false, null, Skipped: true);
+            if (st.Waiting) throw new Waits();
+            return PickedPiece(b) with { Auto = true };
+        }
+
+        /// <summary>B16 #80: the picking Piece binding a "same pick as" names; an error when there is none (an old pack edited by hand).</summary>
+        private VariableBinding SharedSource(VariableBinding b)
+        {
+            var name = FormulaVariables.SharedPickSource(b)!;
+            return formula.Bindings.FirstOrDefault(x => x != null && x.Variable == name && FormulaVariables.PicksPiece(x))
+                ?? throw new EvalError($"{b.Variable} reads the pick of {name}, which is not a Piece binding that picks");
+        }
+
+        /// <summary>
         /// The piece a Piece binding's typed label picks among the candidates of <see cref="RunRequest.PickSides"/> (the run piece's hex first;
         /// "same hex" only that hex), with its name as the requester sees it; throws <see cref="Missing"/> when it cannot be picked yet.
         /// </summary>
@@ -1289,6 +1315,13 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         {
             // Once per variable per run: a Piece binding and the Piece outputs acting on it share one pick (one viewer state on the host).
             if (_picks.TryGetValue(b.Variable, out var known)) return known;
+            if (FormulaVariables.SharedPickSource(b) != null)
+            {
+                // B16 #80: the source's one pick (its typed label, its list); never a label typed for this binding
+                var source = SharedSource(b);
+                try { return Pick(source); }
+                catch (Missing) { throw new Missing($"Waiting for {source.Variable}"); }
+            }
             return _picks[b.Variable] = PickOnce(b);
         }
 

@@ -151,7 +151,7 @@ public sealed class MenuBatchModel : IBatchRows
     public bool IsAllRowsColumn(string variable) => IsTypedColumn(Binding(variable));
 
     /// <summary>An Input, a Piece binding or a holder picker: the cell is what the player types or picks.</summary>
-    private static bool IsTypedColumn(VariableBinding? b) => b is { Kind: BindingKind.Input or BindingKind.Piece } || HolderChoices.IsPicker(b);
+    private static bool IsTypedColumn(VariableBinding? b) => b is { Kind: BindingKind.Input } || FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b);
 
     /// <summary>The All rows line: its Input and Piece cells (the others blank).</summary>
     public BatchRowView AllRows
@@ -388,7 +388,7 @@ public sealed class MenuBatchModel : IBatchRows
         if (!Equals(_choicesKey, key)) { _choices.Clear(); _choicesKey = key; _shown = null; }
         if (_choices.TryGetValue((variable, piece), out var cached)) return cached;
         IReadOnlyList<string>? list;
-        if (b.Kind == BindingKind.Piece)
+        if (FormulaVariables.PicksPiece(b))
             list = Quartermaster.Core.PieceChoices.For(st, pack, s.Model, b, sides, piece).Select(c => c.Label).ToList();
         else if (HolderChoices.IsPicker(b))
             list = HolderChoices.For(st, pack, b, sides).Select(c => c.Label).ToList();   // B9 #13b: the seat's own dumps (every row alike)
@@ -404,7 +404,7 @@ public sealed class MenuBatchModel : IBatchRows
     }
 
     public bool IsChoiceColumn(string variable) =>
-        Binding(variable) is { } b && (b.Kind == BindingKind.Piece || HolderChoices.IsPicker(b) || ChoicesFor(variable, -1) is { Count: > 0 });
+        Binding(variable) is { } b && (FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b) || ChoicesFor(variable, -1) is { Count: > 0 });
 
     // ---- actions ----
 

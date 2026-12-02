@@ -1291,6 +1291,7 @@ public static class RulesValidator
             CheckHolderChoices(pack, b, Err, Warn);
             if (!string.IsNullOrWhiteSpace(b.DrawCount) && b.Kind != BindingKind.Draw) Err($"variable \"{b.Variable}\" has a draw count but is not a Draw binding");
             CheckWeightExpr(pack, b, Err, Warn);
+            CheckSamePick(f, b, Err);
             if (b.Kind == BindingKind.Draw)
             {
                 string dv = $"variable \"{b.Variable}\"";
@@ -1515,6 +1516,22 @@ public static class RulesValidator
                 if (b.DiceSides is not { } s || s < 2) err($"{v} needs dice with at least 2 sides");
                 break;
         }
+    }
+
+    /// <summary>B16 #80: "same pick as": Piece only; it names another Piece binding of the formula that picks itself; the reader has no
+    /// piece filter or "same hex" of its own (its source's are used).</summary>
+    private static void CheckSamePick(FormulaDef f, VariableBinding b, Action<string> err)
+    {
+        if (string.IsNullOrWhiteSpace(b.SamePickAs)) return;
+        string v = $"variable \"{b.Variable}\"";
+        if (b.Kind != BindingKind.Piece) { err($"{v} has \"same pick as\" but is not a Piece binding"); return; }
+        var name = b.SamePickAs!.Trim();
+        if (name == b.Variable) { err($"{v} reads its own pick"); return; }
+        var src = f.Bindings.FirstOrDefault(x => x != null && x.Variable == name);
+        if (src is not { Kind: BindingKind.Piece }) err($"{v} reads the pick of \"{name}\", which is not a Piece binding of this formula");
+        else if (!FormulaVariables.PicksPiece(src)) err($"{v} reads the pick of \"{name}\", which reads another pick itself");
+        if (!string.IsNullOrWhiteSpace(b.PieceFilter)) err($"{v} reads the pick of \"{name}\"; its own piece filter is not used, remove it");
+        if (b.SameHex) err($"{v} reads the pick of \"{name}\"; its own \"same hex\" is not used, clear it");
     }
 
     /// <summary>B16 #83: a Draw binding's weight expression: Draw only, not with a weight property; it parses, names known properties and

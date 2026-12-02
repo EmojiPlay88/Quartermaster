@@ -28,7 +28,7 @@ public static class MissingInputs
         if (guards.Count == 0) return req;
         HashSet<string>? force = null;
         foreach (var b in f.Bindings)
-            if ((b is { Kind: BindingKind.Input or BindingKind.Piece } || HolderChoices.IsPicker(b)) && b.Variable is { } v && !hidden.Contains(v) && guards.Contains(v))
+            if ((b is { Kind: BindingKind.Input } || FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b)) && b.Variable is { } v && !hidden.Contains(v) && guards.Contains(v))
                 (force ??= new HashSet<string>(StringComparer.Ordinal)).Add(v);
         return req with { IgnorePrecondition = guards.Contains(FormulaMasking.PreconditionGuard), ForceWhen = force };
     }
@@ -49,11 +49,11 @@ public static class MissingInputs
         try
         {
             if (s.Game is not { } game || s.Runner is not { } runner || s.Rules?.ById<FormulaDef>(run.FormulaId) is not { } f) return false;
-            if (!f.Bindings.Any(b => b is { Kind: BindingKind.Piece })) return false;
+            if (!f.Bindings.Any(FormulaVariables.PicksPiece)) return false;
             foreach (var u in Open(s, run).Where(u => s.CanAct(u.PieceId)))
             {
                 var trace = runner.Run(game.State, Shown(s, f, u, NoText));
-                if (trace.Variables.Any(v => v.Value == null && !v.Skipped && f.Bindings.FirstOrDefault(x => x.Variable == v.Variable) is { Kind: BindingKind.Piece }))
+                if (trace.Variables.Any(v => v.Value == null && !v.Skipped && FormulaVariables.PicksPiece(f.Bindings.FirstOrDefault(x => x.Variable == v.Variable))))
                     return true;
             }
         }

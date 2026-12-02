@@ -114,6 +114,8 @@ The formula dialog has a **Several runs…** button (tooltip `Open a batch grid 
 
 A **Piece** variable shows as a list of the counters you can see. The counters in the same hex as the counter the formula runs on are listed first, then the rest, each part sorted by name. A variable marked **Same hex** lists only the other counters in that hex. A masked enemy counter shows as `Unknown piece`. See [Reading another counter](Formula-Reference#where-names-get-their-values).
 
+A Piece variable with **Same pick as** has no list: it reads its own value of the counter picked in the other box, so its box is read-only (`Waiting for Target` until that pick is made). In a batch grid it is not a column you fill.
+
 ## Choosing a holder
 
 A Holder binding with **Holder choices** shows as a drop-down of holder names, such as `Ford Dump`, `Mill Dump`, `North Depot`. It lists only the holders you may act on now (no owner, or owned by a side you hold or an ally of one), in the order the pack lists them. The box is always asked: Fully automatic stops for it, and the working line names the holder, `Stores of Ford Dump`. With none to offer, the status line says `No holder to choose`. In a batch grid the column is a list too, and the **All rows** line fills it. See [Choosing a holder when the formula runs](Making-a-Rules-Pack#choosing-a-holder-when-the-formula-runs).

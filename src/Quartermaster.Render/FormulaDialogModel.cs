@@ -278,7 +278,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
     /// value read from it.</summary>
     private bool IsPick(string v) => Binding(v) is { } b && IsPickBinding(b);
 
-    private static bool IsPickBinding(VariableBinding b) => b.Kind == BindingKind.Piece || HolderChoices.IsPicker(b);
+    private static bool IsPickBinding(VariableBinding b) => FormulaVariables.PicksPiece(b) || HolderChoices.IsPicker(b);
 
     /// <summary>Bindings whose box text is what the player typed or picked (sent to the host, never an override): Input, Piece, holder picker.</summary>
     private static bool IsTyped(VariableBinding b) => b.Kind == BindingKind.Input || IsPickBinding(b);
@@ -596,7 +596,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         if (_choices != null && _labelsKey == key) return _choices;
         var choices = new Dictionary<string, IReadOnlyList<PieceChoice>>(StringComparer.Ordinal);
         foreach (var b in formula.Bindings)
-            if (b is { Kind: BindingKind.Piece, Variable: not null })
+            if (b is { Variable: not null } && FormulaVariables.PicksPiece(b))
                 choices[b.Variable] = PieceCandidates.For(_state, runner.Pack, runner.Model, b, PickSides, pieceId);   // the run piece's hex first
             else if (b is { Variable: not null } && HolderChoices.IsPicker(b))
                 // B9 #13b: a holder picker reuses PieceChoice for its labels; its PieceId holds the holder id, not a piece id
@@ -704,6 +704,9 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         if (IsUndecided(v) && !hostGuard && !IsCheckedBox(v.Variable)) return new BoxView(v.Variable, "", BoxBackground.Auto, "", false, null, null);
         if (binding?.Kind == BindingKind.Draw)
             return new BoxView(v.Variable, v.Value?.Display() ?? "", BoxBackground.Auto, "", false, v.MissingReason ?? DrawTooltip, null);
+        // B16 #80: a value of another binding's pick: read-only, never typed or overridden (the pick is made in its source's box)
+        if (FormulaVariables.SharedPickSource(binding) != null)
+            return new BoxView(v.Variable, v.Value?.Display() ?? "", BoxBackground.Auto, "", false, v.MissingReason, null);
         if (IsCheckedBox(v.Variable)) return CheckedBox(v);
         // A group's dice (B4): shown, never typed, overridden or re-rolled. A guest shows them once they are the host's.
         if (binding?.Kind == BindingKind.Roll && t.SharedRollKeys.Contains(v.Variable) && t.RollsByKey.TryGetValue(v.Variable, out var groupDice)

@@ -111,4 +111,32 @@ public sealed class B16WorkbenchTests : IDisposable
         Pick(g, 1, 1, "Piece");                        // another kind drops it
         Assert.Null(B(s, "Hits").WeightExpr);
     }
+
+    [AvaloniaFact]
+    public void Same_pick_as_column_names_another_picking_piece_binding()
+    {
+        var s = Session();
+        s.UpdateRules(p => p with { Formulas = new() { Battery() with { Bindings = Battery().Bindings.Select(b => b.Variable == "FoeCrates" ? b with { PieceFilter = "1 == 1", SameHex = true } : b).ToList() } } });
+        var tab = Formulas(s);
+        var g = tab.Bindings;
+        Assert.Equal("Same pick as", g.HeaderText(13));
+        Assert.True(g.IsCellReadOnly(1, 13));    // Draw
+        Assert.False(g.IsCellReadOnly(3, 13));   // Piece
+        Assert.Equal(FormulasTab.SamePickHint, g.CellToolTip(3, 13));
+        Assert.Equal(new[] { "", "Foe" }, g.CellItems(3, 13));
+        Pick(g, 3, 13, "Foe");
+        var b = B(s, "FoeCrates");
+        Assert.Equal("Foe", b.SamePickAs);
+        Assert.Null(b.PieceFilter);              // the source's filter and hex are used
+        Assert.False(b.SameHex);
+        Assert.Equal("Foe", g.Cell(3, 13));
+        Assert.True(g.IsCellReadOnly(3, 3));     // no filter of its own
+        Assert.True(g.IsCellReadOnly(3, 7));     // no "same hex" of its own
+        Assert.Equal(new[] { "" }, g.CellItems(2, 13));   // FoeCrates no longer picks
+        Pick(g, 3, 13, "");
+        Assert.Null(B(s, "FoeCrates").SamePickAs);
+        Pick(g, 3, 13, "Foe");
+        Pick(g, 3, 1, "Unit");                   // another kind drops it
+        Assert.Null(B(s, "FoeCrates").SamePickAs);
+    }
 }

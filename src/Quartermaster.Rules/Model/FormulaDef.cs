@@ -58,6 +58,11 @@ public sealed record VariableBinding
     /// Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WeightExpr { get; init; }
+
+    /// <summary>B16 #80: Piece only. The variable of another Piece binding of the formula whose pick this binding reads: it does not pick
+    /// itself but reads its own <see cref="Property"/> of the counter that binding picked (one pick, several values). Null = picks itself.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SamePickAs { get; init; }
 }
 
 public sealed record FormulaOutput

@@ -482,6 +482,8 @@ Run it on the Blue Barge: the Receiver list holds only the other counters in the
 
 A formula whose only link to a counter is a Same hex Piece binding is offered on counters in the counter menu, like a formula with a Unit binding.
 
+To take two values from the receiver, add a second Piece binding, `Room` of Capacity, with **Same pick as** `Receiver`: the player still picks once, and `Room` reads the Capacity of the counter picked for `Receiver` (see [Several values of one pick](Formula-Reference#where-names-get-their-values)).
+
 ### Results on the other side's counters
 
 The Northern League shells a Southern Compact unit. `Shelling` has the Input `Hits` (`0..6`) and a Piece binding `Target` of Strength, with the filter `side() == "Southern Compact"`; the one output has Target **Piece**, **Piece** `Target`, Property **Strength**, Op **Subtract**, Value `Hits`.

@@ -41,6 +41,14 @@ public static class FormulaVariables
     }
 
     /// <summary>The seeds, then every variable reachable from their bindings' <see cref="Sources"/>, in discovery order.</summary>
+    /// <summary>B16 #80: true for a Piece binding that picks a counter itself (no "same pick as"): its box is a pick box, a guest's label
+    /// for it is taken. A Piece binding reading another binding's pick is filled automatically.</summary>
+    public static bool PicksPiece(VariableBinding? b) => b is { Kind: BindingKind.Piece } && string.IsNullOrWhiteSpace(b.SamePickAs);
+
+    /// <summary>B16 #80: the variable whose pick a Piece binding reads ("same pick as", trimmed), or null when it picks itself or is no Piece binding.</summary>
+    public static string? SharedPickSource(VariableBinding? b) =>
+        b is { Kind: BindingKind.Piece } && !string.IsNullOrWhiteSpace(b.SamePickAs) ? b.SamePickAs!.Trim() : null;
+
     public static List<string> Reach(FormulaDef f, IEnumerable<string> seeds)
     {
         var names = new List<string>();
@@ -52,6 +60,7 @@ public static class FormulaVariables
             foreach (var src in Sources(b))
                 foreach (var v in VarsOf(src))
                     if (v != b.Variable && !names.Contains(v)) names.Add(v);
+            if (SharedPickSource(b) is { } pick && pick != b.Variable && !names.Contains(pick)) names.Add(pick);   // B16 #80: its pick is asked
         }
         return names;
     }

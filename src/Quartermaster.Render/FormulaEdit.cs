@@ -47,7 +47,7 @@ public static class FormulaEdit
     public static bool IsConfigured(VariableBinding b) =>
         b.Kind != BindingKind.Input || b.PieceFilter != null || b.Property != null || b.HolderId != null || b.TableId != null || b.RowExpr != null || b.ColExpr != null
         || b.Min != null || b.Max != null || b.Choices != null || b.DiceCount != null || b.DiceSides != null || b.Caption != null || b.AutoValue != null || b.AlwaysAsk || b.When != null || b.DiceCountExpr != null || b.ChoicesTable != null || b.ChoicesFilter != null
-        || b.HolderChoices != null || b.DrawCount != null || b.SameHex || b.WeightExpr != null;
+        || b.HolderChoices != null || b.DrawCount != null || b.SameHex || b.WeightExpr != null || b.SamePickAs != null;
 
     /// <summary>Bindings whose variable no longer appears in the text.</summary>
     public static IReadOnlyList<VariableBinding> Stale(FormulaDef f, IReadOnlyList<string> variables) =>
@@ -97,7 +97,7 @@ public static class FormulaEdit
     private static bool IsPool(BindingKind k) => k is BindingKind.Piece or BindingKind.Draw;
 
     /// <summary>B9: sets the kind and clears the fields that kind does not use: holder choices off Holder, the draw count and (B16) the weight
-    /// expression off Draw, "same hex" off Piece and Draw.</summary>
+    /// expression off Draw, "same hex" off Piece and Draw, (B16) "same pick as" off Piece.</summary>
     public static VariableBinding WithKind(VariableBinding b, BindingKind kind) =>
         b with
         {
@@ -105,11 +105,21 @@ public static class FormulaEdit
             HolderChoices = kind == BindingKind.Holder ? b.HolderChoices : null,
             DrawCount = kind == BindingKind.Draw ? b.DrawCount : null,
             WeightExpr = kind == BindingKind.Draw ? b.WeightExpr : null,
+            SamePickAs = kind == BindingKind.Piece ? b.SamePickAs : null,
             SameHex = IsPool(kind) && b.SameHex,
         };
 
     /// <summary>B9: a Draw binding's draw count expression; blank is null, never "".</summary>
     public static VariableBinding WithDrawCount(VariableBinding b, string? count) => b with { DrawCount = Blank(count) };
+
+    /// <summary>B16 #80: a Piece binding's "same pick as"; blank is null. Setting one clears the binding's own piece filter and "same hex"
+    /// (the source's are used).</summary>
+    public static VariableBinding WithSamePickAs(VariableBinding b, string? source) =>
+        Blank(source) is { } src ? b with { SamePickAs = src, PieceFilter = null, SameHex = false } : b with { SamePickAs = null };
+
+    /// <summary>B16 #80: the variables a Piece binding may read the pick of: the formula's other Piece bindings that pick themselves.</summary>
+    public static IReadOnlyList<string> SamePickOptions(FormulaDef f, VariableBinding b) =>
+        f.Bindings.Where(x => x != null && x.Variable != b.Variable && FormulaVariables.PicksPiece(x)).Select(x => x.Variable).ToList();
 
     /// <summary>B16 #83: a Draw binding's weight expression; blank is null, never "". Setting one clears the weight property (never both).</summary>
     public static VariableBinding WithWeightExpr(VariableBinding b, string? expr) =>
