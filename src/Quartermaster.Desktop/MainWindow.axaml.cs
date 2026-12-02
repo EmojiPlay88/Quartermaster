@@ -105,6 +105,7 @@ public partial class MainWindow : Window
             Dialogs = _dialogs, Gesture = _router.Gesture, SaveAsPicture = SaveMapAsPictureAsync,
             GameMaster = () => GameMaster, ConfirmDelete = () => SettingsStore.Current.ConfirmDelete,
             ShowFormula = (formulaId, pieceId) => { if (_session is { } s) FormulaWindows.Show(this, s, formulaId, pieceId, null); },
+            AskSealed = (formulaId, pieceId) => { if (_actions?.AskSealed(formulaId, pieceId) is { } why) SetStatus(why); },
             ShowFormulaBatch = (formulaId, pieceIds) =>
             {
                 if (_session is { } s && _actions is { } port) FormulaWindows.ShowMenuBatch(this, s, port, formulaId, pieceIds, null);

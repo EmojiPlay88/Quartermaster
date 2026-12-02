@@ -43,6 +43,8 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
     readonly WrapPanel _phaseChecks = new();
     readonly CheckBox _groupRoll = new() { Content = "Roll once for the group", Margin = new Thickness(0, 0, 0, 2) };
     readonly CheckBox _onMenu = new() { Content = "On counter menus", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    readonly CheckBox _sealedAsk = new() { Content = "Sealed question", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+    internal const string SealedAskTip = "Ask this formula from a counter's Calculate menu as a sealed question: one side of each alliance answers in secret, and the answers are applied together, in side order, once all are in. It may not roll dice, pick a counter or draw.";
     internal const string OnMenuTip = "Offer this formula under Calculate on every counter its Applies to matches, even when it binds nothing on the counter; run from a counter it reads that counter (hex(), name()...).";
     readonly FormulaPreview _preview;
     readonly Button _bNew = new() { Content = "New…", Width = 50 }, _bRename = new() { Content = "Rename…", Width = 62 }, _bDel = new() { Content = "Delete", Width = 50 };
@@ -76,6 +78,7 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
         appliesRow.Children.Add(new TextBlock { Text = "Applies to:", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
         appliesRow.Children.Add(_applies);
         appliesRow.Children.Add(BuildOnMenuBox());
+        appliesRow.Children.Add(BuildSealedAskBox());
         appliesRow.Children.Add(_appliesErr);
         var precondRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
         precondRow.Children.Add(new TextBlock { Text = "Only runs when", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Width = 100 });
@@ -167,6 +170,20 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
             if (f.OnCounterMenu != on) Commit(x => FormulaEdit.WithOnCounterMenu(x, on));
         });
         return _onMenu;
+    }
+
+    /// <summary>B22 #108: a sealed question asked on demand.</summary>
+    Control BuildSealedAskBox()
+    {
+        ToolTip.SetTip(_sealedAsk, SealedAskTip);
+        _sealedAsk.IsCheckedChanged += (_, _) => Run(() =>
+        {
+            if (_loadingUi || Current is not { } f) return;
+            FlushPending(final: false);
+            var on = _sealedAsk.IsChecked == true;
+            if (f.SealedAsk != on) Commit(x => FormulaEdit.WithSealedAsk(x, on));
+        });
+        return _sealedAsk;
     }
 
     Control BuildGroupRollBox()
@@ -388,6 +405,8 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
             _groupRoll.IsChecked = f?.GroupRoll == true;
             _onMenu.IsEnabled = on;
             _onMenu.IsChecked = f?.OnCounterMenu == true;
+            _sealedAsk.IsEnabled = on;
+            _sealedAsk.IsChecked = f?.SealedAsk == true;
             ShowRefLabel(f);
         }
         finally { _loadingUi = false; }
@@ -540,6 +559,7 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
     internal IReadOnlyList<CheckBox> PhaseChecks => _phaseChecks.Children.OfType<CheckBox>().ToList();
     internal CheckBox GroupRollCheck => _groupRoll;
     internal CheckBox OnMenuCheck => _onMenu;
+    internal CheckBox SealedAskCheck => _sealedAsk;
     internal Button NewButton => _bNew;
     internal Button RenameButton => _bRename;
     internal Button DeleteButton => _bDel;

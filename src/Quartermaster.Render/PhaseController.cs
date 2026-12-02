@@ -871,8 +871,10 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         if (WritesComputed(s.Rules, trace)) return false;   // a computed value is never stored: the whole trace is refused
         // A linked apply needs its run (and that unit) still pending: the phase may have moved on or another game been loaded.
         if (runId != null && !IsPending(runId, pieceId, trace.Formula.Id)) return false;
-        if (!s.CanActFor(pieceId, ActorSides)) return false;   // hot-seat: only the units of the sides held (or of no side)
         var ask = runId == null ? null : s.Game.State.Pending.FirstOrDefault(r => r.Id == runId)?.AskSideId;
+        // B22 #108: a sealed question's answer is stored, not applied, so its asked side answers on another side's counter too.
+        var sealedAnswer = runId != null && s.Game.State.Pending.FirstOrDefault(r => r.Id == runId) is { Seal: not null };
+        if (!sealedAnswer && !s.CanActFor(pieceId, ActorSides)) return false;   // hot-seat: only the units of the sides held (or of no side)
         if (!string.IsNullOrEmpty(ask) && ActorSides is { } held && !held.Contains(ask)) return false;   // an ask run is the asked side's (solo: anyone's)
         if (runId != null && s.Game.State.Pending.FirstOrDefault(r => r.Id == runId) is { Seal: not null } sealedRun) return SealRun(sealedRun, trace);
         var name = UnitName(pieceId);
@@ -944,6 +946,78 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         return true;
     }
 
+    // ---- B22 #108: a sealed question asked on demand ----
+
+    /// <summary>B22 #108: the trigger of a sealed question's runs.</summary>
+    public const string SealedAskTrigger = "sealed";
+    /// <summary>B22 #108: the one refusal for a question that cannot be asked (unknown, not a sealed question, a counter the asker may not
+    /// act on, or no game).</summary>
+    public const string SealedAskRefusedText = "That question cannot be asked now.";
+    /// <summary>B22 #108: the same question on the same counter is still waiting for answers.</summary>
+    public const string SealedAskOpenText = "That question is already waiting for answers.";
+    /// <summary>B22 #108: a side asked cannot see the counter (it could not answer on it).</summary>
+    public const string SealedAskUnseenText = "Every side asked must see that counter.";
+    /// <summary>B22 #108: the release found the counter gone.</summary>
+    public const string SealedCounterGoneText = "the counter is gone";
+
+    /// <summary>
+    /// B22 #108: asks <paramref name="formulaId"/> (a <see cref="FormulaDef.SealedAsk"/> formula) as a sealed question on counter
+    /// <paramref name="pieceId"/> (null: on no counter), in one action: a public line <c>{formula}: sealed question for {sides}</c> and one
+    /// <see cref="QueueRuns"/> of one ask run per alliance (<see cref="SealedAskSides"/>), trigger <see cref="SealedAskTrigger"/>, each with
+    /// <see cref="PendingRun.Seal"/> = the first run's id. Each asked side answers its run; the answers stay sealed and the last one releases
+    /// them all on the counter in side order (as a sealed start entry's). It never blocks the start entries. Host only (a guest sends
+    /// <see cref="SealedAskIntent"/>); the actor must be able to act on the counter, and the formula's phase limit applies.
+    /// </summary>
+    /// <returns>Null when asked; else the refusal.</returns>
+    public string? AskSealed(string formulaId, string? pieceId)
+    {
+        if (s.Game is not { } g || s.Rules is not { } pack || s.Runner == null || s.IsGuest || s.IsViewerCopy || s.IsReplaying) return SealedAskRefusedText;
+        if (g.State.GameOver != null) return GameOverText;
+        if (g.State.EndPending != null) return EndPendingText;
+        if (pack.ById<FormulaDef>(formulaId ?? "") is not { SealedAsk: true } f) return SealedAskRefusedText;
+        if (pieceId != null)
+        {
+            if (!g.State.Pieces.TryGetValue(pieceId, out var piece) || !s.CanActFor(pieceId, ActorSides)) return SealedAskRefusedText;
+            if (!PieceFilter.FormulasFor(pack, piece, g.State, s.Model).Any(x => x.Id == f.Id)) return SealedAskRefusedText;
+        }
+        else if (ActorSides != null && CurrentPhase() is { } ph && !Sequencer.MayAct(pack, ph, ActorSides)) return SealedAskRefusedText;
+        if (!FormulaPhases.Allowed(pack, g.State, f, out var why)) return FormulaPhases.Refusal(f, why!);
+        if ((g.State.Pending ?? new()).Any(r => r is { Trigger: SealedAskTrigger } && r.FormulaId == f.Id && r.Units?.FirstOrDefault()?.PieceId == pieceId))
+            return SealedAskOpenText;
+        var asked = SealedAskSides(pack, f);
+        if (asked.Count == 0) return SealedAskRefusedText;
+        if (pieceId != null && asked.Any(side => !new PieceAccess(g.State, pack, s.Model, SideFacts.Held(pack, new[] { side })!).CanSee(pieceId)))
+            return SealedAskUnseenText;
+        var seal = Guid.NewGuid().ToString("N");
+        // The unit's label is the formula's: another side may not know the counter's name.
+        var runs = asked.Select((side, i) => new PendingRun(i == 0 ? seal : Guid.NewGuid().ToString("N"), f.Id, f.Name, SealedAskTrigger,
+            new[] { new PendingUnit(pieceId, f.Name, null, false) }, false) { AskSideId = side, Seal = seal }).ToList();
+        using (g.BeginAction($"{f.Name}: sealed question"))
+        {
+            PublicLine($"{f.Name}: sealed question for {string.Join(", ", asked.Select(AskedName))}");
+            Exec(new QueueRuns(runs));
+        }
+        RaiseQueued(runs);
+        if (OpenAskSide(g.State) is { } next && (ActorSides == null || !ActorSides.Contains(next))) AskTurnChanged?.Invoke();
+        return null;
+    }
+
+    /// <summary>B22 #108: the sides a sealed question asks, one per alliance group (sides of one alliance answer once; a side without an
+    /// alliance alone), in pack order of the groups: the group's side listed in <see cref="FormulaDef.SealedSides"/>, else its first side.</summary>
+    public static IReadOnlyList<string> SealedAskSides(RulesPack pack, FormulaDef f)
+    {
+        var sides = pack.Sides.Where(x => x != null && !string.IsNullOrWhiteSpace(x.Id)).ToList();
+        string Group(SideDef d) => SideFacts.Alliance(d)?.ToUpperInvariant() ?? "\u0000" + d.Id;
+        var listed = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var id in f.SealedSides ?? new())
+            if (sides.FirstOrDefault(x => x.Id == id) is { } d) listed.TryAdd(Group(d), d.Id);
+        var res = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var d in sides)
+            if (seen.Add(Group(d))) res.Add(listed.GetValueOrDefault(Group(d)) ?? d.Id);
+        return res;
+    }
+
     /// <summary>A Calc line with no working stamped with no side (every viewer reads it; it holds no value).</summary>
     private void PublicLine(string text) => Exec(new AddLogLine(LogKind.Calc, text, null, SideId: null, FormulaId: LogKind.NoWorking));
 
@@ -970,12 +1044,15 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         foreach (var r in runs)
         {
             _askStamp = string.IsNullOrEmpty(r.AskSideId) ? null : r.AskSideId;   // its working follows the asked side's privacy
+            var on = r.Units?.FirstOrDefault()?.PieceId;   // B22 #108: a sealed question runs on its counter (a start entry's on none)
             try
             {
                 var f = pack.ById<FormulaDef>(r.FormulaId);
                 var trace = f == null ? null
-                    : runner.Run(g.State, new RunRequest(f.Id, null, r.SealedAnswer ?? none, none, noRolls, null, UseAutoValues: true) { AskSideId = r.AskSideId });
-                var error = trace == null ? $"formula \"{r.FormulaId}\" not found"
+                    : on != null && !g.State.Pieces.ContainsKey(on) ? null
+                    : runner.Run(g.State, new RunRequest(f.Id, on, r.SealedAnswer ?? none, none, noRolls, null, UseAutoValues: true) { AskSideId = r.AskSideId });
+                var error = f != null && trace == null ? SealedCounterGoneText
+                    : trace == null ? $"formula \"{r.FormulaId}\" not found"
                     : trace.Error ?? (trace.Result == null || WritesComputed(pack, trace) ? FormulaMasking.ErrorHiddenText : null);
                 if (error != null || trace == null) Calc($"{r.FormulaName}: {AskedName(r.AskSideId)}: {error}", formulaId: f?.Id ?? r.FormulaId, error: true);
                 else
@@ -985,7 +1062,7 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                 }
             }
             finally { _askStamp = null; }
-            Exec(new ResolveRun(r.Id, new string?[] { null }));
+            Exec(new ResolveRun(r.Id, new string?[] { on }));
         }
     }
 

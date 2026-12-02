@@ -92,6 +92,12 @@ no content from any published game. Choices the brief left open are marked "deci
   only, and a die at release could not be pinned by the answering preview); warning `asks for nothing`; `sealed side "{id}" does not
   exist`; `lists two sides of alliance "{a}"`. **Dice in sealed answers stay deferred** (documented).
 - Workbench: Formulas tab check `Sealed question` beside `On counter menu`.
+- As built: messages read `Formula "{f}": is a sealed question, but rolls dice` (the formula prefix), `sealed sides list two sides of
+  alliance "{a}"`, plus `lists sealed sides but is not a sealed question`. A no-counter question is reachable only through
+  `AskSealed(id, null)` / the intent (no formula-list entry yet). Refusals: `That question cannot be asked now.`, `That question is
+  already waiting for answers.` (same formula, same counter), `Every side asked must see that counter.`. The asked side answers on
+  another side's counter and in another side's phase (the counter and guest-write checks are skipped for a sealed run's held ask side,
+  since only Inputs are stored). Group order is pack order of the alliance groups. `sealedSides` is not edited in the Workbench yet.
 
 ## Non-goals / deferred
 

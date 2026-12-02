@@ -836,6 +836,29 @@ public static class RulesValidator
         if (pack.Sides.Count < 2) Warn($"start entry {n} is sealed, but the pack has fewer than two sides");
     }
 
+    /// <summary>B22 #108: a sealed question asked on demand: no dice, no pick, no draw (a guest's answer is stored, not run, until the release);
+    /// its sealed sides exist, one per alliance at most.</summary>
+    private static void CheckSealedAsk(RulesPack pack, FormulaDef f, Action<string> err, Action<string> warn)
+    {
+        if (!f.SealedAsk)
+        {
+            if (f.SealedSides is { Count: > 0 }) err("lists sealed sides but is not a sealed question");
+            return;
+        }
+        if (f.Bindings.Any(b => b.Kind == BindingKind.Roll) || FormulaCallsDice(f)) err("is a sealed question, but rolls dice");
+        if (f.Bindings.Any(b => b.Kind == BindingKind.Piece)) err("is a sealed question, but picks a piece");
+        if (f.Bindings.Any(b => b.Kind == BindingKind.Draw)) err("is a sealed question, but draws at random");
+        if (!f.Bindings.Any(b => b.Kind == BindingKind.Input)) warn("is a sealed question, but asks for nothing");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in f.SealedSides ?? new())
+        {
+            if (pack.Sides.FirstOrDefault(x => x != null && x.Id == id) is not { } side) { err($"sealed side \"{id}\" does not exist"); continue; }
+            var group = SideFacts.Alliance(side) ?? "\u0000" + side.Id;
+            if (!seen.Add(group))
+                err(SideFacts.Alliance(side) is { } a ? $"sealed sides list two sides of alliance \"{a}\"" : $"sealed sides list \"{id}\" twice");
+        }
+    }
+
     /// <summary>True when any expression of the formula (text, precondition, bindings, outputs) that parses calls dice().</summary>
     private static bool FormulaCallsDice(FormulaDef f) =>
         new[] { f.Text, f.Precondition }.Concat(f.Bindings.SelectMany(FormulaVariables.Sources)).Concat(FormulaVariables.OutputSources(f))
@@ -1390,6 +1413,7 @@ public static class RulesValidator
         }
         // B17 #95: an explicit menu attachment with nothing to limit it reaches every counter (markers, terrain...)
         if (f.OnCounterMenu && string.IsNullOrWhiteSpace(f.AppliesTo)) Warn("is offered on every counter's menu; give it an applies-to");
+        CheckSealedAsk(pack, f, Err, Warn);   // B22 #108
         if (!string.IsNullOrEmpty(f.RuleRefId) && pack.ById<RuleRef>(f.RuleRefId) is null)
             Err($"rule reference \"{f.RuleRefId}\" does not exist");
 

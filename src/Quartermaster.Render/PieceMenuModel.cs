@@ -43,6 +43,9 @@ public sealed class PieceMenuHooks
     /// <summary>Opens the formula dialog: (formula id, piece id).</summary>
     public Action<string, string>? ShowFormula { get; init; }
 
+    /// <summary>B22 #108: asks a sealed question on the counter: (formula id, piece id). Null greys the "(sealed question)" entries.</summary>
+    public Action<string, string>? AskSealed { get; init; }
+
     /// <summary>
     /// Opens a menu batch grid (B4): (formula id, the rows' piece ids in order). Null leaves "Calculate on selection" and "Calculate on
     /// stack" out.
@@ -142,6 +145,9 @@ public static class PieceMenuModel
             t.GetAwaiter().GetResult();
         }, enabled, reason) with { RunAsync = run };
 
+    /// <summary>B22 #108: the tail of a sealed question's entry under Calculate.</summary>
+    public const string SealedQuestionSuffix = " (sealed question)";
+
     /// <summary>"Calculate" submenu: one entry per formula that applies to the piece. Left out without a rules pack or when the viewer may not act.</summary>
     private static void AddCalculate(List<MenuEntry> menu, ModuleSession s, GameSession game, PieceInstance piece, PieceMenuHooks hooks)
     {
@@ -160,6 +166,9 @@ public static class PieceMenuModel
             var id = f.Id;
             // A formula limited to other phases is shown greyed with the reason; hook runs ignore the limit.
             var allowed = FormulaPhases.Allowed(rules, game.State, f, out var why);
+            // B22 #108: a sealed question is asked of every alliance, not run here
+            if (f.SealedAsk)
+                return MenuEntry.Item(f.Name + SealedQuestionSuffix, () => hooks.AskSealed?.Invoke(id, piece.Id), allowed && hooks.AskSealed != null, why);
             return MenuEntry.Item(f.Name, () => hooks.ShowFormula?.Invoke(id, piece.Id), allowed, why);
         }).ToList();
         menu.Add(MenuEntry.Submenu("Calculate", children));

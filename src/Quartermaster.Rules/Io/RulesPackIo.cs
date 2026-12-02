@@ -297,6 +297,7 @@ public static class RulesPackIo
             Name = f.Name ?? "",
             Text = f.Text ?? "",
             Phases = f.Phases?.Select(i => i ?? "").ToList(),
+            SealedSides = f.SealedSides is { Count: > 0 } ss ? ss.Select(i => i ?? "").ToList() : null,
             Precondition = string.IsNullOrWhiteSpace(f.Precondition) ? null : f.Precondition,
             RefusalMessage = string.IsNullOrWhiteSpace(f.RefusalMessage) ? null : f.RefusalMessage,
             Bindings = (f.Bindings ?? new()).Where(b => b != null)

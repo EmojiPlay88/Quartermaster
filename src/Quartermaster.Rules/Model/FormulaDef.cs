@@ -148,4 +148,13 @@ public sealed record FormulaDef
     /// that counter (hex(), name(), marker()...). False = the menu follows the bindings and outputs, as before. Omitted from the pack JSON when false.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OnCounterMenu { get; init; }
+    /// <summary>B22 #108: a sealed question asked on demand from a counter's menu: once per alliance (sides of one alliance answer once, a side
+    /// without one alone), the answers sealed until every one is in, then applied in side order on that counter. It may not roll dice, pick a
+    /// piece or draw. Omitted from the pack JSON when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SealedAsk { get; init; }
+    /// <summary>B22 #108: which side answers for its alliance (at most one per alliance); an alliance not listed answers through its first side
+    /// in pack order. Null = every alliance through its first side (never an empty list). Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SealedSides { get; init; }
 }

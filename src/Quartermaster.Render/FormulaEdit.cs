@@ -588,6 +588,9 @@ public static class FormulaEdit
     /// <summary>B17 #95: offered on the menus of the counters its Applies to matches, whatever it binds.</summary>
     public static FormulaDef WithOnCounterMenu(FormulaDef f, bool on) => f with { OnCounterMenu = on };
 
+    /// <summary>B22 #108: a sealed question asked on demand; turning it off also drops its sealed sides.</summary>
+    public static FormulaDef WithSealedAsk(FormulaDef f, bool on) => f with { SealedAsk = on, SealedSides = on ? f.SealedSides : null };
+
     /// <summary>Sets the output's value expression; blank is null (the formula's result), never "".</summary>
     public static FormulaDef SetOutputValue(FormulaDef f, int index, string? expr) =>
         SetOutput(f, index, o => o with { Expr = string.IsNullOrWhiteSpace(expr) ? null : expr.Trim() });

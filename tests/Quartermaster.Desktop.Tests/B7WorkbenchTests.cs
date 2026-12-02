@@ -224,4 +224,22 @@ public sealed class B7WorkbenchTests : IDisposable
         Assert.Null(Out(s).Stated);
         Assert.True(tab.Outputs.IsCellReadOnly(0, 16));
     }
+
+    // ---- B22 #108: the sealed question check ----
+
+    [AvaloniaFact]
+    public void Sealed_question_checkbox_commits()
+    {
+        var s = Session(Reveal(OutputAction.Write));
+        var tab = Formulas(s);
+        Assert.Equal("Sealed question", (string)tab.SealedAskCheck.Content!);
+        Assert.Equal(FormulasTab.SealedAskTip, ToolTip.GetTip(tab.SealedAskCheck));
+        Assert.NotEqual(true, tab.SealedAskCheck.IsChecked);
+        tab.SealedAskCheck.IsChecked = true;
+        Pump();
+        Assert.True(s.Rules!.Formulas.Single(f => f.Id == "f-rev").SealedAsk);
+        tab.SealedAskCheck.IsChecked = false;
+        Pump();
+        Assert.False(s.Rules!.Formulas.Single(f => f.Id == "f-rev").SealedAsk);
+    }
 }

@@ -22,6 +22,7 @@ namespace Quartermaster.Render;
 [JsonDerivedType(typeof(KeyedEditIntent), "keyedEdit")]
 [JsonDerivedType(typeof(ScheduleIntent), "schedule")]
 [JsonDerivedType(typeof(DismissIntent), "dismiss")]
+[JsonDerivedType(typeof(SealedAskIntent), "sealedAsk")]
 [JsonDerivedType(typeof(EndAnswerIntent), "endAnswer")]
 public abstract record GameIntent;
 
@@ -101,6 +102,10 @@ public sealed record DismissIntent([property: JsonIgnore(Condition = JsonIgnoreC
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Overdue { get; init; }
 }
+
+/// <summary>B22 #108: ask formula <paramref name="FormulaId"/> as a sealed question on counter <paramref name="PieceId"/> (omitted when
+/// null: on no counter). The host checks it for the sender (<see cref="PhaseController.AskSealed"/>).</summary>
+public sealed record SealedAskIntent(string FormulaId, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? PieceId) : GameIntent;
 
 /// <summary>B12 #114: the sender's answer to the confirm before a game end: <paramref name="End"/> true ends the game, false cancels the end
 /// (the host undoes the step that proposed it). Refused for a sender holding no side.</summary>

@@ -28,6 +28,9 @@ public sealed class MapMenuServices
     /// Null = they are left out.</summary>
     public Action<string, IReadOnlyList<string>>? ShowFormulaBatch { get; init; }
 
+    /// <summary>B22 #108: asks a sealed question on a counter (formula id, piece id). Null greys the entries.</summary>
+    public Action<string, string>? AskSealed { get; init; }
+
     /// <summary>Show in Ledger for the counters (WinForms MainForm.ShowInLedger through MapWindow.Host). Null = the counter menu leaves the
     /// entry out (as a WinForms map window without a main window).</summary>
     public Action<IReadOnlyList<string>>? ShowInLedger { get; init; }
@@ -80,6 +83,7 @@ public static class MapContextMenu
                 : Task.FromResult(false),
             EditSheet = (action, pieceId) => view.RunMenuCommand(() => EditSheetAsync(view, action, pieceId)),
             ShowFormula = services?.ShowFormula,
+            AskSealed = services?.AskSealed,
             ShowFormulaBatch = services?.ShowFormulaBatch,
             ShowInLedger = services?.ShowInLedger,
         };

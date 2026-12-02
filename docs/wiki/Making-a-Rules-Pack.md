@@ -784,6 +784,12 @@ When the phase starts, one run is queued for every side of the pack, in pack ord
 
 A sealed row asks every side, so leave **Asks side** empty. Its formula may not roll dice or pick a piece. Online, another side's player who presses Next Phase while a side's answer is still open is told `{Side} is playing {phase}; wait for your phase.`
 
+### Sealed questions from a counter
+
+A sealed question is asked when a player chooses to, from a counter, instead of when a phase starts. Tick **Sealed question** on the formula (beside **On counter menus**); its counters then show `{formula} (sealed question)` under **Calculate**. Choosing it logs `{formula}: sealed question for Red, Blue` and queues one run per **alliance**: sides of one alliance answer once (through the side listed in the pack's `sealedSides`, else the alliance's first side in pack order), a side without an alliance answers alone. Each asked side answers its run like a sealed start entry, even on another side's counter and in another side's phase; the answers stay sealed until all are in, and the last one applies them all on that counter in side order. The same question on the same counter can be open only once at a time (`That question is already waiting for answers.`), but several different questions may be open together; it never holds back the phase's start entries. Leaving the phase with answers missing discards them, as for a sealed start entry. Only a player who may act on the counter may ask, and every side asked must see the counter (`Every side asked must see that counter.`). Online, a guest's question is checked by the host.
+
+A sealed question may not roll dice, pick a counter or draw at random (dice in a sealed question are not supported yet).
+
 ### When the game ends
 
 When the game is over (the last turn was played, or a victory condition was met), every player sees everything: other sides' values, holders, logs and sealed answers. Nobody gains a right to act on another side's counters. If the host undoes out of the game over, the hiding rules apply again; what a player has already seen stays seen.
@@ -796,6 +802,7 @@ Each formula message begins `Formula "{name}": ` and each phase message `Phase "
 - `output {n} has a margin but does not reveal`; `output {n} margin {problem}` (the margin expression does not parse; the problem says why); `output {n} margin must be a whole number from 0 to 1000` (a constant margin out of range).
 - `start entry {n} is sealed, so it must run once, not for each unit`; `start entry {n} is sealed, but only a phase without a side may have one`; `start entry {n} is sealed, so it asks every side; leave Asks side empty`; `end entry {n} is sealed; only a start entry can be sealed`.
 - `start entry {n} is sealed, but formula "{f}" rolls dice`; `start entry {n} is sealed, but formula "{f}" picks a piece`.
+- Sealed questions: `is a sealed question, but rolls dice`; `is a sealed question, but picks a piece`; `is a sealed question, but draws at random`; `sealed side "{id}" does not exist`; `sealed sides list two sides of alliance "{a}"`; `lists sealed sides but is not a sealed question`; warning `is a sealed question, but asks for nothing`.
 - Warnings: `start entry {n} is sealed, but formula "{f}" asks for nothing`; `start entry {n} is sealed, but the pack has fewer than two sides`.
 - Warnings (only in a pack with two or more sides): `variable "{v}": its choices filter reads values another side may not see; each player chooses from what they can see` and `variable "{v}": its piece filter reads values another side may not see; each player picks from what they can see`. A list of choices or pieces is always built from what the chooser can see, so two players can be offered different lists.
 

@@ -88,6 +88,10 @@ public interface IActionPort
     /// </summary>
     string? DismissSchedule(string rowId) => IntentExecutor.NotUnderstoodText;
 
+    /// <summary>B22 #108: asks a sealed question on a counter (<see cref="PhaseController.AskSealed"/>). Null when asked (a remote port: when
+    /// sent), else the refusal. The default refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.</summary>
+    string? AskSealed(string formulaId, string? pieceId) => IntentExecutor.NotUnderstoodText;
+
     /// <summary>
     /// B18 #109: Dismiss every overdue row of the player's due list in one action. Null when done (a remote port: when sent), else the
     /// refusal. The default (a port written before B18) refuses with <see cref="IntentExecutor.NotUnderstoodText"/>.
