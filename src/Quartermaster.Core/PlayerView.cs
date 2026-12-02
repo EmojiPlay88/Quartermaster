@@ -31,7 +31,9 @@ namespace Quartermaster.Core;
 /// cleared the same way, so <c>runs()</c> cannot count another side's runs from the view (it refuses such counts in a view anyway). B15 #84:
 /// a redacted line's formula id becomes the neutral <see cref="LogKind.NoWorking"/>, and so does a hidden roll's and a formula history
 /// entry's whose line is not shown (which also loses its rule reference), so hidden runs of different formulas look the same.</item>
-/// <item>Dice of a formula with PrivateRolls follow the line's owner; hidden rolls lose their results and read "{Side} rolled dice". A roll
+/// <item>Dice of a formula with PrivateRolls follow the line's owner; hidden rolls lose their results and their count (B19) and read
+/// "{Side} rolled dice". B19 #104: a die such a formula's "Only when" skipped is logged as "{purpose}: not rolled" with no results, so in
+/// another side's view it is redacted exactly as a rolled die (same line, same entry, same place). A roll
 /// carries the id of its formula (B7 #74d): it is private exactly when that formula is, whatever its current name, and an id the pack no
 /// longer has is private; only a roll without an id (an older log) follows the formula-name prefix.</item>
 /// <item>A Turn line with a side stamp (a checklist tick or an acknowledged warning of that side's phase, B7) is kept only for a viewer
@@ -607,7 +609,9 @@ public static class PlayerView
                     var text = line < 0 ? $"{Unknown} rolled dice"
                         : outcomes[line].Outcome == Outcome.Redact ? outcomes[line].Text!
                         : $"{Label(ExplicitOwner(log[line], out var owner) ? owner : null)} rolled dice";   // line dropped
-                    result.Add(d with { Purpose = text, Results = new List<int>(), FormulaId = LogKind.NoWorking });   // B15 #84: as its line
+                    // B15 #84: as its line. B19 #104: no count either, so a rolled die and one its "Only when" skipped (logged with no
+                    // results) read the same, and a count worked out from hidden data does not show.
+                    result.Add(d with { Purpose = text, Count = 0, Results = new List<int>(), FormulaId = LogKind.NoWorking });
                 }
                 else if (!shown || NameHit(d.Purpose)) result.Add(d with { Purpose = "Dice roll", FormulaId = null });   // B15 #84: no formula named
                 else result.Add(d);

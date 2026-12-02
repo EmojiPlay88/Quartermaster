@@ -20,7 +20,7 @@ The columns are Time, Kind, Turn · Phase and Text. Double-click a row about a c
 
 The time format, and whether move, place and delete rows are shown at all, are set in [Settings](Window-Settings#dice-and-log), on the Dice & Log tab.
 
-In hot-seat and online games each player sees only what their own sides may see. A hidden roll shows as a line such as "Southern Compact rolled dice", without the numbers. A roll is hidden when the formula that rolled it has **Private rolls** ticked.
+In hot-seat and online games each player sees only what their own sides may see. A hidden roll shows as a line such as "Southern Compact rolled dice", without the numbers. A roll is hidden when the formula that rolled it has **Private rolls** ticked. Such a formula's dice that an **Only when** condition skipped are logged too, as `{formula}: {roll}: not rolled` for the players who see the roll, and as the same "Southern Compact rolled dice" line for everyone else, so the other side cannot tell from the log which way the condition fell. A hidden roll shows neither its numbers nor how many dice were rolled.
 
 A checklist line (`Done: ...`) and an acknowledged warning belong to the side whose phase it is: only a player holding that side or an ally of it sees them, and the item text is shown as that player read it (a link to another side's item stays as written). Older lines in a saved game keep the text they were saved with. A reveal line such as `SC 3 Barge: Strength between 4 and 6` is public to everyone who can see the counter; a line about a counter you cannot see is not shown. A sealed answer shows as `{Side} has answered {formula} (sealed)` and nothing more until every side has answered. When the game is over, every player sees every line.
 

@@ -56,6 +56,11 @@ public sealed record DrawPreview(string Variable, IReadOnlyList<(string PieceId,
 /// <param name="Margin">The width of the revealed range, 0 to 1000; 0 shows the exact value.</param>
 public sealed record RevealPreview(string Subject, string PropertyId, double? Value, int Margin);
 
+/// <summary>B19 #104: a Roll binding of a formula with PrivateRolls that its "Only when" skipped: logged as a die not rolled at
+/// <paramref name="Position"/> (the number of the run's rolled dice before it), so another side's redacted view reads as if it were rolled.</summary>
+/// <param name="Count">The binding's fixed dice count; 0 when it has a count expression (never evaluated for a skipped die).</param>
+public sealed record SkippedRoll(int Position, string Purpose, int Count, int Sides);
+
 public sealed record FormulaTrace(FormulaDef Formula, IReadOnlyList<VariableState> Variables, Value? Result, string Working,
     IReadOnlyList<OutputPreview> Outputs, string? Error, IReadOnlyList<DiceEntry> Rolls,
     IReadOnlyDictionary<string, IReadOnlyList<int>> RollsByKey, string? PieceId = null, bool Refused = false)
@@ -97,6 +102,10 @@ public sealed record FormulaTrace(FormulaDef Formula, IReadOnlyList<VariableStat
     /// <summary>B17 #82: the working parts of the effects whose own condition was false (<c>{action} {target}: skipped</c>, output order),
     /// at the end of the acting side's working. Empty when none.</summary>
     public IReadOnlyList<string> SkippedParts { get; init; } = Array.Empty<string>();
+
+    /// <summary>B19 #104: the dice of a secret roll (the formula has PrivateRolls) that their "Only when" skipped, each at its place among
+    /// <see cref="Rolls"/>; <see cref="FormulaRunner.Commands"/> logs each as a die not rolled. Empty when none.</summary>
+    public IReadOnlyList<SkippedRoll> SkippedRolls { get; init; } = Array.Empty<SkippedRoll>();
 }
 
 /// <param name="Dice">Rolls a key's dice when no matching pin is in <paramref name="FixedRolls"/> (key, count, sides); null = the runner's
@@ -279,10 +288,11 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         var shared = new List<string>();
         var sides = new Dictionary<string, int>(StringComparer.Ordinal);
         var drawn = new Dictionary<string, IReadOnlyList<int>>(StringComparer.Ordinal);
+        var skipped = new List<SkippedRoll>();
         FormulaTrace t;
         try
         {
-            t = RunCore(s, r, formula, produced, shared, sides, drawn);
+            t = RunCore(s, r, formula, produced, shared, sides, drawn, skipped);
             if (r.PieceId != null && s.Pieces.ContainsKey(r.PieceId)) t = t with { PieceId = r.PieceId };
         }
         catch (Exception ex)
@@ -291,6 +301,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
         if (sides.Count > 0) t = t with { RollSides = new Dictionary<string, int>(sides, StringComparer.Ordinal) };
         if (drawn.Count > 0) t = t with { DrawRolls = new Dictionary<string, IReadOnlyList<int>>(drawn, StringComparer.Ordinal) };
+        if (skipped.Count > 0) t = t with { SkippedRolls = skipped.ToArray() };
         if (!s.IsPlayerView && t.Result != null && t.Error == null && SeenBy(s, formula, t.PieceId) is { } seenBy) t = t with { AggregateSeenBy = seenBy };
         return shared.Count == 0 ? t : t with { SharedRollKeys = shared.ToArray() };
     }
@@ -315,14 +326,14 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             produced == null ? new Dictionary<string, IReadOnlyList<int>>() : new Dictionary<string, IReadOnlyList<int>>(produced));
 
     private FormulaTrace RunCore(GameState s, RunRequest r, FormulaDef formula, Dictionary<string, IReadOnlyList<int>> produced, List<string> shared,
-        Dictionary<string, int> sides, Dictionary<string, IReadOnlyList<int>> drawRolls)
+        Dictionary<string, int> sides, Dictionary<string, IReadOnlyList<int>> drawRolls, List<SkippedRoll> skippedRolls)
     {
         AstExpr expr;
         try { expr = Parse(formula, formula.Text ?? ""); }
         catch (ParseError pe) { return Fail(formula, pe.Message, produced); }
 
         var piece = r.PieceId != null && s.Pieces.TryGetValue(r.PieceId, out var pi) ? pi : null;
-        var run = new RunScope(this, s, r, formula, piece, produced, shared, sides, drawRolls);
+        var run = new RunScope(this, s, r, formula, piece, produced, shared, sides, drawRolls, skippedRolls);
 
         // A Piece-target output names the Piece binding whose pick it acts on (or, B9 #55, the Draw binding whose drawn counters it acts on
         // one by one); without one it can never run.
@@ -952,7 +963,22 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
     {
         var list = new List<GameCommand>();
         if (t.Result == null || t.Error != null) return list;
-        foreach (var d in t.Rolls) list.Add(new RollDice(d.Purpose, d.Count, d.Sides, d.Results, PieceId: t.PieceId, SideId: sideId) { FormulaId = t.Formula.Id });
+        // B19 #104: a skipped die of a secret roll goes where it would have been rolled
+        var skips = t.SkippedRolls ?? Array.Empty<SkippedRoll>();
+        var si = 0;
+        void Skips(int upTo)
+        {
+            for (; si < skips.Count && skips[si].Position <= upTo; si++)
+                list.Add(new RollDice(skips[si].Purpose, skips[si].Count, skips[si].Sides, Array.Empty<int>(), PieceId: t.PieceId, SideId: sideId)
+                    { FormulaId = t.Formula.Id, Skipped = true });
+        }
+        for (var di = 0; di < t.Rolls.Count; di++)
+        {
+            Skips(di);
+            var d = t.Rolls[di];
+            list.Add(new RollDice(d.Purpose, d.Count, d.Sides, d.Results, PieceId: t.PieceId, SideId: sideId) { FormulaId = t.Formula.Id });
+        }
+        Skips(int.MaxValue);
         var own = t.Outputs.Where(o => o.Target is not (OutputTarget.Piece or OutputTarget.Placed)).ToList();
         var onPieces = t.Outputs.Where(o => o.Target == OutputTarget.Piece).ToList();
         var onPlaced = t.Outputs.Where(o => o.Target == OutputTarget.Placed).ToList();
@@ -1019,7 +1045,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
 
     /// <summary>Per-run resolution of bindings to values.</summary>
     private sealed class RunScope(FormulaRunner owner, GameState s, RunRequest r, FormulaDef formula, PieceInstance? piece, Dictionary<string, IReadOnlyList<int>> byKey,
-        List<string> sharedKeys, Dictionary<string, int> rollSides, Dictionary<string, IReadOnlyList<int>> drawRolls)
+        List<string> sharedKeys, Dictionary<string, int> rollSides, Dictionary<string, IReadOnlyList<int>> drawRolls, List<SkippedRoll> skippedRolls)
     {
         private readonly Dictionary<string, VariableState> _done = new(StringComparer.Ordinal);
         private readonly HashSet<string> _active = new(StringComparer.Ordinal);
@@ -1184,6 +1210,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 try
                 {
                     var use = b == null || string.IsNullOrWhiteSpace(b.When) || r.ForceWhen?.Contains(name) == true ? true : Condition(Parse(formula, b.When));
+                    if (use == false && b is { Kind: BindingKind.Roll }) SkipRoll(b);
                     st = use == false ? new(name, null, auto, false, null, Skipped: true)
                         : use == null ? throw new Waits()
                         : b == null ? new(name, null, false, false, "No binding for " + name) : Bind(b);
@@ -1198,6 +1225,18 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
             finally { _active.Remove(name); }
             _done[name] = st;
             return st;
+        }
+
+        /// <summary>B19 #104: records a Roll binding of a secret roll (PrivateRolls) skipped by its "Only when" at its place among the rolled
+        /// dice, unless its key is a group's shared roll (B4: the rolled die would log nothing either). Its count expression is never
+        /// evaluated (it could read the branch not taken, roll or ask): the fixed count, else 0.</summary>
+        private void SkipRoll(VariableBinding b)
+        {
+            if (!formula.PrivateRolls) return;
+            var sides = b.DiceSides ?? 6;
+            if (r.SharedRolls != null && r.SharedRolls.ContainsKey(RollGroups.GroupKey(b.Variable, sides))) return;
+            var count = string.IsNullOrWhiteSpace(b.DiceCountExpr) ? b.DiceCount ?? 1 : 0;
+            skippedRolls.Add(new SkippedRoll(_rolls.Count, $"{formula.Name}: {b.Variable}", count, sides));
         }
 
         private static bool Numeric(VariableBinding b) =>

@@ -76,7 +76,8 @@ static class LogBuilder
         var results = d.Results ?? Array.Empty<int>();
         var expr = d.Expression ?? $"{d.Count}d{d.Sides}";
         string body;
-        if (d.FaceTexts != null)
+        if (d.Skipped) body = "not rolled";   // B19 #104: a die of a secret roll its "Only when" skipped
+        else if (d.FaceTexts != null)
             body = $"{expr} = {string.Join(", ", d.FaceTexts)}";
         else
         {

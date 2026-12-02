@@ -82,6 +82,10 @@ public sealed record RollDice(string Purpose, int Count, int Sides, IReadOnlyLis
     /// or a same-named formula cannot expose them. Null for a dice-tool roll and in an older save (the name-prefix rule then applies). Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? FormulaId { get; init; }
+    /// <summary>B19 #104: a die of a secret roll that its "Only when" skipped (no results): logged as "{Purpose}: not rolled" where it would
+    /// have been rolled, so another side's view, which redacts both, reads the same whichever branch ran. Omitted when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Skipped { get; init; }
 }
 public sealed record SetNotes(string Text, DateTimeOffset? At = null, string? Who = null) : GameCommand;
 public sealed record SetTurn(int Turn, string? Phase, DateTimeOffset? At = null, string? Who = null) : GameCommand;
