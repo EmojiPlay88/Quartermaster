@@ -43,6 +43,8 @@ static class OnlineUi
 sealed class SideChoiceDialog : Window
 {
     readonly List<(CheckBox Box, string Id)> _boxes = new();
+    readonly List<(CheckBox Box, AllianceGroup Group)> _alliances = new();
+    bool _syncing;
 
     public SideChoiceDialog(string title, string prompt, IReadOnlyList<SideDef> sides, IReadOnlyCollection<string>? ticked = null, string? note = null)
     {
@@ -63,7 +65,26 @@ sealed class SideChoiceDialog : Window
             var b = new CheckBox { Content = SideChoiceModel.Label(s), IsChecked = ticks.Contains(s.Id) };
             _boxes.Add((b, s.Id));
             panel.Children.Add(b);
+            b.PropertyChanged += (_, e) => { if (e.Property == CheckBox.IsCheckedProperty) SyncAlliances(); };
         }
+        // B20 #76: one tick per alliance of two or more offered sides ticks or unticks all of them.
+        foreach (var g in SideChoiceModel.Alliances(sides))
+        {
+            var a = new CheckBox { Content = SideChoiceModel.AllianceLabel(g), Margin = new Thickness(0, 4, 0, 0) };
+            ToolTip.SetTip(a, SideChoiceModel.AllianceTip(g));
+            _alliances.Add((a, g));
+            panel.Children.Add(a);
+            a.PropertyChanged += (_, e) =>
+            {
+                if (e.Property != CheckBox.IsCheckedProperty || _syncing) return;
+                var on = a.IsChecked == true || e.OldValue is null;   // from indeterminate a click gives the rest
+                _syncing = true;
+                try { foreach (var i in g.Indexes) _boxes[i].Box.IsChecked = on; }
+                finally { _syncing = false; }
+                SyncAlliances();
+            };
+        }
+        SyncAlliances();
         if (note != null)
         {
             var n = new TextBlock { Text = note, TextWrapping = Avalonia.Media.TextWrapping.Wrap, Margin = new Thickness(3, 8, 3, 3) };
@@ -81,6 +102,25 @@ sealed class SideChoiceDialog : Window
     internal Button Ok { get; }
 
     internal IReadOnlyList<CheckBox> Boxes => _boxes.Select(b => b.Box).ToList();
+
+    /// <summary>B20 #76: the alliance ticks, in alliance order.</summary>
+    internal IReadOnlyList<CheckBox> AllianceBoxes => _alliances.Select(b => b.Box).ToList();
+
+    /// <summary>Each alliance tick shows whether all (true), none (false) or some (indeterminate) of its sides are ticked.</summary>
+    void SyncAlliances()
+    {
+        if (_syncing) return;
+        _syncing = true;
+        try
+        {
+            foreach (var (box, g) in _alliances)
+            {
+                var n = g.Indexes.Count(i => _boxes[i].Box.IsChecked == true);
+                box.IsChecked = n == 0 ? false : n == g.Indexes.Count ? true : null;
+            }
+        }
+        finally { _syncing = false; }
+    }
 
     public IReadOnlyList<string> Chosen => _boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Id).ToList();
 

@@ -52,7 +52,7 @@ The **Host a saved game** dialog asks for a **Lobby name** and a **Password**, a
 | Control | What it does |
 |---|---|
 | List | Player, Sides and Status (connected or not) of every seat |
-| **Assign sides…** | Picks the sides the selected player holds ("Sides this player holds:") |
+| **Assign sides…** | Picks the sides the selected player holds ("Sides this player holds:"); an alliance with two or more sides to offer also gets an **All of {alliance}** tick that ticks or unticks all of them (see [Allies](Playing-With-Others#allies)) |
 | **Free seat** | Frees the seat of a player who has left or holds no side |
 | **Close** | Closes the dialog |
 

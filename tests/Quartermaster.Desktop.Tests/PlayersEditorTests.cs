@@ -125,4 +125,32 @@ public sealed class PlayersEditorTests : IDisposable
         Assert.Empty(none.Result);
         Assert.Null(none.Problem);
     }
+
+    [AvaloniaFact]
+    public void Alliance_tick_gives_a_player_the_whole_alliance()
+    {
+        var pack = new RulesPack
+        {
+            Sides = new()
+            {
+                new SideDef { Id = "nf", Name = "North Foot", AllianceId = "North" },
+                new SideDef { Id = "nc", Name = "North Carts", AllianceId = "North" },
+                new SideDef { Id = "sf", Name = "South Foot", AllianceId = "South" },
+                new SideDef { Id = "sc", Name = "South Carts", AllianceId = "South" },
+            },
+        };
+        var e = Show(pack);
+        Click(e.AddButton);
+        Assert.Equal(new[] { "All of North", "All of South" }, e.AllianceBoxes[1].Select(b => b.Content));
+        Assert.Equal(true, e.AllianceBoxes[0][1].IsChecked);
+        Assert.Equal(false, e.AllianceBoxes[1][1].IsChecked);
+        e.AllianceBoxes[1][1].IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { "sf", "sc" }, e.Result[1].Sides);
+        Assert.Equal(false, e.AllianceBoxes[0][1].IsChecked);
+        Assert.Null(e.Problem);
+        e.SideBoxes[1][3].IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Null(e.AllianceBoxes[1][1].IsChecked);   // partly held shows as indeterminate
+    }
 }

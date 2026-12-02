@@ -37,6 +37,35 @@ public sealed class PlayersEditModel
     public event Action? Changed;
 
     public IReadOnlyList<SideDef> Sides => _sides;
+
+    /// <summary>B20 #76: the alliances two or more of <see cref="Sides"/> share (indexes into <see cref="Sides"/>); empty without alliances.</summary>
+    public IReadOnlyList<AllianceGroup> Alliances => _alliances ??= SideFacts.AllianceGroups(_sides);
+    private IReadOnlyList<AllianceGroup>? _alliances;
+
+    /// <summary>B20 #76: true when the row holds every side of alliance <paramref name="group"/>, false when none, null when some (or no such alliance: false).</summary>
+    public bool? AllianceHeld(PlayerRow row, int group)
+    {
+        if (group < 0 || group >= Alliances.Count) return false;
+        var held = Alliances[group].Indexes.Count(i => i < row.Held.Length && row.Held[i]);
+        return held == 0 ? false : held == Alliances[group].Indexes.Count ? true : null;
+    }
+
+    /// <summary>B20 #76: ticking an alliance gives the row every side of it, taking each from the other players (as <see cref="SetSide"/>
+    /// does); unticking takes every side of it from the row. One <see cref="Changed"/> when anything changed.</summary>
+    public void SetAlliance(PlayerRow row, int group, bool held)
+    {
+        if (group < 0 || group >= Alliances.Count) return;
+        var changed = false;
+        foreach (var i in Alliances[group].Indexes)
+        {
+            if (i >= row.Held.Length) continue;
+            if (row.Held[i] != held) { row.Held[i] = held; changed = true; }
+            if (!held) continue;
+            foreach (var other in _rows)
+                if (other != row && i < other.Held.Length && other.Held[i]) { other.Held[i] = false; changed = true; }
+        }
+        if (changed) Changed?.Invoke();
+    }
     public IReadOnlyList<PlayerRow> Rows => _rows;
 
     /// <summary>True when the pack has sides enough for more than one player.</summary>

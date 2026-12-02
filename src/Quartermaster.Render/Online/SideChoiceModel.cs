@@ -18,4 +18,13 @@ public static class SideChoiceModel
     }
 
     public static string Label(SideDef s) => string.IsNullOrEmpty(s.Name) ? s.Id : s.Name;
+
+    /// <summary>B20 #76: the alliances two or more of the offered sides share (indexes into <paramref name="sides"/>), each shown as one more tick.</summary>
+    public static IReadOnlyList<AllianceGroup> Alliances(IReadOnlyList<SideDef> sides) => SideFacts.AllianceGroups(sides);
+
+    /// <summary>B20 #76: the text of an alliance tick (also in the Players editor).</summary>
+    public static string AllianceLabel(AllianceGroup group) => $"All of {group.Name}";
+
+    /// <summary>B20 #76: the tooltip of an alliance tick.</summary>
+    public static string AllianceTip(AllianceGroup group) => $"Gives this player every side of {group.Name}; untick to take them all back.";
 }

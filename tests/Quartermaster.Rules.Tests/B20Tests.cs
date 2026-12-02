@@ -63,4 +63,27 @@ public class B20Tests
         p.Sides[0] = p.Sides[0] with { UnitFilter = "side() == \"x\"" };
         Assert.Contains("Side \"Northern League\": unit filter may not use side()", Messages(p));
     }
+
+    // ---- 76 ----
+
+    [Fact]
+    public void Alliance_groups_list_shared_alliances_in_side_order()
+    {
+        var sides = new List<SideDef>
+        {
+            new() { Id = "a", Name = "A", AllianceId = "West" },
+            new() { Id = "b", Name = "B" },
+            new() { Id = "c", Name = "C", AllianceId = " east " },
+            new() { Id = "d", Name = "D", AllianceId = "west" },
+            new() { Id = "e", Name = "E", AllianceId = "East" },
+            new() { Id = "f", Name = "F", AllianceId = "Lone" },
+        };
+        var groups = SideFacts.AllianceGroups(sides);
+        Assert.Equal(2, groups.Count);
+        Assert.Equal("West", groups[0].Name);
+        Assert.Equal(new[] { 0, 3 }, groups[0].Indexes);
+        Assert.Equal("east", groups[1].Name);
+        Assert.Equal(new[] { 2, 4 }, groups[1].Indexes);
+        Assert.Empty(SideFacts.AllianceGroups(new List<SideDef> { new() { Id = "x" } }));
+    }
 }

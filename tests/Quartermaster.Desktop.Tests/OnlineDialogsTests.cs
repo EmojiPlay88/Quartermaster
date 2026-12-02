@@ -56,6 +56,29 @@ public sealed class OnlineDialogsTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void SideChoice_alliance_tick_ticks_every_offered_side_of_it()
+    {
+        var sides = new List<SideDef>
+        {
+            new() { Id = "nf", Name = "North Foot", AllianceId = "North" },
+            new() { Id = "sf", Name = "South Foot", AllianceId = "South" },
+            new() { Id = "nc", Name = "North Carts", AllianceId = "north" },
+        };
+        var d = new SideChoiceDialog("Sides for Bob", "Sides this player holds:", sides, new[] { "nf" });
+        var tick = Assert.Single(d.AllianceBoxes);   // South has one offered side: no tick
+        Assert.Equal("All of North", tick.Content);
+        Assert.Null(tick.IsChecked);                 // partly ticked
+        tick.IsChecked = false;                       // a click from indeterminate gives the rest
+        Assert.Equal(new[] { "nf", "nc" }, d.Chosen);
+        Assert.Equal(true, tick.IsChecked);
+        tick.IsChecked = false;
+        Assert.Empty(d.Chosen);
+        d.Boxes[0].IsChecked = true;
+        d.Boxes[2].IsChecked = true;
+        Assert.Equal(true, tick.IsChecked);
+    }
+
+    [AvaloniaFact]
     public void Join_dialog_hides_password_for_open_lobby_and_refuses_empty_name()
     {
         var open = new JoinDialog(Row(false), "Bob");

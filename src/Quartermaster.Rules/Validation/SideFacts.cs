@@ -54,6 +54,23 @@ public static class SideFacts
         return a;
     }
 
+    /// <summary>
+    /// B20 #76: the alliances that two or more of <paramref name="sides"/> share (trimmed, case-insensitive, as <see cref="Held"/> compares), in
+    /// the order of their first side. <see cref="AllianceGroup.Name"/> is that first side's trimmed alliance; the indexes index <paramref name="sides"/>.
+    /// </summary>
+    public static IReadOnlyList<AllianceGroup> AllianceGroups(IReadOnlyList<SideDef>? sides)
+    {
+        var groups = new List<(string Name, List<int> Indexes)>();
+        for (var i = 0; i < (sides?.Count ?? 0); i++)
+        {
+            if (Alliance(sides![i]) is not { } a) continue;
+            var at = groups.FindIndex(g => string.Equals(g.Name, a, StringComparison.OrdinalIgnoreCase));
+            if (at < 0) groups.Add((a, new List<int> { i }));
+            else groups[at].Indexes.Add(i);
+        }
+        return groups.Where(g => g.Indexes.Count >= 2).Select(g => new AllianceGroup(g.Name, g.Indexes)).ToList();
+    }
+
     /// <summary>True when some side has an alliance.</summary>
     public static bool HasAlliances(RulesPack? pack) => pack != null && pack.Sides.Any(s => Alliance(s) != null);
 
@@ -134,3 +151,6 @@ public static class SideFacts
         return changed ? pack with { Phases = phases, Holders = holders, MapOwners = owners, Alerts = alerts, Victory = victory } : pack;
     }
 }
+
+/// <summary>B20 #76: an alliance shared by two or more sides of a list: its name and the indexes of its sides in that list.</summary>
+public sealed record AllianceGroup(string Name, IReadOnlyList<int> Indexes);
