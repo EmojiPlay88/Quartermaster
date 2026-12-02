@@ -37,7 +37,7 @@ public sealed class B19WorkbenchTests : IDisposable
         Pump();
     }
 
-    ModuleSession Session()
+    ModuleSession Session(bool twinNames = false)
     {
         var fx = PhaseFixture.Module();
         _fixtures.Add(fx);
@@ -51,7 +51,7 @@ public sealed class B19WorkbenchTests : IDisposable
             {
                 new PropertyDef { Id = "p-snags", Name = "Snags", Scope = PropertyScope.Holders, KeyedBy = "hex", Holders = new() { HolderDef.GlobalId } },
             },
-            Sides = fp.Sides,
+            Sides = twinNames ? fp.Sides.Append(new SideDef { Id = "crimson", Name = "Red", UnitFilter = "false" }).ToList() : fp.Sides,
         });
         return s;
     }
@@ -81,5 +81,18 @@ public sealed class B19WorkbenchTests : IDisposable
         Assert.Equal("Red", g.Cell(0, PropertiesTab.PlaceSideColumn));
         Pick(g, 0, PropertiesTab.PlaceSideColumn, "");
         Assert.Null(s.Rules!.Properties[0].PlaceSideId);
+    }
+
+    [AvaloniaFact]
+    public void Place_side_tells_sides_of_one_name_apart_by_id()
+    {
+        var s = Session(twinNames: true);
+        var tab = Host(new PropertiesTab(s, _dialogs));
+        var g = tab.PropertyGrid;
+        Pick(g, 0, PropertiesTab.PlaceSideColumn, "Red (crimson)");
+        Assert.Equal("crimson", s.Rules!.Properties[0].PlaceSideId);
+        Assert.Equal("Red (crimson)", g.Cell(0, PropertiesTab.PlaceSideColumn));
+        Pick(g, 0, PropertiesTab.PlaceSideColumn, "Red (red)");
+        Assert.Equal("red", s.Rules!.Properties[0].PlaceSideId);
     }
 }

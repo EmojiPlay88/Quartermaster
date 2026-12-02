@@ -170,6 +170,23 @@ public class B19AggregatePassTests(ITestOutputHelper output)
         Assert.Equal(2, AggregateVisibility.Passes);
     }
 
+    [Fact]
+    public void Shared_cache_keeps_one_viewer_per_held_set_however_many_set_objects_ask()
+    {
+        var pack = PackPlus(Variant.Full);
+        var full = State(Variant.Full);
+        var model = Model(Variant.Full);
+        var f = Formula("t", "T", $"sum(Trucks, {Q(P)})");
+        var cache = AggregateVisibility.Shared(full, pack, model);
+        var (fn, prop, filter) = Call($"sum(Trucks, {Q(P)})");
+        for (var i = 0; i < 200; i++)
+        {
+            AggregateVisibility.Hidden(full, pack, model, new HashSet<string>(North, StringComparer.Ordinal), fn, prop, filter, null, cache);
+            AggregateVisibility.SeenBy(full, pack, model, f, null);   // a new held set per side per call
+        }
+        Assert.True(cache.ViewerCount <= pack.Sides.Count + 1, $"{cache.ViewerCount} viewers");
+    }
+
     // ---- performance ----
 
     private static readonly string[] Locations = { "A1", "B1", "C1", "A2", "B2", "C2", "A3", "B3", "C3" };

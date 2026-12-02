@@ -611,7 +611,7 @@ public static class PlayerView
                         : $"{Label(ExplicitOwner(log[line], out var owner) ? owner : null)} rolled dice";   // line dropped
                     // B15 #84: as its line. B19 #104: no count either, so a rolled die and one its "Only when" skipped (logged with no
                     // results) read the same, and a count worked out from hidden data does not show.
-                    result.Add(d with { Purpose = text, Count = 0, Results = new List<int>(), FormulaId = LogKind.NoWorking });
+                    result.Add(d with { Purpose = text, Count = 0, Sides = 0, Results = new List<int>(), FormulaId = LogKind.NoWorking });
                 }
                 else if (!shown || NameHit(d.Purpose)) result.Add(d with { Purpose = "Dice roll", FormulaId = null });   // B15 #84: no formula named
                 else result.Add(d);

@@ -236,9 +236,16 @@ public sealed class PropertiesTab : UserControl
     /// <summary>B19: a side's shown name in the Place side column (its id when it has no name).</summary>
     static string SideName(SideDef side) => string.IsNullOrWhiteSpace(side.Name) ? side.Id : side.Name;
 
-    /// <summary>B19: the Place side cell: the owning side's name; a side the pack lacks shows its id; blank for none.</summary>
+    /// <summary>B19: a side as the Place side cell shows it: its name, or "name (id)" when another side has the same name.</summary>
+    static string SideLabel(RulesPack pack, SideDef side)
+    {
+        var name = SideName(side);
+        return pack.Sides.Count(x => x != null && SideName(x) == name) > 1 ? $"{name} ({side.Id})" : name;
+    }
+
+    /// <summary>B19: the Place side cell: the owning side's label (<see cref="SideLabel"/>); a side the pack lacks shows its id; blank for none.</summary>
     static string PlaceSideText(RulesPack pack, string? sideId) =>
-        string.IsNullOrWhiteSpace(sideId) ? "" : pack.Sides.FirstOrDefault(x => x != null && x.Id == sideId) is { } side ? SideName(side) : sideId;
+        string.IsNullOrWhiteSpace(sideId) ? "" : pack.Sides.FirstOrDefault(x => x != null && x.Id == sideId) is { } side ? SideLabel(pack, side) : sideId;
 
     void Rebuild()
     {
@@ -304,7 +311,7 @@ public sealed class PropertiesTab : UserControl
             _props.SetCellToolTip(i, DefaultWhenColumn, DefaultWhenTip);
             _props.SetCellError(i, DefaultWhenColumn, FormulaEdit.SyntaxProblem(props[i].DefaultWhen));
             var sideItems = new List<string> { "" };
-            sideItems.AddRange((pack?.Sides ?? new List<SideDef>()).Select(x => SideName(x)));
+            if (pack != null) sideItems.AddRange(pack.Sides.Where(x => x != null).Select(x => SideLabel(pack, x)));
             if (_props.Cell(i, PlaceSideColumn) is { Length: > 0 } shownSide && !sideItems.Contains(shownSide)) sideItems.Add(shownSide);   // a missing side shows its id
             _props.SetCellItems(i, PlaceSideColumn, sideItems);
             _props.SetCellToolTip(i, PlaceSideColumn, PlaceSideTip);
@@ -528,7 +535,8 @@ public sealed class PropertiesTab : UserControl
             {
                 var shown = text.Trim();
                 var side = shown.Length == 0 ? null
-                    : pack.Sides.FirstOrDefault(x => x != null && SideName(x) == shown)?.Id ?? shown;   // a side's name, else the id as typed
+                    : pack.Sides.FirstOrDefault(x => x != null && SideLabel(pack, x) == shown)?.Id   // a side's label (its id when names repeat)
+                      ?? pack.Sides.FirstOrDefault(x => x != null && x.Id == shown)?.Id ?? shown;   // else a side's id, else the id as typed
                 Commit(p => Edit(p, id, x => PropertyEdit.WithPlaceSide(x, side)));
                 break;
             }

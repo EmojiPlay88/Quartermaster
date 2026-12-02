@@ -76,7 +76,7 @@ static class LogBuilder
         var results = d.Results ?? Array.Empty<int>();
         var expr = d.Expression ?? $"{d.Count}d{d.Sides}";
         string body;
-        if (d.Skipped) body = "not rolled";   // B19 #104: a die of a secret roll its "Only when" skipped
+        if (d.Skipped && results.Count == 0) body = "not rolled";   // B19 #104: a die of a secret roll its "Only when" skipped
         else if (d.FaceTexts != null)
             body = $"{expr} = {string.Join(", ", d.FaceTexts)}";
         else
@@ -89,6 +89,7 @@ static class LogBuilder
                 ? $"{expr} = {detail}"
                 : $"{expr} = {detail} = {total.ToString(CultureInfo.InvariantCulture)}";
         }
+        if (d.Skipped && results.Count > 0) body += " (not used)";   // B19: drawn for the unit's group, not used by this unit
         return Make(s, LogKind.Dice, $"{d.Purpose}: {body}", d.Who, d.At, d.PieceId, sideId: d.SideId, formulaId: d.FormulaId);
     }
 

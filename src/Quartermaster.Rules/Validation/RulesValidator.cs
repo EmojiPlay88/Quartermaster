@@ -1446,6 +1446,10 @@ public static class RulesValidator
             && !new[] { f.Text }.Concat(f.Bindings.SelectMany(FormulaVariables.Sources)).Concat(FormulaVariables.OutputSources(f))
                     .Any(src => !string.IsNullOrWhiteSpace(src) && ParseProblem(src!) is null && ExprFacts.CallsFunction(Parser.Parse(src!), "dice")))
             Warn("rolls once for the group but has no dice");
+        // B19: a skipped secret die is drawn for its group only with a fixed count (its count expression is never worked out when skipped)
+        if (f.GroupRoll && f.PrivateRolls)
+            foreach (var b in f.Bindings.Where(b => b.Kind == BindingKind.Roll && !string.IsNullOrWhiteSpace(b.When) && !string.IsNullOrWhiteSpace(b.DiceCountExpr)))
+                Warn($"roll \"{b.Variable}\" has an \"Only when\" and a count expression; rolled once per group and secret, a unit that skips it cannot keep the group's die, so the number of dice lines other sides see can show which way it went");
 
         var outputNo = 0;
         var hasPlace = f.Outputs.Any(x => x.Action == OutputAction.Place);

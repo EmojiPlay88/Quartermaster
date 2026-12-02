@@ -59,7 +59,12 @@ public sealed record RevealPreview(string Subject, string PropertyId, double? Va
 /// <summary>B19 #104: a Roll binding of a formula with PrivateRolls that its "Only when" skipped: logged as a die not rolled at
 /// <paramref name="Position"/> (the number of the run's rolled dice before it), so another side's redacted view reads as if it were rolled.</summary>
 /// <param name="Count">The binding's fixed dice count; 0 when it has a count expression (never evaluated for a skipped die).</param>
-public sealed record SkippedRoll(int Position, string Purpose, int Count, int Sides);
+/// <param name="Key">The binding's variable (its group key, <see cref="RollGroups.GroupKey"/>).</param>
+/// <param name="ForGroup">A die of a formula rolled once per group (<see cref="FormulaDef.GroupRoll"/>) with a fixed count: the run draws it
+/// for its group all the same (<see cref="Results"/>), so the group logs one line for the key whichever way each unit goes.</param>
+/// <param name="Results">The dice drawn for the group (<paramref name="ForGroup"/>, once the run has a result); null otherwise.</param>
+public sealed record SkippedRoll(int Position, string Purpose, int Count, int Sides, string? Key = null, bool ForGroup = false,
+    IReadOnlyList<int>? Results = null);
 
 public sealed record FormulaTrace(FormulaDef Formula, IReadOnlyList<VariableState> Variables, Value? Result, string Working,
     IReadOnlyList<OutputPreview> Outputs, string? Error, IReadOnlyList<DiceEntry> Rolls,
@@ -301,9 +306,21 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
         if (sides.Count > 0) t = t with { RollSides = new Dictionary<string, int>(sides, StringComparer.Ordinal) };
         if (drawn.Count > 0) t = t with { DrawRolls = new Dictionary<string, IReadOnlyList<int>>(drawn, StringComparer.Ordinal) };
-        if (skipped.Count > 0) t = t with { SkippedRolls = skipped.ToArray() };
+        if (skipped.Count > 0) t = t with { SkippedRolls = skipped.Select(x => GroupDraw(x, r, t)).ToArray() };
         if (!s.IsPlayerView && t.Result != null && t.Error == null && SeenBy(s, formula, t.PieceId) is { } seenBy) t = t with { AggregateSeenBy = seenBy };
         return shared.Count == 0 ? t : t with { SharedRollKeys = shared.ToArray() };
+    }
+
+    /// <summary>B19 #104 fix: draws the dice of a skipped group die (<see cref="SkippedRoll.ForGroup"/>) once the run has a result: its pin
+    /// when it matches, else the request's dice source, else the roller (as <c>RollKey</c> would).</summary>
+    private SkippedRoll GroupDraw(SkippedRoll x, RunRequest r, FormulaTrace t)
+    {
+        if (!x.ForGroup || x.Key == null || t.Result == null || t.Error != null) return x;
+        var n = x.Count;
+        IReadOnlyList<int> dice = r.FixedRolls.TryGetValue(x.Key, out var pin) && pin != null && pin.Count == n && pin.All(d => d >= 1 && d <= x.Sides)
+            ? pin
+            : r.Dice?.Invoke(x.Key, n, x.Sides) ?? _roller(n, x.Sides);
+        return x with { Results = dice.ToArray() };
     }
 
     /// <summary>B11: <see cref="FormulaTrace.AggregateSeenBy"/> of a run on a full state, one verdict cache per run (sharing a pass's
@@ -970,7 +987,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         void Skips(int upTo)
         {
             for (; si < skips.Count && skips[si].Position <= upTo; si++)
-                list.Add(new RollDice(skips[si].Purpose, skips[si].Count, skips[si].Sides, Array.Empty<int>(), PieceId: t.PieceId, SideId: sideId)
+                list.Add(new RollDice(skips[si].Purpose, skips[si].Count, skips[si].Sides, skips[si].Results ?? Array.Empty<int>(), PieceId: t.PieceId, SideId: sideId)
                     { FormulaId = t.Formula.Id, Skipped = true });
         }
         for (var di = 0; di < t.Rolls.Count; di++)
@@ -1229,15 +1246,20 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
 
         /// <summary>B19 #104: records a Roll binding of a secret roll (PrivateRolls) skipped by its "Only when" at its place among the rolled
-        /// dice, unless its key is a group's shared roll (B4: the rolled die would log nothing either). Its count expression is never
-        /// evaluated (it could read the branch not taken, roll or ask): the fixed count, else 0.</summary>
+        /// dice, unless its group already holds dice the rolled die would have used (B4: same count, faces in range; the rolled die would log
+        /// nothing either). Its count expression is never evaluated (it could read the branch not taken, roll or ask): the fixed count, else
+        /// 0. With a fixed count in a formula rolled once per group, the die is drawn for the group all the same (<see cref="SkippedRoll.ForGroup"/>),
+        /// so later units of the group share it whichever way they go and the group logs one line per key.</summary>
         private void SkipRoll(VariableBinding b)
         {
             if (!formula.PrivateRolls) return;
             var sides = b.DiceSides ?? 6;
-            if (r.SharedRolls != null && r.SharedRolls.ContainsKey(RollGroups.GroupKey(b.Variable, sides))) return;
-            var count = string.IsNullOrWhiteSpace(b.DiceCountExpr) ? b.DiceCount ?? 1 : 0;
-            skippedRolls.Add(new SkippedRoll(_rolls.Count, $"{formula.Name}: {b.Variable}", count, sides));
+            var fixedCount = string.IsNullOrWhiteSpace(b.DiceCountExpr);
+            var count = fixedCount ? b.DiceCount ?? 1 : 0;
+            // the same match as RollKey: a group die of another count or out of range is not used, so the taken branch would roll and log
+            if (fixedCount && r.SharedRolls != null && r.SharedRolls.TryGetValue(RollGroups.GroupKey(b.Variable, sides), out var group) && group != null
+                && group.Count == count && group.All(x => x >= 1 && x <= sides)) return;
+            skippedRolls.Add(new SkippedRoll(_rolls.Count, $"{formula.Name}: {b.Variable}", count, sides, b.Variable, formula.GroupRoll && fixedCount && count > 0));
         }
 
         private static bool Numeric(VariableBinding b) =>

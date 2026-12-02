@@ -2,6 +2,7 @@ using System.Text.Json;
 using Quartermaster.Core;
 using Quartermaster.Rules;
 using Quartermaster.TestFixtures;
+using Quartermaster.Vassal;
 
 namespace Quartermaster.Core.Tests;
 
@@ -55,7 +56,7 @@ public class B19SkippedDiceTests
             Assert.Equal("Red rolled dice", d.Purpose);
             Assert.Empty(d.Results);
             Assert.Equal(0, d.Count);   // a redacted roll keeps no count either
-            Assert.Equal(6, d.Sides);
+            Assert.Equal(0, d.Sides);   // nor its sides (their order could follow the branch)
             Assert.Equal(LogKind.NoWorking, d.FormulaId);
         });
         Assert.Equal(2, skipped.Log.Count(l => l.Kind == LogKind.Dice && l.Text == "Red rolled dice"));
@@ -124,7 +125,96 @@ public class B19SkippedDiceTests
             new RunRequest("f-fog", "r1", new Dictionary<string, string>(), new Dictionary<string, string>(),
                 new Dictionary<string, IReadOnlyList<int>> { ["First"] = new[] { 1 } }));
         var s = Assert.Single(t.SkippedRolls);
-        Assert.Equal(new SkippedRoll(1, "Fog crossing: Second", 2, 6), s);
+        Assert.Equal(new SkippedRoll(1, "Fog crossing: Second", 2, 6, "Second"), s);
         Assert.Single(t.Rolls);
+    }
+
+    // ---- B19 fix round: group rolls (B4) ----
+
+    /// <summary>"Fog crossing" rolled once per group: First (1d6), Second (2d6, only when the unit's typed Go is 1).</summary>
+    private static FormulaDef GroupCrossing(string? countExpr = null) => new()
+    {
+        Id = "f-fog", Name = "Fog crossing", Text = "if(Go == 1, First + Second, First)", PrivateRolls = true, GroupRoll = true,
+        Bindings = new()
+        {
+            new VariableBinding { Variable = "Go", Kind = BindingKind.Input, Choices = new() { "0", "1" } },
+            new VariableBinding { Variable = "First", Kind = BindingKind.Roll, DiceCount = 1, DiceSides = 6 },
+            new VariableBinding { Variable = "Second", Kind = BindingKind.Roll, DiceCount = 2, DiceSides = 6, When = "Go == 1", DiceCountExpr = countExpr },
+        },
+    };
+
+    /// <summary>The Places state plus r2, a second Red counter in r1's hex (same group).</summary>
+    private static GameState TwoBarges()
+    {
+        var s = PlacesKit.State();
+        var r1 = s.Pieces["r1"];
+        s.Pieces["r2"] = PlacesKit.Unit("r2", "Red Tug", "Red", r1.MapId!, r1.Pos);
+        return s;
+    }
+
+    /// <summary>The group's two runs as a phase runs them: r1 first, r2 with the dice r1 drew for the group.</summary>
+    private static GameState Group(FormulaDef f, bool firstTakes, bool secondTakes, IReadOnlyDictionary<string, IReadOnlyList<int>>? seed = null)
+    {
+        var pack = PlacesKit.Pack(f);
+        var s = TwoBarges();
+        Assert.Equal(RollGroups.Assign(s, pack, PlacesKit.Model, new[] { "r1" })[0], RollGroups.Assign(s, pack, PlacesKit.Model, new[] { "r1", "r2" })[1]);
+        var runner = new FormulaRunner(pack, PlacesKit.Model, (n, _) => Enumerable.Repeat(3, n).ToList());
+        RunRequest Req(string piece, bool takes, IReadOnlyDictionary<string, IReadOnlyList<int>>? shared) =>
+            new(f.Id, piece, new Dictionary<string, string> { ["Go"] = takes ? "1" : "0" }, new Dictionary<string, string>(),
+                new Dictionary<string, IReadOnlyList<int>>()) { SharedRolls = shared };
+        var t1 = runner.Run(s, Req("r1", firstTakes, seed));
+        Assert.True(t1.Result != null && t1.Error == null, t1.Error);
+        var group = new Dictionary<string, IReadOnlyList<int>>(seed ?? new Dictionary<string, IReadOnlyList<int>>(), StringComparer.Ordinal);
+        foreach (var (k, d) in RollGroups.Drawn(t1)) group.TryAdd(k, d);
+        var t2 = runner.Run(s, Req("r2", secondTakes, group));
+        Assert.True(t2.Result != null && t2.Error == null, t2.Error);
+        foreach (var c in runner.Commands(t1, null, sideId: "red")) s.Apply(c);
+        foreach (var c in runner.Commands(t2, null, sideId: "red")) s.Apply(c);
+        return s;
+    }
+
+    [Fact]
+    public void Group_roll_logs_one_die_per_key_whatever_each_unit_takes()
+    {
+        var f = GroupCrossing();
+        var views = new List<(string Name, GameState Full, GameState Blue)>();
+        foreach (var (a, b) in new[] { (true, true), (true, false), (false, true), (false, false) })
+        {
+            var full = Group(f, a, b);
+            views.Add(($"{a}/{b}", full, View(full, f, Blue)));
+        }
+        foreach (var (name, full, blue) in views)
+        {
+            Assert.Equal(Json(views[0].Blue.Log), Json(blue.Log));
+            Assert.Equal(Json(views[0].Blue.DiceHistory), Json(blue.DiceHistory));
+            Assert.Equal(2, full.DiceHistory.Count);   // one First and one Second for the group
+        }
+        // the group shares the die the first unit drew while skipping it: the second unit that takes the branch adds it, no new roll
+        var st = views[2].Full;
+        Assert.Contains(st.Log, l => l.Text == "Fog crossing: Second: 2d6 = 3 + 3 = 6 (not used)");
+        Assert.DoesNotContain(st.Log, l => l.Text.Contains("not rolled"));
+    }
+
+    [Fact]
+    public void Group_die_of_another_count_is_not_shared_by_a_skipped_die()
+    {
+        // the group holds three dice under Second, the binding rolls two: a taken branch rolls its own (one line), so must a skipped one
+        var f = GroupCrossing();
+        var seed = new Dictionary<string, IReadOnlyList<int>>(StringComparer.Ordinal) { ["First"] = new[] { 4 }, ["Second"] = new[] { 1, 1, 1 } };
+        var taken = View(Group(f, true, true, seed), f, Blue);
+        foreach (var (a, b) in new[] { (true, false), (false, true), (false, false) })
+        {
+            var full = Group(f, a, b, seed);
+            Assert.Equal(Json(taken.DiceHistory), Json(View(full, f, Blue).DiceHistory));
+            Assert.Equal(2, full.DiceHistory.Count);   // each unit draws its own Second: the group's three dice do not fit
+        }
+    }
+
+    [Fact]
+    public void Group_skip_with_a_count_expression_logs_a_die_not_rolled()
+    {
+        var f = GroupCrossing(countExpr: "First");
+        var full = Group(f, false, false);
+        Assert.Contains(full.Log, l => l.Text == "Fog crossing: Second: not rolled");
     }
 }

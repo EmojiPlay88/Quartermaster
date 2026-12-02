@@ -71,4 +71,18 @@ public class B19PlaceOwnerRulesTests
         var same = Pack(Snags("red"));
         Assert.Same(same, SideFacts.MapReferences(same));
     }
+
+    [Fact]
+    public void Group_secret_roll_with_only_when_and_count_expression_warns()
+    {
+        FormulaDef F(bool group, bool secret, string? countExpr, string? when) => new()
+        {
+            Id = "f-fog", Name = "Fog crossing", Text = "Second", GroupRoll = group, PrivateRolls = secret,
+            Bindings = new() { new VariableBinding { Variable = "Second", Kind = BindingKind.Roll, DiceCount = 2, DiceSides = 6, DiceCountExpr = countExpr, When = when } },
+        };
+        const string text = "Formula \"Fog crossing\": roll \"Second\" has an \"Only when\" and a count expression; rolled once per group and secret, a unit that skips it cannot keep the group's die, so the number of dice lines other sides see can show which way it went";
+        Assert.Contains(text, Of(Pack() with { Formulas = new() { F(true, true, "1 + 1", "1 > 0") } }, RulesIssueSeverity.Warning));
+        foreach (var ok in new[] { F(true, true, null, "1 > 0"), F(false, true, "1 + 1", "1 > 0"), F(true, false, "1 + 1", "1 > 0"), F(true, true, "1 + 1", null) })
+            Assert.DoesNotContain(text, Issues(Pack() with { Formulas = new() { ok } }).Select(i => i.Message));
+    }
 }

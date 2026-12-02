@@ -117,7 +117,9 @@ public static class AggregateVisibility
         /// <summary>B19 #88: the shared pass of each (held key, filter, scope).</summary>
         private readonly Dictionary<(string Held, string? Filter, string Scope), ScopePass> _passes = new();
         private readonly Dictionary<string, Viewer> _viewers = new(StringComparer.Ordinal);
-        private readonly Dictionary<IReadOnlySet<string>, Viewer> _viewersByRef = new(ReferenceEqualityComparer.Instance);
+
+        /// <summary>Viewer entries this cache holds (tests: bounded however many set objects ask).</summary>
+        internal int ViewerCount => _viewers.Count;
         private readonly Dictionary<(string Fn, string? Property, string? Filter), bool> _static = new();
         private readonly Dictionary<PropertyDef, bool> _appliesHidden = new(ReferenceEqualityComparer.Instance);
         private (long, object?, int, object?, int, object?, int, int, object?) _fingerprint;
@@ -333,15 +335,15 @@ public static class AggregateVisibility
             return _phantoms[(text, sideName)] = unsafeResult;
         }
 
-        /// <summary>The viewer of a held set: found by the set's reference first (a held set must not change while a cache uses it), then by
-        /// its sorted ids (a copy made from the ids, so later changes to the caller's set do not reach it).</summary>
+        /// <summary>The viewer of a held set, found by its sorted ids (a copy made from the ids, so later changes to the caller's set do not
+        /// reach it). B19 fix: by contents only, not by the set object, so a shared cache living as long as its state holds one viewer per
+        /// held set however many set objects ask (a runner makes new sets per side for every run).</summary>
         private Viewer ViewerFor(IReadOnlySet<string> held)
         {
-            if (_viewersByRef.TryGetValue(held, out var byRef)) return byRef;
             var ids = held.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
             var key = string.Join("\u001f", ids);
             if (!_viewers.TryGetValue(key, out var v)) _viewers[key] = v = new Viewer(this, new HashSet<string>(ids, StringComparer.Ordinal), key);
-            return _viewersByRef[held] = v;
+            return v;
         }
 
         /// <summary>One held set's view of this state: which counters it sees, and its phantom classes.</summary>
