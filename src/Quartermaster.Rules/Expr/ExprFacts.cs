@@ -115,13 +115,48 @@ public static class ExprFacts
     public static (string? Property, string? Filter) AggregateArgs(Call c) =>
         (c.Args.Count > 0 ? (c.Args[0] as VarRef)?.Name : null, c.Args.OfType<TextLit>().FirstOrDefault()?.Value);
 
-    /// <summary>
-    /// Every aggregate call (see <see cref="IsAggregate"/>) in the expression, in text order, as (function, property, filter) from
-    /// <see cref="AggregateArgs"/>. Aggregates nested in another call's arguments are found too; a filter's text is not parsed.
-    /// </summary>
-    public static List<(string Function, string? Property, string? Filter)> AggregateReads(AstExpr e)
+    /// <summary>B21 #85: the attachment relation text of an attached* call (its second text argument: after the filter), as written; null
+    /// for every other call and for an attached* call without one.</summary>
+    public static string? AggregateRelation(Call c) =>
+        IsAttachedAggregate(c.Function) ? c.Args.OfType<TextLit>().Skip(1).FirstOrDefault()?.Value : null;
+
+    /// <summary>B21 #85: the two property names of a relation text <c>Relation = Key</c> (or <c>==</c>; names trimmed, each a bare name as a
+    /// formula writes it); null when the text is not of that form.</summary>
+    public static (string Relation, string Key)? Relation(string? text)
     {
-        var found = new List<(string, string?, string?)>();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var at = text.IndexOf('=');
+        if (at < 0) return null;
+        var left = text.Substring(0, at);
+        var right = text.Substring(at + 1);
+        if (right.StartsWith('=')) right = right.Substring(1);
+        if (left.EndsWith('!') || left.EndsWith('<') || left.EndsWith('>') || right.Contains('=')) return null;
+        left = left.Trim();
+        right = right.Trim();
+        return IsName(left) && IsName(right) ? (left, right) : null;
+
+        static bool IsName(string s) =>
+            s.Length > 0 && (char.IsAsciiLetter(s[0]) || s[0] == '_') && s.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_');
+    }
+
+    /// <summary>B21 #85: the whole-game call a relation call is: sum, countof, maxof or minof over the filter <c>(filter) and has(Relation) and
+    /// Relation == key</c> (the user's filter first, so its side() test rules a counter out before the relation is read; no filter: the
+    /// relation test alone). <paramref name="key"/> is the evaluated counter's whole-number key.</summary>
+    public static (string Function, string Filter) RelationCall(string fn, string? filter, string relation, string keyProperty, long key)
+    {
+        var whole = fn switch { "attachedcount" => "countof", "attachedmax" => "maxof", "attachedmin" => "minof", _ => "sum" };
+        var test = $"has({relation}) and {relation} == {key.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        return (whole, string.IsNullOrWhiteSpace(filter) ? test : $"({filter}) and {test}");
+    }
+
+    /// <summary>
+    /// Every aggregate call (see <see cref="IsAggregate"/>) in the expression, in text order, as (function, property, filter, relation) from
+    /// <see cref="AggregateArgs"/> and <see cref="AggregateRelation"/> (B21 #85; null without one). Aggregates nested in another call's
+    /// arguments are found too; a filter's text is not parsed.
+    /// </summary>
+    public static List<(string Function, string? Property, string? Filter, string? Relation)> AggregateReads(AstExpr e)
+    {
+        var found = new List<(string, string?, string?, string?)>();
         Walk(e);
         return found;
 
@@ -135,7 +170,7 @@ public static class ExprFacts
                     if (IsAggregate(c.Function))
                     {
                         var (property, filter) = AggregateArgs(c);
-                        found.Add((c.Function, property, filter));
+                        found.Add((c.Function, property, filter, AggregateRelation(c)));
                     }
                     foreach (var a in c.Args) Walk(a);
                     break;

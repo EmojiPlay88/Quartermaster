@@ -153,7 +153,7 @@ public static class FormulaVariables
     /// Every piece aggregate call (see <see cref="ExprFacts.AggregateReads"/>) as (function, property, filter), from the same expressions as
     /// <see cref="HolderReads(FormulaDef)"/>. Expressions that do not parse are skipped (they never run).
     /// </summary>
-    public static List<(string Function, string? Property, string? Filter)> AggregateReads(FormulaDef f) => Collect(f, ExprFacts.AggregateReads);
+    public static List<(string Function, string? Property, string? Filter, string? Relation)> AggregateReads(FormulaDef f) => Collect(f, ExprFacts.AggregateReads);
 
     /// <summary>
     /// True for a computed property whose expression reads data a viewer who does not hold every side may not see
@@ -243,7 +243,7 @@ public static class FormulaVariables
     /// Depends on the pack and <paramref name="piecesMayHide"/> alone, so the host and a guest agree.
     /// </summary>
     public static bool AggregateReadsHidden(RulesPack pack, FormulaDef f, bool piecesMayHide) =>
-        AggregateReads(f).Any(r => AggregateCallHidden(pack, r.Function, r.Property, r.Filter, piecesMayHide));
+        AggregateReads(f).Any(r => AggregateCallHidden(pack, r.Function, r.Property, r.Filter, piecesMayHide, r.Relation));
 
     /// <summary>
     /// True when one aggregate call may read data a viewer who does not hold every side cannot see (aggregates read every piece, hidden or not):
@@ -254,7 +254,21 @@ public static class FormulaVariables
     /// property, with no filter, "", or a filter over Public properties and piece facts) it is not hidden.
     /// </summary>
     public static bool AggregateCallHidden(RulesPack pack, string function, string? property, string? filter, bool piecesMayHide)
+        => AggregateCallHidden(pack, function, property, filter, piecesMayHide, null);
+
+    /// <summary>
+    /// B21 #85: <see cref="AggregateCallHidden(RulesPack, string, string?, string?, bool)"/> with an attachment relation ("Relation = Key"; null:
+    /// the plain call). A relation call is hidden when its relation does not name two piece properties (<see cref="RelationKeyHidden"/>), when
+    /// the key read on the evaluated counter is not Public, is computed from hidden data or has an applies-to that reads hidden data, and
+    /// otherwise as the whole-game call it is (<see cref="ExprFacts.RelationCall"/>, with any key: only the names matter here).
+    /// </summary>
+    public static bool AggregateCallHidden(RulesPack pack, string function, string? property, string? filter, bool piecesMayHide, string? relation)
     {
+        if (relation != null)
+        {
+            if (RelationKeyHidden(pack, function, filter, relation, out var whole)) return true;
+            return AggregateCallHidden(pack, whole.Function, property, whole.Filter, piecesMayHide, null);
+        }
         if (piecesMayHide || ExprFacts.IsCountAggregate(function)) return true;
         if (property == null || pack.PropertyByName(property) is not { } def || !PropertyFacts.IsPublic(pack, def)) return true;
         // B11 review: a computed property applies only where its applies-to matches, so the sum reveals what that applies-to read
@@ -271,7 +285,18 @@ public static class FormulaVariables
     /// <see cref="AggregateCallHidden"/>, so "today and data" stays hidden.
     /// </summary>
     public static bool AggregateCallStaticHidden(RulesPack pack, string function, string? property, string? filter)
+        => AggregateCallStaticHidden(pack, function, property, filter, null);
+
+    /// <summary>B21 #85: <see cref="AggregateCallStaticHidden(RulesPack, string, string?, string?)"/> with an attachment relation: a relation
+    /// that is not two known, unkeyed piece properties, or a key that is not Public (see <see cref="RelationKeyHidden"/>), and otherwise the
+    /// whole-game call it is.</summary>
+    public static bool AggregateCallStaticHidden(RulesPack pack, string function, string? property, string? filter, string? relation)
     {
+        if (relation != null)
+        {
+            if (RelationKeyHidden(pack, function, filter, relation, out var whole, data: true)) return true;
+            return AggregateCallStaticHidden(pack, whole.Function, property, whole.Filter, null);
+        }
         if (!ExprFacts.IsCountAggregate(function))
         {
             if (property == null || pack.PropertyByName(property) is not { } def) return true;
@@ -286,6 +311,27 @@ public static class FormulaVariables
         return ExprFacts.HolderReads(e).Count > 0 || ExprFacts.AggregateReads(e).Count > 0 || ExprFacts.KeyedReads(e).Count > 0
             || ExprFacts.LookupTables(e).Any(t => LookupHidden(pack, t))
             || Parser.Variables(e).Any(v => ComputedFromHidden(pack, pack.PropertyByName(v)));
+    }
+
+    /// <summary>B21 #85: true when a relation text does not name two known piece properties that are not keyed (Relation also not computed), or
+    /// its key property (read on the evaluated counter) is computed from hidden data, is not Public or has an applies-to that reads hidden data
+    /// (these two only without <paramref name="data"/>: for the B11 static reasons the data verdict judges the key on the counter's side);
+    /// otherwise false with <paramref name="whole"/> the whole-game call of <paramref name="function"/> and <paramref name="filter"/> (with
+    /// key 0) whose names the static rules judge.</summary>
+    public static bool RelationKeyHidden(RulesPack pack, string function, string? filter, string relation, out (string Function, string Filter) whole,
+        bool data = false)
+    {
+        whole = ("sum", "");
+        if (ExprFacts.Relation(relation) is not { } r) return true;
+        var rel = pack.PropertyByName(r.Relation);
+        var key = pack.PropertyByName(r.Key);
+        if (rel == null || key == null || rel.Scope == PropertyScope.Holders || key.Scope == PropertyScope.Holders) return true;
+        if (KeyedFacts.IsKeyed(rel) || KeyedFacts.IsKeyed(key) || PropertyFacts.IsComputed(rel)) return true;
+        if (ComputedFromHidden(pack, key)) return true;
+        // the key is read on the evaluated counter: with data (B11) its side decides; without, a key that is not Public hides the call
+        if (!data && (!PropertyFacts.IsPublic(pack, key) || PropertyFacts.AppliesToReadsHidden(pack, key))) return true;
+        whole = ExprFacts.RelationCall(function, filter, r.Relation, r.Key, 0);
+        return false;
     }
 
     /// <summary>

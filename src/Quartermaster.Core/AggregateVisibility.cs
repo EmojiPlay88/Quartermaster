@@ -47,8 +47,33 @@ public static class AggregateVisibility
     /// <param name="cache">Optional memo for one state (see <see cref="Cache"/>); a cache made for another state, pack or model is ignored.</param>
     public static bool Hidden(GameState state, RulesPack pack, ModuleModel? model, IReadOnlySet<string>? held,
         string fn, string? property, string? filter, PieceInstance? self, Cache? cache = null)
+        => Hidden(state, pack, model, held, fn, property, filter, self, cache, null);
+
+    /// <summary>
+    /// B21 #85: <see cref="Hidden(GameState, RulesPack, ModuleModel?, IReadOnlySet{string}?, string, string?, string?, PieceInstance?, Cache?)"/>
+    /// with an attachment relation ("Relation = Key"; null: the plain call). Not hidden Today
+    /// (<see cref="FormulaVariables.AggregateCallHidden(RulesPack, string, string?, string?, bool, string?)"/>): visible. Otherwise hidden when
+    /// the relation is static hidden, there is no <paramref name="self"/> or no module model, the viewer does not see <paramref name="self"/>
+    /// or its key value is hidden from it; else the verdict of the whole-game call <see cref="ExprFacts.RelationCall"/> gives for the key. The
+    /// key is read only on a counter the viewer sees and only when its value is visible to it, so the verdict leaks nothing.
+    /// </summary>
+    public static bool Hidden(GameState state, RulesPack pack, ModuleModel? model, IReadOnlySet<string>? held,
+        string fn, string? property, string? filter, PieceInstance? self, Cache? cache, string? relation)
     {
         if (held == null) return false;
+        if (relation != null)
+        {
+            try
+            {
+                if (AllHeld(pack, held) || !FormulaVariables.AggregateCallHidden(pack, fn, property, filter, PieceAccess.PiecesMayHide(pack, model, held), relation))
+                    return false;
+                if (self == null || model == null || FormulaVariables.RelationKeyHidden(pack, fn, filter, relation, out _, data: true)) return true;
+                if (cache == null || !ReferenceEquals(cache.State, state) || !ReferenceEquals(cache.Pack, pack) || !ReferenceEquals(cache.Model, model))
+                    cache = new Cache(state, pack, model);
+                return cache.RelationVerdict(held, fn, property, filter, self, relation);
+            }
+            catch (Exception) { return true; }   // fail closed
+        }
         try
         {
             if (cache == null || !ReferenceEquals(cache.State, state) || !ReferenceEquals(cache.Pack, pack) || !ReferenceEquals(cache.Model, model))
@@ -82,9 +107,9 @@ public static class AggregateVisibility
             var held = SideFacts.Held(pack, new[] { side.Id })!;
             if (AllHeld(pack, held)) continue;
             var mayHide = PieceAccess.PiecesMayHide(pack, model, held);
-            if (!reads.Any(r => FormulaVariables.AggregateCallHidden(pack, r.Function, r.Property, r.Filter, mayHide))) continue;
+            if (!reads.Any(r => FormulaVariables.AggregateCallHidden(pack, r.Function, r.Property, r.Filter, mayHide, r.Relation))) continue;
             cache ??= new Cache(full, pack, model);
-            if (reads.All(r => !Hidden(full, pack, model, held, r.Function, r.Property, r.Filter, self, cache))) (seen ??= new()).Add(side.Id);
+            if (reads.All(r => !Hidden(full, pack, model, held, r.Function, r.Property, r.Filter, self, cache, r.Relation))) (seen ??= new()).Add(side.Id);
         }
         return seen;
     }
@@ -165,6 +190,26 @@ public static class AggregateVisibility
             if (Model == null || StaticHidden(fn, property, filter)) return true;
             Refresh();
             return Decide(v, fn, property, filter, self);
+        }
+
+        /// <summary>B21 #85: the data verdict of a relation call (the caller checked Today and the relation's static reasons): hidden when the
+        /// viewer does not see <paramref name="self"/> or its key value is hidden from it (the piece value rule, and the applies-to rule for a
+        /// counter of a side not held); else the verdict of the whole-game call for the key read on <paramref name="self"/>. A key that is not
+        /// a whole number is visible (the call fails the same way for every viewer, on a value the viewer sees).</summary>
+        internal bool RelationVerdict(IReadOnlySet<string> held, string fn, string? property, string? filter, PieceInstance self, string relation)
+        {
+            var v = ViewerFor(held);
+            if (v.AllHeld) return false;
+            Refresh();
+            if (!v.Seen(self)) return true;
+            var (rel, keyDef) = PieceAggregates.RelationProperties(fn, relation, Pack);
+            var side = _filters.SideOf(self);
+            if (HiddenValues.PieceValueHidden(Pack, keyDef, side, v.Holds) || (side != null && !v.Holds(side) && AppliesHidden(keyDef))) return true;
+            long key;
+            try { key = PieceAggregates.RelationKey(State, Pack, Model, self, keyDef, _filters); }
+            catch (EvalError) { return false; }
+            var whole = ExprFacts.RelationCall(fn, filter, rel.Name, keyDef.Name, key);
+            return Verdict(held, whole.Function, property, whole.Filter, null);
         }
 
         /// <summary>True when the call is visible to this held set whatever the state: every side held, or not hidden Today (memoised).</summary>
@@ -470,6 +515,7 @@ public static class AggregateVisibility
         public Value MapName() => inner.MapName();
         public Value HolderValue(string holder, string property) => inner.HolderValue(holder, property);
         public Value Aggregate(string fn, string? property, string? filter) => inner.Aggregate(fn, property, filter);
+        public Value AggregateBy(string fn, string? property, string? filter, string relation) => inner.AggregateBy(fn, property, filter, relation);
         public Value Row() => inner.Row();
         public Value Hex() => inner.Hex();
         public double Distance(string a, string b) => inner.Distance(a, b);
@@ -514,6 +560,7 @@ public static class AggregateVisibility
         public Value MapName() => throw Unknown();
         public Value HolderValue(string holder, string property) => throw Unknown();
         public Value Aggregate(string fn, string? property, string? filter) => throw Unknown();
+        public Value AggregateBy(string fn, string? property, string? filter, string relation) => throw Unknown();
         public double Runs(string formulaId, string period) => throw Unknown();
         public Value Row() => throw Unknown();
         public Value Hex() => throw Unknown();

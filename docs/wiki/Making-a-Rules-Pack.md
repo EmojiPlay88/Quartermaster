@@ -386,6 +386,8 @@ Short formulas for common needs. Each uses the invented Riverland names; adapt t
 - **A side's total trucks.** `countof("marker(\"Type\") == \"Truck\" and side() == \"Southern Compact\"")` counts the Southern Compact's trucks wherever they are. Use it in a formula, or in a phase warning such as `countof("marker(\"Type\") == \"Truck\" and side() == \"Southern Compact\"") < 3`; that condition reads no single unit, so it shows once.
 - **All the fuel in a hex.** `hexsum(Fuel, "marker(\"Kind\") == \"Unit\"")` adds up the Fuel of every unit in the unit's hex. `sum`, `maxof` and `minof` do the same over the whole game. Whether a player in hot-seat or online play is shown a sum or count depends on which counters it may count; test `side()` first in the filter. See [Formula Reference](Formula-Reference#sumproperty-filter).
 
+- **Units attached to a headquarters, wherever they are stored.** Add two Public piece properties, `AttachedTo` and `HqNumber`. Give each HQ its own `HqNumber` (1, 2, 3 ...) and write a unit's `AttachedTo` when it joins an HQ (for example a formula `Attach to HQ` with a Set output `AttachedTo` = the HQ's number). On the HQ, `attachedsum(Trucks, "side() == \"Northern League\"", "AttachedTo = HqNumber")` adds up the trucks of the Ferry companies attached to it, on the organisation display or on the map alike. See [Formula Reference](Formula-Reference#attachedsumproperty-filter-relation--key).
+
 ## Step 7: Visibility (who may see what)
 
 Open the **Visibility** tab.

@@ -1758,6 +1758,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
         public Value Aggregate(string fn, string? property, string? filter) =>
             PieceAggregates.Evaluate(fn, property, filter, run.Piece, run.Filters);
+        public Value AggregateBy(string fn, string? property, string? filter, string relation) =>
+            PieceAggregates.Evaluate(fn, property, filter, run.Piece, run.Filters, relation);
         /// <summary>The applied runs of a formula on this run's unit (none: its runs without a unit); the run itself is not counted yet.</summary>
         public double Runs(string formulaId, string period) => RunIndex.Count(run.State, run.Pack, formulaId, run.Piece?.Id, period, run.Sides);
         // B6: places and keyed values

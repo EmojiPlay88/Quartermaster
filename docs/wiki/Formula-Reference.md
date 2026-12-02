@@ -511,6 +511,22 @@ attachedmin(Ammo, "marker(\"Kind\") == \"Unit\"")
 
 The lowest ammo of the units attached to this HQ.
 
+### attachedsum(Property, "filter", "Relation = Key")
+
+The four `attached` functions take a last text argument that names an **attachment relation** instead of the organisation chart: `attachedsum(Property, "filter", "Relation = Key")`, `attachedmax(...)`, `attachedmin(...)` and `attachedcount("filter", "Relation = Key")`. Use it when the chart is not one counter's own: several HQs' units stored on one display, or a unit that left its chart to stand on the main map but is still attached.
+
+Ledger values are numbers, so the relation is two piece properties. `Relation` is kept on each attached counter, for example `AttachedTo`, and holds a number that names its HQ; `Key` is kept on the HQ, for example `HqNumber`, and holds the same number. The call totals every counter of the game, on any map or off any map, that matches the filter, **has a stored value** of `Relation` (a counter whose `AttachedTo` was never set is attached to nobody, whatever its Default) and whose `Relation` equals the HQ's `Key` (its value, or its Default; it must be a whole number). Where the counters are stored plays no part. The HQ itself counts only if its own `Relation` names its own key.
+
+```formula
+attachedmin(Readiness, "side() == \"Northern League\"", "AttachedTo = HqNumber")
+```
+
+The lowest Readiness of the Northern League units attached to this HQ, wherever they stand. Attach a unit by writing its `AttachedTo` (a formula output, or the Ledger); detach it by writing another HQ's number.
+
+It needs a counter (elsewhere `attachedmin() is not available here`), and `HqNumber` must be a whole number (`Red HQ's HqNumber must be a whole number to name its attached counters`). The Workbench checks the relation: `attachedsum() relation must read "Relation = Key"`, `attachedsum() relation names unknown property "Attached"`, `attachedsum() relation needs piece properties, not "Stores"`, `attachedsum() relation cannot use keyed property "Due"`, and `attachedsum() relation "Linked" is computed; a counter is attached by a stored value`.
+
+For hidden information the call is a piece sum over the whole game whose filter is yours followed by the relation test: test `side()` first, as for `sum`, so the counters of sides you do not hold are ruled out before their `AttachedTo` is read. The HQ itself must be a counter you see, and its `HqNumber` a value you see.
+
 **Piece sums and hidden information.** In a formula, `sum`, `countof`, `maxof`, `minof` and the `hex` and `attached` ones read every piece and every value the rules need, hidden or not, so a formula gives the same result whoever runs it. In hot-seat and online play, a player who does not hold every side is shown such a result only when it cannot depend on anything they cannot see.
 
 The engine looks at the counters themselves. A piece sum is shown when:

@@ -54,6 +54,9 @@ public interface IEvalContext
     /// (null for countof, hexcount and attachedcount); <paramref name="filter"/> is the unit-filter text (null when a hex*/attached* call omits it; "" means every piece).
     /// </summary>
     Value Aggregate(string fn, string? property, string? filter) => throw new EvalError($"{fn}() is not available here");
+    /// <summary>B21 #85: an attached* call with an attachment relation (<paramref name="relation"/>, "Relation = Key" as written): the counters
+    /// whose stored Relation equals the evaluated counter's Key, wherever they are.</summary>
+    Value AggregateBy(string fn, string? property, string? filter, string relation) => throw new EvalError($"{fn}() is not available here");
     /// <summary>How many times a formula has run in a period ("stage", "turn" or "game", lower-case).</summary>
     double Runs(string formulaId, string period) => throw new EvalError("runs() is not available here");
     /// <summary>The row key being tested by a choices filter (a number when the key is numeric, else text).</summary>
@@ -371,6 +374,7 @@ public static class Evaluator
             {
                 var (property, filter) = ExprFacts.AggregateArgs(c);
                 if (c.Function is not ("countof" or "hexcount" or "attachedcount") && property is null) throw new EvalError($"{c.Function} needs a property name", c);
+                if (ExprFacts.AggregateRelation(c) is { } relation) return ctx.AggregateBy(c.Function, property, filter, relation);
                 return ctx.Aggregate(c.Function, property, filter);
             }
             case "marker": return ctx.Marker(TextArg(a[0], ctx, "marker"));

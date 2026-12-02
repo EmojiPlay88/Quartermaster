@@ -61,10 +61,10 @@ public class AggregateTests
     [InlineData("hexcount(\"a\", \"b\")", "'hexcount' takes 0 to 1 arguments, not 2")]
     [InlineData("hexmax()", "'hexmax' takes 1 to 2 arguments, not 0")]
     [InlineData("hexmin(Trucks, \"a\", \"b\")", "'hexmin' takes 1 to 2 arguments, not 3")]
-    [InlineData("attachedsum()", "'attachedsum' takes 1 to 2 arguments, not 0")]
-    [InlineData("attachedcount(\"a\", \"b\")", "'attachedcount' takes 0 to 1 arguments, not 2")]
-    [InlineData("attachedmax()", "'attachedmax' takes 1 to 2 arguments, not 0")]
-    [InlineData("attachedmin(Trucks, \"a\", \"b\")", "'attachedmin' takes 1 to 2 arguments, not 3")]
+    [InlineData("attachedsum()", "'attachedsum' takes 1 to 3 arguments, not 0")]
+    [InlineData("attachedcount(\"a\", \"b\", \"c\")", "'attachedcount' takes 0 to 2 arguments, not 3")]
+    [InlineData("attachedmax()", "'attachedmax' takes 1 to 3 arguments, not 0")]
+    [InlineData("attachedmin(Trucks, \"a\", \"b\", \"c\")", "'attachedmin' takes 1 to 3 arguments, not 4")]
     public void Arity_errors(string text, string message) => Assert.Equal(message, ParseError_(text));
 
     [Theory]

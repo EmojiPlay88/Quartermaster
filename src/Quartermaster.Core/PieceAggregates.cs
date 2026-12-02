@@ -25,13 +25,25 @@ public static class PieceAggregates
     /// the view lacks pieces or values, so any answer would be wrong. A call the view may answer skips the placeholders of masked pieces
     /// (the verdict guarantees their real counters do not count) and reads a held piece's unset Private value as its Default, as the host does.
     /// </summary>
-    internal static Value Evaluate(string fn, string? property, string? filter, PieceInstance? self, AggregateFilters ctx)
+    /// <param name="relation">B21 #85: an attached* call's attachment relation ("Relation = Key"; null: the organisation chart). The counters
+    /// are those of the whole game (any map, off-map) that pass the filter, have a stored Relation and whose Relation equals
+    /// <paramref name="self"/>'s Key (a whole number): the whole-game call <see cref="ExprFacts.RelationCall"/> gives.</param>
+    internal static Value Evaluate(string fn, string? property, string? filter, PieceInstance? self, AggregateFilters ctx, string? relation = null)
     {
         PieceFilter.RefuseInStartingValue(fn);   // also when reached through a computed property a starting value reads
         var (s, pack, model) = (ctx.State, ctx.Pack, ctx.Model);
-        if (s.IsPlayerView && ctx.HiddenInView(fn, property, filter, self)) throw new EvalError($"{fn}() {HiddenText}") { HiddenData = true };
+        if (relation != null && self == null) throw new EvalError($"{fn}() is not available here");
+        if (s.IsPlayerView && ctx.HiddenInView(fn, property, filter, self, relation)) throw new EvalError($"{fn}() {HiddenText}") { HiddenData = true };
         IEnumerable<PieceInstance> pieces;
-        if (ExprFacts.IsHexAggregate(fn))
+        string? compiled = null;
+        if (relation != null)
+        {
+            var (rel, keyDef) = RelationProperties(fn, relation, pack);
+            var key = RelationKey(s, pack, model, self!, keyDef, ctx);
+            compiled = ExprFacts.RelationCall(fn, filter, rel.Name, keyDef.Name, key).Filter;
+            pieces = s.Pieces.Values;
+        }
+        else if (ExprFacts.IsHexAggregate(fn))
         {
             if (self == null || model == null) throw new EvalError($"{fn}() is not available here");
             var here = PieceInfo.Location(self, model) ?? throw new EvalError($"{Label(self)} is not in a hex");
@@ -46,7 +58,7 @@ public static class PieceAggregates
         else pieces = s.Pieces.Values;
         if (s.IsPlayerView && ctx.HasPlaceholders) pieces = pieces.Where(p => !PlayerView.IsPlaceholder(p));
         var text = filter ?? "";
-        var match = ctx.Compile(text);
+        var match = ctx.Compile(compiled ?? text);
         pieces = pieces.Where(match);
         if (fn is "countof" or "hexcount" or "attachedcount") return Value.Of(pieces.Count());
 
@@ -88,6 +100,33 @@ public static class PieceAggregates
             if (map is { IsOrgDisplay: true }) return map;
         }
         return null;
+    }
+
+    /// <summary>B21 #85: the relation and key properties a relation text names (errors as the evaluator reports them).</summary>
+    internal static (PropertyDef Relation, PropertyDef Key) RelationProperties(string fn, string relation, RulesPack pack)
+    {
+        var r = ExprFacts.Relation(relation) ?? throw new EvalError($"{fn}() relation must read \"Relation = Key\"");
+        var rel = pack.PropertyByName(r.Relation) ?? throw new EvalError($"Unknown property '{r.Relation}'");
+        var key = pack.PropertyByName(r.Key) ?? throw new EvalError($"Unknown property '{r.Key}'");
+        foreach (var p in new[] { rel, key })
+        {
+            if (p.Scope == PropertyScope.Holders) throw new EvalError($"{p.Name} is not a piece property");
+            if (KeyedFacts.IsKeyed(p)) throw new EvalError($"{fn}() relation cannot use keyed property \"{p.Name}\"");
+        }
+        if (PropertyFacts.IsComputed(rel)) throw new EvalError($"{fn}() relation \"{rel.Name}\" is computed; a counter is attached by a stored value");
+        return (rel, key);
+    }
+
+    /// <summary>B21 #85: the evaluated counter's key: its value of the key property (ledger value, else Default; a computed one evaluated),
+    /// which must be a whole number.</summary>
+    internal static long RelationKey(GameState s, RulesPack pack, ModuleModel? model, PieceInstance self, PropertyDef keyDef, AggregateFilters ctx)
+    {
+        var v = PropertyFacts.IsComputed(keyDef)
+            ? PropertyValues.Get(s, pack, model, LedgerKey.Piece(self.Id), keyDef, ctx)
+            : Ledger.GetOrDefault(s, LedgerKey.Piece(self.Id), keyDef);
+        if (v is not { } n || !double.IsFinite(n) || n != Math.Floor(n) || Math.Abs(n) >= 1e15)
+            throw new EvalError($"{Label(self)}'s {keyDef.Name} must be a whole number to name its attached counters");
+        return (long)n;
     }
 
     /// <summary>A piece as the log names it: its name, else "piece".</summary>
@@ -195,8 +234,15 @@ internal sealed class AggregateFilters(GameState s, RulesPack pack, ModuleModel?
     /// by the one verdict <see cref="AggregateVisibility.Hidden"/> (B11), the same the host and the formula masking give. One verdict cache
     /// per context.
     /// </summary>
-    public bool HiddenInView(string fn, string? property, string? filter, PieceInstance? self)
+    public bool HiddenInView(string fn, string? property, string? filter, PieceInstance? self, string? relation = null)
     {
+        if (relation != null)
+        {
+            // B21 #85: decided per counter (its key), so no "visible today" memo
+            _viewHeld ??= new HashSet<string>(s.ViewSides ?? new List<string>(), StringComparer.Ordinal);
+            _visibility ??= new AggregateVisibility.Cache(this);
+            return AggregateVisibility.Hidden(s, pack, model, _viewHeld, fn, property, filter, self, _visibility, relation);
+        }
         _visibleToday ??= new();
         if (_visibleToday.Contains((fn, property, filter))) return false;
         _viewHeld ??= new HashSet<string>(s.ViewSides ?? new List<string>(), StringComparer.Ordinal);

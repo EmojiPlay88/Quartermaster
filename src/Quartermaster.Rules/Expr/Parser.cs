@@ -45,10 +45,11 @@ public static class Parser
         ["hexcount"] = (0, 1),
         ["hexmax"] = (1, 2),
         ["hexmin"] = (1, 2),
-        ["attachedsum"] = (1, 2),
-        ["attachedcount"] = (0, 1),
-        ["attachedmax"] = (1, 2),
-        ["attachedmin"] = (1, 2),
+        // B21 #85: an optional last text argument names an attachment relation ("Relation = Key")
+        ["attachedsum"] = (1, 3),
+        ["attachedcount"] = (0, 2),
+        ["attachedmax"] = (1, 3),
+        ["attachedmin"] = (1, 3),
         // B6: places and keyed values
         ["hex"] = (0, 0),
         ["distance"] = (2, 2),

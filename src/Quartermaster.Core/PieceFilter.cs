@@ -381,6 +381,8 @@ public static class PieceFilter
             startingValue ? throw NotInStartingValue("holder") : HolderRead(s, pack, holder, property, filters.Model, filters);
         public Value Aggregate(string fn, string? property, string? filter) =>
             startingValue ? throw NotInStartingValue(fn) : PieceAggregates.Evaluate(fn, property, filter, p, filters);
+        public Value AggregateBy(string fn, string? property, string? filter, string relation) =>
+            startingValue ? throw NotInStartingValue(fn) : PieceAggregates.Evaluate(fn, property, filter, p, filters, relation);
         public double Runs(string formulaId, string period) =>
             startingValue ? throw NotInStartingValue("runs") : RunIndex.Count(s, pack, formulaId, p.Id, period, sides);
         // B6: places and keyed values (without a module model, as while seeding, hex() and distance() are not available)

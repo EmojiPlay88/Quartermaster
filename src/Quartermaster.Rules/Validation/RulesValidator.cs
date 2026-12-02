@@ -574,12 +574,29 @@ public static class RulesValidator
         if (property is not null && prop is null) yield return $"{c.Function}() names unknown property \"{property}\"";
         else if (prop is { Scope: PropertyScope.Holders }) yield return $"{c.Function}() needs a piece property, not \"{property}\"";
         if (KeyedFacts.IsKeyed(prop)) yield return $"{c.Function}() cannot total keyed property \"{prop!.Name}\"";
+        if (ExprFacts.AggregateRelation(c) is { } relation)
+            foreach (var r in RelationProblems(c.Function, relation, pack)) yield return r;
         if (string.IsNullOrWhiteSpace(filter)) yield break;
         if (ParseProblem(filter) is { } pe) yield return $"the filter of {c.Function}() does not parse: {pe}";
         else
         {
             foreach (var u in FilterRefProblems(filter, pack)) yield return $"the filter of {c.Function}() {u}";
             foreach (var h in AggregateHints(c, pack)) yield return h;
+        }
+    }
+
+    /// <summary>B21 #85: problems of an attachment relation ("Relation = Key"), as message tails: its form, unknown, holder-only or keyed
+    /// properties, a computed Relation (a counter is attached by a stored value).</summary>
+    private static IEnumerable<string> RelationProblems(string fn, string relation, RulesPack pack)
+    {
+        if (ExprFacts.Relation(relation) is not { } r) { yield return $"{fn}() relation must read \"Relation = Key\""; yield break; }
+        foreach (var name in new[] { r.Relation, r.Key })
+        {
+            var p = pack.PropertyByName(name);
+            if (p is null) yield return $"{fn}() relation names unknown property \"{name}\"";
+            else if (p.Scope == PropertyScope.Holders) yield return $"{fn}() relation needs piece properties, not \"{p.Name}\"";
+            else if (KeyedFacts.IsKeyed(p)) yield return $"{fn}() relation cannot use keyed property \"{p.Name}\"";
+            else if (name == r.Relation && PropertyFacts.IsComputed(p)) yield return $"{fn}() relation \"{p.Name}\" is computed; a counter is attached by a stored value";
         }
     }
 
@@ -1545,7 +1562,7 @@ public static class RulesValidator
             || ExprFacts.HolderReads(e).Any(r => Sided(r.Holder) && !PropertyFacts.IsPublic(pack, pack.PropertyByName(r.Property ?? "")))
             // keyed(): an unknown property is reported by FilterRefProblems; a Public value is seen by every side, a sided holder's too (#74a).
             || ExprFacts.KeyedReads(e).Any(k => pack.PropertyByName(k.Property) is { } kp && !PropertyFacts.IsPublic(pack, kp))
-            || ExprFacts.AggregateReads(e).Any(a => FormulaVariables.AggregateCallHidden(pack, a.Function, a.Property, a.Filter, false));
+            || ExprFacts.AggregateReads(e).Any(a => FormulaVariables.AggregateCallHidden(pack, a.Function, a.Property, a.Filter, false, a.Relation));
     }
 
     /// <summary>Reports each distinct message once (as <see cref="FilterRefProblems"/> does), so a repeated call is one issue.</summary>
