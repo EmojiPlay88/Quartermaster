@@ -298,6 +298,7 @@ public static class RulesPackIo
             Text = f.Text ?? "",
             Phases = f.Phases?.Select(i => i ?? "").ToList(),
             Precondition = string.IsNullOrWhiteSpace(f.Precondition) ? null : f.Precondition,
+            RunKey = string.IsNullOrWhiteSpace(f.RunKey) ? null : f.RunKey,   // B21 #96
             RefusalMessage = string.IsNullOrWhiteSpace(f.RefusalMessage) ? null : f.RefusalMessage,
             Bindings = (f.Bindings ?? new()).Where(b => b != null)
                 .Select(b => b with { Variable = b.Variable ?? "", When = string.IsNullOrWhiteSpace(b.When) ? null : b.When, DiceCountExpr = string.IsNullOrWhiteSpace(b.DiceCountExpr) ? null : b.DiceCountExpr, PieceFilter = string.IsNullOrWhiteSpace(b.PieceFilter) ? null : b.PieceFilter, ChoicesTable = string.IsNullOrWhiteSpace(b.ChoicesTable) ? null : b.ChoicesTable, ChoicesFilter = string.IsNullOrWhiteSpace(b.ChoicesFilter) ? null : b.ChoicesFilter, DrawCount = Blank(b.DrawCount), WeightExpr = Blank(b.WeightExpr), SamePickAs = Blank(b.SamePickAs), HolderChoices = CleanIds(b.HolderChoices) }).ToList(),
@@ -306,7 +307,7 @@ public static class RulesPackIo
                 Property = o.Property ?? "",
                 Expr = string.IsNullOrWhiteSpace(o.Expr) ? null : o.Expr,
                 PropertySelect = string.IsNullOrWhiteSpace(o.PropertySelect) ? null : o.PropertySelect,
-                PieceVariable = Blank(o.PieceVariable), Slot = Blank(o.Slot), Layer = Blank(o.Layer), ToMapId = Blank(o.ToMapId), Key = Blank(o.Key), Margin = Blank(o.Margin), HolderVariable = Blank(o.HolderVariable), When = Blank(o.When),
+                PieceVariable = Blank(o.PieceVariable), Slot = Blank(o.Slot), Layer = Blank(o.Layer), ToMapId = Blank(o.ToMapId), Key = Blank(o.Key), Key2 = Blank(o.Key2), Margin = Blank(o.Margin), HolderVariable = Blank(o.HolderVariable), When = Blank(o.When),
                 PropertyChoice = o.PropertyChoice?.Where(i => i != null).ToList() is { Count: > 0 } ids ? ids : null,
             }).ToList(),
         }).ToList(),

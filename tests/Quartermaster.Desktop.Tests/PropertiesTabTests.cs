@@ -720,6 +720,20 @@ public sealed class PropertiesTabTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void PropertiesTab_keyed_by_pair_commits()
+    {
+        // B21 #89: a key of two parts
+        var s = Session(Hulls);
+        var g = Tab(s).PropertyGrid;
+        Pick(g, 0, PropertiesTab.KeyedByColumn, "Turn, Table: Hull types");
+        Assert.Equal("turn, table:t-hulls", s.Rules!.Properties[0].KeyedBy);
+        Assert.Equal("Turn, Table: Hull types", g.Cell(0, PropertiesTab.KeyedByColumn));
+        Pick(g, 0, PropertiesTab.KeyedByColumn, "Table: Hull types, Turn");
+        Assert.Equal("table:t-hulls, turn", s.Rules.Properties[0].KeyedBy);
+        Assert.Contains("keyed2(", PropertiesTab.KeyedByTip);
+    }
+
+    [AvaloniaFact]
     public void PropertiesTab_malformed_keyed_by_shows_as_written()
     {
         var s = Session(p => p with { Properties = p.Properties.Select((x, i) => i == 0 ? x with { KeyedBy = "weekly" } : x).ToList() });

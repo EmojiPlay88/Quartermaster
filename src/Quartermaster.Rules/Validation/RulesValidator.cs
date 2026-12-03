@@ -92,10 +92,11 @@ public static class RulesValidator
             if (string.IsNullOrWhiteSpace(p.KeyedBy)) continue;
             void Err(string m) => Add(issues, RulesIssueSeverity.Error, p.Id, p.Name, m);
             var (kind, tableId) = KeyedFacts.Parse(p.KeyedBy);
-            if (kind == KeyKind.None) { Err($"Property \"{p.Name}\" is keyed by \"{p.KeyedBy}\"; use table:<id>, turn or hex"); continue; }
-            if (kind == KeyKind.Table)
+            if (kind == KeyKind.None) { Err(KeyedByProblem(p)); continue; }
+            foreach (var (partKind, partTable) in KeyedFacts.Parts(p.KeyedBy))
             {
-                if (pack.ById<TableDef>(tableId!) is not { } t) Err($"Property \"{p.Name}\" is keyed by table \"{tableId}\", which does not exist");
+                if (partKind != KeyKind.Table) continue;
+                if (pack.ById<TableDef>(partTable!) is not { } t) Err($"Property \"{p.Name}\" is keyed by table \"{partTable}\", which does not exist");
                 else if (t.RowKeys.Any(k => TableLookup.ParseKey(TableLookup.Normalise(k)).Kind is TableKeyKind.Range or TableKeyKind.AtLeast or TableKeyKind.AtMost))
                     Err($"Property \"{p.Name}\" is keyed by table \"{t.Name}\", whose row keys are ranges");
             }
@@ -112,6 +113,20 @@ public static class RulesValidator
             if (p.Outliner != OutlinerAggregate.None)
                 Add(issues, RulesIssueSeverity.Warning, p.Id, p.Name, $"Property \"{p.Name}\" is keyed, so the outliner does not total it");
         }
+    }
+
+    /// <summary>The message for a keyed-by text that is none of the forms; B21 #89: a text of two parts says what is wrong with the pair.</summary>
+    private static string KeyedByProblem(PropertyDef p)
+    {
+        var bits = p.KeyedBy!.Split(',');
+        if (bits.Length == 1) return $"Property \"{p.Name}\" is keyed by \"{p.KeyedBy}\"; use table:<id>, turn or hex";
+        var kinds = bits.Select(b => KeyedFacts.Parse(b).Kind).ToList();
+        if (bits.Length == 2 && kinds.All(k => k != KeyKind.None))
+        {
+            if (kinds.All(k => k == KeyKind.Turn)) return $"Property \"{p.Name}\" is keyed by turn twice";
+            if (kinds.Contains(KeyKind.Hex)) return $"Property \"{p.Name}\" is keyed by hex and another key; a place has a key of one part";
+        }
+        return $"Property \"{p.Name}\" is keyed by \"{p.KeyedBy}\"; use table:<id>, turn or hex, or two of table:<id> and turn joined by a comma";
     }
 
     /// <summary>B19 #91: a place's owning side exists, is set only on a place, and hides nothing on a Public place (a warning).</summary>
@@ -139,9 +154,11 @@ public static class RulesValidator
     private static void CheckKeyedOutput(RulesPack pack, FormulaOutput o, int outputNo, Action<string> err)
     {
         bool hasKey = !string.IsNullOrWhiteSpace(o.Key);
+        bool hasKey2 = !string.IsNullOrWhiteSpace(o.Key2);   // B21 #89: the second part of a key of two parts
         if (o.Action != OutputAction.Write)
         {
             if (hasKey) err($"output {outputNo} has a key but does not write a value");
+            if (hasKey2) err($"output {outputNo} has a second key but does not write a value");
             return;
         }
         if (o.PropertyChoice is { Count: > 0 } ids)
@@ -155,11 +172,19 @@ public static class RulesValidator
         if (!KeyedFacts.IsKeyed(p))
         {
             if (hasKey) err($"output {outputNo} has a key but writes property \"{p.Name}\", which is not keyed");
+            else if (hasKey2) err($"output {outputNo} has a second key but writes property \"{p.Name}\", which is not keyed");
             return;
         }
         if (!hasKey) err($"output {outputNo} writes keyed property \"{p.Name}\" but has no key");
         else if (ParseProblem(o.Key!) is null)
             foreach (var tail in ConstantKeyProblems(pack, p, Parser.Parse(o.Key!))) err($"output {outputNo} {tail}");
+        if (KeyedFacts.IsPair(p))
+        {
+            if (!hasKey2) err($"output {outputNo} writes property \"{p.Name}\", whose key has two parts, but has no second key");
+            else if (ParseProblem(o.Key2!) is null)
+                foreach (var tail in ConstantKeyProblems(pack, p, Parser.Parse(o.Key2!), 1)) err($"output {outputNo} {tail}");
+        }
+        else if (hasKey2) err($"output {outputNo} has a second key but writes property \"{p.Name}\", whose key has one part");
         if (KeyedFacts.IsPlace(p) && o.Target == OutputTarget.Holder && o.HolderId != HolderDef.GlobalId)
             err($"output {outputNo} writes place property \"{p.Name}\" to a holder other than Global");
     }
@@ -175,20 +200,23 @@ public static class RulesValidator
     private static bool HasGrid(ModuleModel m) => m.Maps.Any(map => map.Boards.Any(b => b.Grid != null));
 
     /// <summary>Problems (message tails, without a prefix) of a key expression that has a constant value, for the keyed property <paramref name="p"/>.</summary>
-    private static List<string> ConstantKeyProblems(RulesPack pack, PropertyDef p, AstExpr key)
+    private static List<string> ConstantKeyProblems(RulesPack pack, PropertyDef p, AstExpr key, int part = 0)
     {
         var found = new List<string>();
         if (Fold(key) is not { } v) return found;
-        var (kind, tableId) = KeyedFacts.Parse(p.KeyedBy);
+        var parts = KeyedFacts.Parts(p.KeyedBy);
+        if (part >= parts.Count) return found;
+        var (kind, tableId) = parts[part];
+        var which = part == 0 ? "key" : "second key";   // B21 #89: the part of a key of two parts
         switch (kind)
         {
             case KeyKind.Table:
                 if (pack.ById<TableDef>(tableId!) is { } t && !t.RowKeys.Any(k => TableLookup.Matches(TableLookup.ParseKey(k), v)))
-                    found.Add($"key \"{v.Display()}\" is not a row of table \"{t.Name}\"");
+                    found.Add($"{which} \"{v.Display()}\" is not a row of table \"{t.Name}\"");
                 break;
             case KeyKind.Turn:
                 if (v.Kind != ValueKind.Number || v.Number != Math.Floor(v.Number) || v.Number < 1 || v.Number > 100000)
-                    found.Add("key must be a whole turn number of at least 1");
+                    found.Add($"{which} must be a whole turn number of at least 1");
                 break;
             case KeyKind.Hex:
                 if (v.Kind == ValueKind.Text && _module is { } m && HasGrid(m) && BoardCells.Find(m, v.Text, null) is null)
@@ -206,13 +234,36 @@ public static class RulesValidator
         var prop = pack.PropertyByName(pn.Name);
         if (prop is null) { found.Add(UnknownPropertyTail(pn.Name)); return found; }
         if (!KeyedFacts.IsKeyed(prop)) found.Add($"keyed() reads \"{prop.Name}\", which is not keyed");
+        else if (KeyedFacts.IsPair(prop)) found.Add($"keyed() reads \"{prop.Name}\", whose key has two parts; use keyed2()");
         if (c.Args.Count > 2)
         {
             if (ExprFacts.KeyedHolder(c.Args[2]) is { } hn) found.AddRange(HolderCallProblems(hn, prop.Name, pack, keyed: true));
             else found.Add("keyed() needs a holder name");
         }
-        if (KeyedFacts.IsKeyed(prop))
+        if (KeyedFacts.IsKeyed(prop) && !KeyedFacts.IsPair(prop))
             foreach (var tail in ConstantKeyProblems(pack, prop, c.Args[1])) found.Add("keyed() " + tail);
+        return found;
+    }
+
+    /// <summary>B21 #89: problems in a keyed2() call, as message tails: the property (keyed by two parts), the optional holder, constant keys.</summary>
+    private static List<string> Keyed2Problems(Call c, RulesPack pack)
+    {
+        var found = new List<string>();
+        if (c.Args.Count < 3 || c.Args[0] is not VarRef pn) { found.Add("keyed2() needs a property name"); return found; }
+        var prop = pack.PropertyByName(pn.Name);
+        if (prop is null) { found.Add(UnknownPropertyTail(pn.Name)); return found; }
+        if (!KeyedFacts.IsKeyed(prop)) found.Add($"keyed2() reads \"{prop.Name}\", which is not keyed");
+        else if (!KeyedFacts.IsPair(prop)) found.Add($"keyed2() reads \"{prop.Name}\", whose key does not have two parts");
+        if (c.Args.Count > 3)
+        {
+            if (ExprFacts.KeyedHolder(c.Args[3]) is { } hn) found.AddRange(HolderCallProblems(hn, prop.Name, pack, keyed: true));
+            else found.Add("keyed2() needs a holder name");
+        }
+        if (KeyedFacts.IsPair(prop))
+        {
+            foreach (var tail in ConstantKeyProblems(pack, prop, c.Args[1])) found.Add("keyed2() " + tail);
+            foreach (var tail in ConstantKeyProblems(pack, prop, c.Args[2], 1)) found.Add("keyed2() " + tail);
+        }
         return found;
     }
 
@@ -534,6 +585,7 @@ public static class RulesValidator
                     else if (c.Function == "result") found.Add(IEvalContext.ResultOutsideWhen);   // B17 #82: only an output's condition
                     else if (ExprFacts.IsAggregate(c.Function)) found.AddRange(AggregateProblems(c, pack));
                     else if (c.Function == "keyed") { found.AddRange(KeyedProblems(c, pack)); if (c.Args.Count > 1) Walk(c.Args[1]); }
+                    else if (c.Function == "keyed2") { found.AddRange(Keyed2Problems(c, pack)); foreach (var a in c.Args.Skip(1).Take(2)) Walk(a); }
                     else if (c.Function == "distance") { found.AddRange(DistanceProblems(c)); foreach (var a in c.Args) Walk(a); }
                     else if (c.Function == "concat") { found.AddRange(ConcatProblems(c)); foreach (var a in c.Args) Walk(a); }
                     else if (c.Function != "holder") foreach (var a in c.Args) Walk(a);
@@ -547,8 +599,11 @@ public static class RulesValidator
     {
         if (c.Args.Count == 0 || c.Args[0] is not TextLit id) yield return "runs() needs a formula id in quotes";
         else if (pack.ById<FormulaDef>(id.Value) is null) yield return $"runs() names formula \"{id.Value}\", which does not exist";
-        if (c.Args.Count > 1 && !(c.Args[1] is TextLit pl && pl.Value.Trim().ToLowerInvariant() is "stage" or "turn" or "game"))
-            yield return "runs() period must be \"stage\", \"turn\" or \"game\"";
+        var period = c.Args.Count > 1 ? (c.Args[1] is TextLit pl ? RunPeriods.Normalise(pl.Value) : null) : "game";
+        if (period == null) yield return RunPeriods.PeriodError;
+        else if (RunPeriods.StageWindow(period) != null && RunPeriods.StagesBlock(pack) == null) yield return RunPeriods.StagesBlockError;   // B21 #96
+        if (c.Args.Count > 2 && c.Args[0] is TextLit kid && pack.ById<FormulaDef>(kid.Value) is { } kf && string.IsNullOrWhiteSpace(kf.RunKey))
+            yield return $"runs() counts formula \"{kid.Value}\" per key, but it has no run key";
     }
 
     /// <summary>Problems in a holder(H, P) call, as message tails: an unknown holder, an unknown property, a property that is not a holder property.</summary>
@@ -574,12 +629,29 @@ public static class RulesValidator
         if (property is not null && prop is null) yield return $"{c.Function}() names unknown property \"{property}\"";
         else if (prop is { Scope: PropertyScope.Holders }) yield return $"{c.Function}() needs a piece property, not \"{property}\"";
         if (KeyedFacts.IsKeyed(prop)) yield return $"{c.Function}() cannot total keyed property \"{prop!.Name}\"";
+        if (ExprFacts.AggregateRelation(c) is { } relation)
+            foreach (var r in RelationProblems(c.Function, relation, pack)) yield return r;
         if (string.IsNullOrWhiteSpace(filter)) yield break;
         if (ParseProblem(filter) is { } pe) yield return $"the filter of {c.Function}() does not parse: {pe}";
         else
         {
             foreach (var u in FilterRefProblems(filter, pack)) yield return $"the filter of {c.Function}() {u}";
             foreach (var h in AggregateHints(c, pack)) yield return h;
+        }
+    }
+
+    /// <summary>B21 #85: problems of an attachment relation ("Relation = Key"), as message tails: its form, unknown, holder-only or keyed
+    /// properties, a computed Relation (a counter is attached by a stored value).</summary>
+    private static IEnumerable<string> RelationProblems(string fn, string relation, RulesPack pack)
+    {
+        if (ExprFacts.Relation(relation) is not { } r) { yield return $"{fn}() relation must read \"Relation = Key\""; yield break; }
+        foreach (var name in new[] { r.Relation, r.Key })
+        {
+            var p = pack.PropertyByName(name);
+            if (p is null) yield return $"{fn}() relation names unknown property \"{name}\"";
+            else if (p.Scope == PropertyScope.Holders) yield return $"{fn}() relation needs piece properties, not \"{p.Name}\"";
+            else if (KeyedFacts.IsKeyed(p)) yield return $"{fn}() relation cannot use keyed property \"{p.Name}\"";
+            else if (name == r.Relation && PropertyFacts.IsComputed(p)) yield return $"{fn}() relation \"{p.Name}\" is computed; a counter is attached by a stored value";
         }
     }
 
@@ -931,6 +1003,18 @@ public static class RulesValidator
                         if (c.Args.Count > 1) Walk(c.Args[1]);
                         break;
                     }
+                    if (c.Function == "keyed2")
+                    {
+                        // B21 #89: as keyed(), two keys
+                        dynamic = true;
+                        if (c.Args.Count > 0 && c.Args[0] is VarRef kv2)
+                        {
+                            vars.Add(kv2.Name);
+                            if (pack.PropertyByName(kv2.Name) is not null) aggregateProblems.AddRange(Keyed2Problems(c, pack));
+                        }
+                        foreach (var a in c.Args.Skip(1).Take(2)) Walk(a);
+                        break;
+                    }
                     if (c.Function is "turn" or "stage" or "segment" or "lookup" or "lookuprange" || ExprFacts.IsAggregate(c.Function)) dynamic = true;
                     if (ExprFacts.IsAggregate(c.Function)) { aggregateProblems.AddRange(AggregateProblems(c, pack)); break; }
                     if (c.Function is "lookup" or "lookuprange" && c.Args.Count > 0 && c.Args[0] is VarRef tv)
@@ -1006,6 +1090,17 @@ public static class RulesValidator
                                     foreach (var tail in KeyedProblems(c, pack)) problems.Add($"owner expression {tail}");
                                 if (c.Args.Count > 2) problems.Add("owner expression keyed() cannot name a holder");
                                 if (c.Args.Count > 1) Walk(c.Args[1]);
+                                break;
+                            }
+                            if (c.Function == "keyed2")
+                            {
+                                // B21 #89: as keyed(), two keys
+                                reads = true;
+                                if (c.Args.Count > 0 && c.Args[0] is VarRef kv2) Prop(kv2.Name);
+                                if (c.Args.Count is 3 && c.Args[0] is VarRef kn2 && pack.PropertyByName(kn2.Name) is not null)
+                                    foreach (var tail in Keyed2Problems(c, pack)) problems.Add($"owner expression {tail}");
+                                if (c.Args.Count > 3) problems.Add("owner expression keyed2() cannot name a holder");
+                                foreach (var a in c.Args.Skip(1).Take(2)) Walk(a);
                                 break;
                             }
                             if (c.Function is "turn" or "stage" or "segment") reads = true;
@@ -1452,6 +1547,8 @@ public static class RulesValidator
             return g;
         }
         var pre = ParseGuard(f.Precondition, "precondition");
+        if (ParseGuard(f.RunKey, "run key") is { } runKeyAst && ExprFacts.CallsFunction(runKeyAst, "dice"))   // B21 #96
+            Err("run key cannot use dice()");   // worked out after the run's dice are drawn: its roll would be shown, pinned and grouped nowhere
         foreach (var b in f.Bindings) ParseGuard(b.When, $"variable \"{b.Variable}\" only-when");
         foreach (var b in f.Bindings.Where(b => b.Kind == BindingKind.Draw)) ParseGuard(b.DrawCount, $"variable \"{b.Variable}\" draw count");
         foreach (var b in f.Bindings.Where(b => b.Kind != BindingKind.Roll && !string.IsNullOrWhiteSpace(b.DiceCountExpr)))
@@ -1501,6 +1598,7 @@ public static class RulesValidator
             CheckDrawOutput(f, o, outputNo, Err, Warn);
             ParseGuard(o.Expr, $"output {outputNo} value");
             ParseGuard(o.Key, $"output {outputNo} key");
+            ParseGuard(o.Key2, $"output {outputNo} second key");
             ParseGuard(o.Margin, $"output {outputNo} margin");
             // B17 #82: an effect's own condition (result() allowed here only)
             if (!string.IsNullOrWhiteSpace(o.When))
@@ -1582,7 +1680,7 @@ public static class RulesValidator
             || ExprFacts.HolderReads(e).Any(r => Sided(r.Holder) && !PropertyFacts.IsPublic(pack, pack.PropertyByName(r.Property ?? "")))
             // keyed(): an unknown property is reported by FilterRefProblems; a Public value is seen by every side, a sided holder's too (#74a).
             || ExprFacts.KeyedReads(e).Any(k => pack.PropertyByName(k.Property) is { } kp && !PropertyFacts.IsPublic(pack, kp))
-            || ExprFacts.AggregateReads(e).Any(a => FormulaVariables.AggregateCallHidden(pack, a.Function, a.Property, a.Filter, false));
+            || ExprFacts.AggregateReads(e).Any(a => FormulaVariables.AggregateCallHidden(pack, a.Function, a.Property, a.Filter, false, a.Relation));
     }
 
     /// <summary>Reports each distinct message once (as <see cref="FilterRefProblems"/> does), so a repeated call is one issue.</summary>
@@ -1620,6 +1718,7 @@ public static class RulesValidator
                 if (c.Function == "row") err(RowOutsideFilterTail);
                 if (c.Function == "result" && !allowResult) err(IEvalContext.ResultOutsideWhen);
                 if (c.Function == "keyed") foreach (var u in KeyedProblems(c, pack)) err(u);
+                if (c.Function == "keyed2") foreach (var u in Keyed2Problems(c, pack)) err(u);
                 if (c.Function == "distance") foreach (var u in DistanceProblems(c)) err(u);
                 if (c.Function == "concat") foreach (var u in ConcatProblems(c)) err(u);
                 if (ExprFacts.IsAggregate(c.Function))
@@ -1756,7 +1855,7 @@ public static class RulesValidator
     {
         if (o.Target != OutputTarget.Piece || string.IsNullOrWhiteSpace(o.PieceVariable)) return;
         if (f.Bindings.FirstOrDefault(b => b.Variable == o.PieceVariable && b.Kind == BindingKind.Draw) is not { } draw) return;
-        var own = new List<string?> { o.Expr, o.Key, o.Margin, o.When };
+        var own = new List<string?> { o.Expr, o.Key, o.Key2, o.Margin, o.When };
         if (o.PropertyChoice is { Count: > 0 }) own.Add(o.PropertySelect);
         if (own.Any(src => !string.IsNullOrWhiteSpace(src) && ParseProblem(src!) is null && ExprFacts.CallsFunction(Parser.Parse(src!), "dice")))
             err($"output {outputNo}: an output on the drawn counters cannot roll dice()");

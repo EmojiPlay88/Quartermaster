@@ -46,6 +46,7 @@ public class EvaluatorRegistryTests
         "runs" => new AstExpr[] { new TextLit("f", 0, 1) },
         "distance" => new AstExpr[] { new TextLit("a", 0, 1), new TextLit("b", 0, 1) },
         "keyed" => new AstExpr[] { new VarRef("P", 0, 1), Num(1) },
+        "keyed2" => new AstExpr[] { new VarRef("P", 0, 1), Num(1), Num(2) },   // B21 #89
         _ => Array.Empty<AstExpr>(),
     };
 
@@ -103,7 +104,7 @@ public class EvaluatorRegistryTests
         int start = src.IndexOf("private static Value EvalCall", StringComparison.Ordinal);
         Assert.True(start >= 0);
         var body = src.Substring(start);
-        var found = Regex.Matches(body, @"case\s+""([a-z]+)""\s*:").Select(m => m.Groups[1].Value).ToHashSet();
+        var found = Regex.Matches(body, @"case\s+""([a-z][a-z0-9]*)""\s*:").Select(m => m.Groups[1].Value).ToHashSet();
         Assert.Equal(found.OrderBy(x => x), Evaluator.FunctionNames.OrderBy(x => x));
     }
 }

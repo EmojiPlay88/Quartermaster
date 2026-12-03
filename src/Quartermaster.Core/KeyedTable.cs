@@ -32,20 +32,23 @@ public static class KeyedTable
             if (p == null || !KeyedFacts.IsKeyed(p) || KeyedFacts.IsPlace(p)) continue;
             if (isPiece ? p.Scope == PropertyScope.Holders || !PieceFilter.Compile(p.AppliesTo, view, pack)(piece!)
                     : p.Scope == PropertyScope.Pieces || !PropertyFacts.KeptBy(p, id)) continue;
-            var (kind, tableId) = KeyedFacts.Parse(p.KeyedBy);
+            var parts = KeyedFacts.Parts(p.KeyedBy);
+            var storedKeys = KeyedValues.Keys(view, ledgerKey, p.Id);
             IEnumerable<string> keys;
-            if (kind == KeyKind.Table)
+            if (parts.Count == 2)
             {
-                if (pack.ById<TableDef>(tableId!) is not { } table) continue;
-                keys = table.RowKeys.Select(TableLookup.Normalise).Distinct(StringComparer.Ordinal);
+                // B21 #89: every combination of the parts' candidates (at most PairRowLimit), then every other stored key
+                var a = Candidates(view, pack, parts[0], storedKeys.Select(k => Part(k, 0)));
+                var b = Candidates(view, pack, parts[1], storedKeys.Select(k => Part(k, 1)));
+                if (a == null || b == null) continue;
+                var combos = (long)a.Count * b.Count <= PairRowLimit
+                    ? a.SelectMany(x => b.Select(y => x + KeyedValues.PairSeparator + y)).ToList()
+                    : new List<string>();
+                foreach (var k in storedKeys) if (!combos.Contains(k, StringComparer.Ordinal)) combos.Add(k);
+                keys = combos;
             }
-            else
-            {
-                var stored = KeyedValues.Keys(view, ledgerKey, p.Id).ToList();
-                var current = ((int)PieceFilter.TurnOf(view)).ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (!stored.Contains(current, StringComparer.Ordinal)) stored.Add(current);
-                keys = stored.OrderBy(k => KeyedValues.TurnOf(k) ?? int.MaxValue).ThenBy(k => k, StringComparer.Ordinal);
-            }
+            else if (parts.Count == 1 && Candidates(view, pack, parts[0], storedKeys) is { } one) keys = one;
+            else continue;
             foreach (var k in keys)
             {
                 var v = KeyedValues.Get(view, ledgerKey, p.Id, k);
@@ -53,6 +56,28 @@ public static class KeyedTable
             }
         }
         return rows;
+    }
+
+    /// <summary>B21 #89: the most combinations a key of two parts lists in the Ledger (stored keys are listed besides).</summary>
+    public const int PairRowLimit = 400;
+
+    /// <summary>The keys one part offers: a table's row keys in table order (null when the table is missing); a turn's stored keys (from
+    /// <paramref name="stored"/>) and the current turn, ascending.</summary>
+    private static List<string>? Candidates(GameState view, RulesPack pack, (KeyKind Kind, string? TableId) part, IEnumerable<string?> stored)
+    {
+        if (part.Kind == KeyKind.Table)
+            return pack.ById<TableDef>(part.TableId!) is { } table ? table.RowKeys.Select(TableLookup.Normalise).Distinct(StringComparer.Ordinal).ToList() : null;
+        var list = stored.OfType<string>().Distinct(StringComparer.Ordinal).ToList();
+        var current = ((int)PieceFilter.TurnOf(view)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (!list.Contains(current, StringComparer.Ordinal)) list.Add(current);
+        return list.OrderBy(k => KeyedValues.TurnOf(k) ?? int.MaxValue).ThenBy(k => k, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>One part of a stored key of two parts; null when the key has no separator.</summary>
+    private static string? Part(string key, int i)
+    {
+        var bits = key.Split(KeyedValues.PairSeparator);
+        return bits.Length == 2 ? bits[i] : null;
     }
 
     /// <summary>

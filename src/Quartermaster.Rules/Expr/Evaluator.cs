@@ -58,8 +58,13 @@ public interface IEvalContext
     /// (null for countof, hexcount and attachedcount); <paramref name="filter"/> is the unit-filter text (null when a hex*/attached* call omits it; "" means every piece).
     /// </summary>
     Value Aggregate(string fn, string? property, string? filter) => throw new EvalError($"{fn}() is not available here");
+    /// <summary>B21 #85: an attached* call with an attachment relation (<paramref name="relation"/>, "Relation = Key" as written): the counters
+    /// whose stored Relation equals the evaluated counter's Key, wherever they are.</summary>
+    Value AggregateBy(string fn, string? property, string? filter, string relation) => throw new EvalError($"{fn}() is not available here");
     /// <summary>How many times a formula has run in a period ("stage", "turn" or "game", lower-case).</summary>
     double Runs(string formulaId, string period) => throw new EvalError("runs() is not available here");
+    /// <summary>B21 #96: how many times a formula has run in a period by any counter, counting the runs whose run key is <paramref name="key"/>.</summary>
+    double RunsBy(string formulaId, string period, string key) => throw new EvalError("runs() is not available here");
     /// <summary>The row key being tested by a choices filter (a number when the key is numeric, else text).</summary>
     Value Row() => throw new EvalError("row() can only be used in a choices filter");
     // B6: places and keyed values
@@ -69,6 +74,8 @@ public interface IEvalContext
     double Distance(string a, string b) => throw new EvalError("distance() is not available here");
     /// <summary>The value of a keyed property for one key; <paramref name="holder"/> names the holder when the call has a third argument.</summary>
     double Keyed(string property, Value key, string? holder) => throw new EvalError("keyed() is not available here");
+    /// <summary>B21 #89: the value of a property whose key has two parts, for one pair of keys.</summary>
+    double Keyed2(string property, Value key1, Value key2, string? holder) => throw new EvalError("keyed2() is not available here");
     // B7: visibility
     /// <summary>The name of the side answering the run (an ask or sealed run); empty elsewhere.</summary>
     Value AskSide() => Value.Of("");
@@ -209,7 +216,7 @@ public static class Evaluator
         "sum", "countof", "maxof", "minof", "hexsum", "hexcount", "hexmax", "hexmin",
         "attachedsum", "attachedcount", "attachedmax", "attachedmin",
         // B6: places and keyed values
-        "hex", "distance", "keyed",
+        "hex", "distance", "keyed", "keyed2",
         // B7: visibility
         "askside",
         // B16: text from parts, pairs of dice
@@ -352,10 +359,10 @@ public static class Evaluator
                 string period = "game";
                 if (a.Count > 1)
                 {
-                    if (a[1] is not TextLit pl || !(pl.Value.Trim().ToLowerInvariant() is "stage" or "turn" or "game"))
-                        throw new EvalError("runs() period must be \"stage\", \"turn\" or \"game\"", c);
-                    period = pl.Value.Trim().ToLowerInvariant();
+                    // B21 #96: also "phase" and "stages:N"
+                    period = (a[1] is TextLit pl ? RunPeriods.Normalise(pl.Value) : null) ?? throw new EvalError(RunPeriods.PeriodError, c);
                 }
+                if (a.Count > 2) return Num(ctx.RunsBy(id.Value, period, RunPeriods.KeyText(Eval(a[2], ctx))), c);   // B21 #96: per run key
                 return Num(ctx.Runs(id.Value, period), c);
             }
             case "mod":
@@ -379,6 +386,7 @@ public static class Evaluator
             {
                 var (property, filter) = ExprFacts.AggregateArgs(c);
                 if (c.Function is not ("countof" or "hexcount" or "attachedcount") && property is null) throw new EvalError($"{c.Function} needs a property name", c);
+                if (ExprFacts.AggregateRelation(c) is { } relation) return ctx.AggregateBy(c.Function, property, filter, relation);
                 return ctx.Aggregate(c.Function, property, filter);
             }
             case "marker": return ctx.Marker(TextArg(a[0], ctx, "marker"));
@@ -404,6 +412,14 @@ public static class Evaluator
                     holder = ExprFacts.KeyedHolder(a[2]) ?? throw new EvalError("keyed() needs a holder name", a[2]);
                 }
                 return Num(ctx.Keyed(kp.Name, Eval(a[1], ctx), holder), c);
+            }
+            case "keyed2":
+            {
+                // B21 #89: keyed2(Property, key1, key2[, Holder])
+                if (a[0] is not VarRef kp) throw new EvalError("keyed2() needs a property name", a[0]);
+                string? holder = null;
+                if (a.Count > 3) holder = ExprFacts.KeyedHolder(a[3]) ?? throw new EvalError("keyed2() needs a holder name", a[3]);
+                return Num(ctx.Keyed2(kp.Name, Eval(a[1], ctx), Eval(a[2], ctx), holder), c);
             }
             // B7: visibility
             case "askside": return ctx.AskSide();

@@ -35,7 +35,7 @@ public static class Parser
         ["phaseside"] = (0, 0),
         ["map"] = (0, 0),
         ["holder"] = (2, 2),
-        ["runs"] = (1, 2),
+        ["runs"] = (1, 3),
         ["row"] = (0, 0),
         ["sum"] = (2, 2),
         ["countof"] = (1, 1),
@@ -45,14 +45,16 @@ public static class Parser
         ["hexcount"] = (0, 1),
         ["hexmax"] = (1, 2),
         ["hexmin"] = (1, 2),
-        ["attachedsum"] = (1, 2),
-        ["attachedcount"] = (0, 1),
-        ["attachedmax"] = (1, 2),
-        ["attachedmin"] = (1, 2),
+        // B21 #85: an optional last text argument names an attachment relation ("Relation = Key")
+        ["attachedsum"] = (1, 3),
+        ["attachedcount"] = (0, 2),
+        ["attachedmax"] = (1, 3),
+        ["attachedmin"] = (1, 3),
         // B6: places and keyed values
         ["hex"] = (0, 0),
         ["distance"] = (2, 2),
         ["keyed"] = (2, 3),
+        ["keyed2"] = (3, 4),   // B21 #89: keyed2(Property, key1, key2[, Holder])
         // B7: visibility
         ["askside"] = (0, 0),
         // B16: text from parts, pairs of dice
@@ -102,7 +104,7 @@ public static class Parser
                 case Call c:
                     if (ExprFacts.IsAggregate(c.Function)) break;
                     for (int i = c.Function is "lookup" or "lookuprange" ? 1 : c.Function == "holder" ? 2 : 0; i < c.Args.Count; i++)
-                        if (!(c.Function == "keyed" && i is 0 or 2)) Walk(c.Args[i]);   // keyed(Property, key, Holder): the two names are not variables
+                        if (!(c.Function == "keyed" && i is 0 or 2) && !(c.Function == "keyed2" && i is 0 or 3)) Walk(c.Args[i]);   // keyed(Property, key, Holder), keyed2(Property, k1, k2, Holder): the names are not variables
                     break;
             }
         }

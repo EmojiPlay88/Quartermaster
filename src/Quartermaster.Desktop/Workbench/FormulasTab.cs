@@ -39,6 +39,10 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
     readonly TextBox _precond = new() { Width = 360, FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 13 };
     readonly TextBlock _precondErr = new() { Foreground = ErrorText, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
     readonly TextBox _refusal = new() { Width = 360 };
+    readonly TextBox _runKey = new() { Width = 360 };   // B21 #96
+    readonly TextBlock _runKeyErr = new() { Foreground = ErrorText, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+    /// <summary>B21 #96: the tooltip of the Run key box.</summary>
+    internal const string RunKeyTip = "The key each run of this formula is counted under, for example hex() for the counter's hex. runs(\"id\", \"turn\", key) counts the runs by any counter with that key. Blank: none.";
     readonly RuleRefRow _refRow = new();
     readonly WrapPanel _phaseChecks = new();
     readonly CheckBox _groupRoll = new() { Content = "Roll once for the group", Margin = new Thickness(0, 0, 0, 2) };
@@ -86,7 +90,12 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
         refusalRow.Children.Add(_refusal);
         ToolTip.SetTip(_precond, "A condition that must be true for the formula to run, for example Charge > 0. When it is false the run is refused and nothing is rolled or written. It cannot use a Roll variable or dice().");
         ToolTip.SetTip(_refusal, "Shown when the condition is false. Empty: \"<formula name> cannot be run now\".");
-        var guardRows = new StackPanel { Children = { precondRow, refusalRow } };
+        var runKeyRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
+        runKeyRow.Children.Add(new TextBlock { Text = "Run key", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0), Width = 100 });
+        runKeyRow.Children.Add(_runKey);
+        runKeyRow.Children.Add(_runKeyErr);
+        ToolTip.SetTip(_runKey, RunKeyTip);
+        var guardRows = new StackPanel { Children = { precondRow, refusalRow, runKeyRow } };
         _refRow.Margin = new Thickness(0, 2, 0, 2);
 
         var rows = new Grid();
@@ -122,6 +131,8 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
         _refusal.PropertyChanged += (_, e) => { if (e.Property != TextBox.TextProperty) return; if (_loadingUi) return; Restart(); };
         _precond.LostFocus += (_, _) => Run(() => FlushPending(final: true));
         _refusal.LostFocus += (_, _) => Run(() => FlushPending(final: true));
+        _runKey.PropertyChanged += (_, e) => { if (e.Property != TextBox.TextProperty) return; if (_loadingUi) return; _runKeyErr.Text = FormulaEdit.SyntaxProblem(_runKey.Text) ?? ""; Restart(); };
+        _runKey.LostFocus += (_, _) => Run(() => FlushPending(final: true));
         _notes.PropertyChanged += (_, e) => { if (e.Property != TextBox.TextProperty) return; if (_loadingUi) return; Restart(); };
         _text.LostFocus += (_, _) => Run(() => FlushPending(final: true));
         _applies.LostFocus += (_, _) => Run(() => FlushPending(final: true));
@@ -375,13 +386,15 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
         {
             var f = Current;
             var on = f != null;
-            _text.IsEnabled = _applies.IsEnabled = _precond.IsEnabled = _refusal.IsEnabled = _notes.IsEnabled = _refRow.LinkButton.IsEnabled = _refRow.FindButton.IsEnabled = on;
+            _text.IsEnabled = _applies.IsEnabled = _precond.IsEnabled = _refusal.IsEnabled = _runKey.IsEnabled = _notes.IsEnabled = _refRow.LinkButton.IsEnabled = _refRow.FindButton.IsEnabled = on;
             if (_text.Text != (f?.Text ?? "") && Norm(_text.Text ?? "") != Norm(f?.Text ?? "")) _text.Text = f?.Text ?? "";
             if ((_applies.Text ?? "") != (f?.AppliesTo ?? "")) _applies.Text = f?.AppliesTo ?? "";
             _appliesErr.Text = FormulaEdit.SyntaxProblem(_applies.Text) ?? "";
             if ((_precond.Text ?? "") != (f?.Precondition ?? "")) _precond.Text = f?.Precondition ?? "";
             _precondErr.Text = FormulaEdit.SyntaxProblem(_precond.Text) ?? "";
             if ((_refusal.Text ?? "") != (f?.RefusalMessage ?? "")) _refusal.Text = f?.RefusalMessage ?? "";
+            if ((_runKey.Text ?? "") != (f?.RunKey ?? "")) _runKey.Text = f?.RunKey ?? "";
+            _runKeyErr.Text = FormulaEdit.SyntaxProblem(_runKey.Text) ?? "";
             if (Norm(_notes.Text ?? "") != Norm(f?.Notes ?? "")) _notes.Text = f?.Notes ?? "";
             LoadPhaseChecks(f);
             _groupRoll.IsEnabled = on;
@@ -427,6 +440,7 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
         var refusal = Blank(_refusal.Text);
         var precondChanged = f.Precondition != precond;
         if (f.RefusalMessage != refusal) Commit(x => x with { RefusalMessage = refusal });
+        if (f.RunKey != Blank(_runKey.Text)) Commit(x => FormulaEdit.WithRunKey(x, _runKey.Text));   // B21 #96
         var textChanged = Norm(f.Text) != Norm(text);   // the box may hand back LF for a stored CRLF: that is no edit
         if (Norm(f.Notes ?? "") != Norm(notes)) Commit(x => x with { Notes = notes.Length == 0 ? null : notes });
         if (textChanged || precondChanged || (f.AppliesTo ?? "").Trim() != apply)
@@ -533,6 +547,7 @@ public sealed partial class FormulasTab : UserControl, IRuleRefEditor
     internal TextBox Notes => _notes;
     internal TextBox Precondition => _precond;
     internal TextBox RefusalMessage => _refusal;
+    internal TextBox RunKeyBox => _runKey;
     internal string ErrorLabel => _err.Text ?? "";
     internal string AppliesError => _appliesErr.Text ?? "";
     internal bool GoToErrorVisible => _goto.IsVisible;

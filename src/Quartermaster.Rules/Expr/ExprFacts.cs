@@ -80,6 +80,9 @@ public static class ExprFacts
                 case Call c:
                     if (c.Function == "keyed" && c.Args.Count >= 2 && c.Args[0] is VarRef p)
                         found.Add((p.Name, c.Args.Count > 2 ? KeyedHolder(c.Args[2]) : null, c.Args[1]));
+                    // B21 #89: keyed2(Property, k1, k2[, Holder]) reads the same way; its key expression is the first part
+                    if (c.Function == "keyed2" && c.Args.Count >= 3 && c.Args[0] is VarRef p2)
+                        found.Add((p2.Name, c.Args.Count > 3 ? KeyedHolder(c.Args[3]) : null, c.Args[1]));
                     foreach (var a in c.Args) Walk(a);
                     break;
             }
@@ -115,13 +118,48 @@ public static class ExprFacts
     public static (string? Property, string? Filter) AggregateArgs(Call c) =>
         (c.Args.Count > 0 ? (c.Args[0] as VarRef)?.Name : null, c.Args.OfType<TextLit>().FirstOrDefault()?.Value);
 
-    /// <summary>
-    /// Every aggregate call (see <see cref="IsAggregate"/>) in the expression, in text order, as (function, property, filter) from
-    /// <see cref="AggregateArgs"/>. Aggregates nested in another call's arguments are found too; a filter's text is not parsed.
-    /// </summary>
-    public static List<(string Function, string? Property, string? Filter)> AggregateReads(AstExpr e)
+    /// <summary>B21 #85: the attachment relation text of an attached* call (its second text argument: after the filter), as written; null
+    /// for every other call and for an attached* call without one.</summary>
+    public static string? AggregateRelation(Call c) =>
+        IsAttachedAggregate(c.Function) ? c.Args.OfType<TextLit>().Skip(1).FirstOrDefault()?.Value : null;
+
+    /// <summary>B21 #85: the two property names of a relation text <c>Relation = Key</c> (or <c>==</c>; names trimmed, each a bare name as a
+    /// formula writes it); null when the text is not of that form.</summary>
+    public static (string Relation, string Key)? Relation(string? text)
     {
-        var found = new List<(string, string?, string?)>();
+        if (string.IsNullOrWhiteSpace(text)) return null;
+        var at = text.IndexOf('=');
+        if (at < 0) return null;
+        var left = text.Substring(0, at);
+        var right = text.Substring(at + 1);
+        if (right.StartsWith('=')) right = right.Substring(1);
+        if (left.EndsWith('!') || left.EndsWith('<') || left.EndsWith('>') || right.Contains('=')) return null;
+        left = left.Trim();
+        right = right.Trim();
+        return IsName(left) && IsName(right) ? (left, right) : null;
+
+        static bool IsName(string s) =>
+            s.Length > 0 && (char.IsAsciiLetter(s[0]) || s[0] == '_') && s.All(ch => char.IsAsciiLetterOrDigit(ch) || ch == '_');
+    }
+
+    /// <summary>B21 #85: the whole-game call a relation call is: sum, countof, maxof or minof over the filter <c>(filter) and has(Relation) and
+    /// Relation == key</c> (the user's filter first, so its side() test rules a counter out before the relation is read; no filter: the
+    /// relation test alone). <paramref name="key"/> is the evaluated counter's whole-number key.</summary>
+    public static (string Function, string Filter) RelationCall(string fn, string? filter, string relation, string keyProperty, long key)
+    {
+        var whole = fn switch { "attachedcount" => "countof", "attachedmax" => "maxof", "attachedmin" => "minof", _ => "sum" };
+        var test = $"has({relation}) and {relation} == {key.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        return (whole, string.IsNullOrWhiteSpace(filter) ? test : $"({filter}) and {test}");
+    }
+
+    /// <summary>
+    /// Every aggregate call (see <see cref="IsAggregate"/>) in the expression, in text order, as (function, property, filter, relation) from
+    /// <see cref="AggregateArgs"/> and <see cref="AggregateRelation"/> (B21 #85; null without one). Aggregates nested in another call's
+    /// arguments are found too; a filter's text is not parsed.
+    /// </summary>
+    public static List<(string Function, string? Property, string? Filter, string? Relation)> AggregateReads(AstExpr e)
+    {
+        var found = new List<(string, string?, string?, string?)>();
         Walk(e);
         return found;
 
@@ -135,7 +173,7 @@ public static class ExprFacts
                     if (IsAggregate(c.Function))
                     {
                         var (property, filter) = AggregateArgs(c);
-                        found.Add((c.Function, property, filter));
+                        found.Add((c.Function, property, filter, AggregateRelation(c)));
                     }
                     foreach (var a in c.Args) Walk(a);
                     break;
@@ -183,6 +221,15 @@ public static class ExprFacts
         _ => false,
     };
 
+    /// <summary>B21 #96: true when the expression calls runs() with a run key (a third argument): a count over every counter's runs.</summary>
+    public static bool CallsKeyedRuns(AstExpr e) => e switch
+    {
+        Unary u => CallsKeyedRuns(u.Operand),
+        Binary b => CallsKeyedRuns(b.Left) || CallsKeyedRuns(b.Right),
+        Call c => (c.Function == "runs" && c.Args.Count > 2) || c.Args.Any(CallsKeyedRuns),
+        _ => false,
+    };
+
     /// <summary>A formula that needs a unit (a Unit binding, a same-hex Piece or Draw binding or a Unit output) or is offered on counter menus (B17 #95),
     /// as <c>PieceFilter.FormulasFor</c> tests it: its runs are counted per counter.</summary>
     private static bool NeedsUnit(FormulaDef? f) =>
@@ -207,6 +254,13 @@ public static class ExprFacts
                     if (c.Args.Count < 2 || c.Args[0] is not VarRef kp) return false;
                     if (c.Args.Count == 2 && pack.PropertyByName(kp.Name) is not { Scope: PropertyScope.Holders }) return false;
                     return Check(c.Args[1], pack);
+                }
+                if (c.Function == "keyed2")
+                {
+                    // B21 #89: as keyed(), with two keys and the holder fourth
+                    if (c.Args.Count < 3 || c.Args[0] is not VarRef kp2) return false;
+                    if (c.Args.Count == 3 && pack.PropertyByName(kp2.Name) is not { Scope: PropertyScope.Holders }) return false;
+                    return Check(c.Args[1], pack) && Check(c.Args[2], pack);
                 }
                 if (IsAggregate(c.Function)) return true;   // the property and filter are read per piece, whatever they name
                 if (c.Function == "runs" && c.Args.Count > 0 && c.Args[0] is TextLit id && NeedsUnit(pack.ById<FormulaDef>(id.Value)))

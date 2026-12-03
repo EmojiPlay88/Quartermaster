@@ -33,7 +33,7 @@ public sealed partial class LedgerWindow
     internal string KeyedHeaderText => _keyedHeader.Text ?? "";
 
     /// <summary>The panel's rows as shown: Property, Key, Value.</summary>
-    internal IReadOnlyList<string[]> KeyedRowTexts => _keyedCells.Select(c => new[] { c.Property.Name, c.Key, KeyedValueShown(c) }).ToList();
+    internal IReadOnlyList<string[]> KeyedRowTexts => _keyedCells.Select(c => new[] { c.Property.Name, KeyedValues.ShowKey(c.Key), KeyedValueShown(c) }).ToList();
 
     void InitKeyed()
     {
@@ -67,7 +67,7 @@ public sealed partial class LedgerWindow
         if (cells.Count == 0) return;
         _keyedRows.Children.Add(KeyedRow("Property", "Key", "Value", header: true, -1));
         for (var i = 0; i < cells.Count; i++)
-            _keyedRows.Children.Add(KeyedRow(cells[i].Property.Name, cells[i].Key, KeyedValueShown(cells[i]), header: false, i));
+            _keyedRows.Children.Add(KeyedRow(cells[i].Property.Name, KeyedValues.ShowKey(cells[i].Key), KeyedValueShown(cells[i]), header: false, i));
     }
 
     Control KeyedRow(string property, string key, string value, bool header, int index)

@@ -399,13 +399,19 @@ public static class PieceFilter
             startingValue ? throw NotInStartingValue("holder") : HolderRead(s, pack, holder, property, filters.Model, filters);
         public Value Aggregate(string fn, string? property, string? filter) =>
             startingValue ? throw NotInStartingValue(fn) : PieceAggregates.Evaluate(fn, property, filter, p, filters);
+        public Value AggregateBy(string fn, string? property, string? filter, string relation) =>
+            startingValue ? throw NotInStartingValue(fn) : PieceAggregates.Evaluate(fn, property, filter, p, filters, relation);
         public double Runs(string formulaId, string period) =>
             startingValue ? throw NotInStartingValue("runs") : RunIndex.Count(s, pack, formulaId, p.Id, period, sides);
+        public double RunsBy(string formulaId, string period, string key) =>
+            startingValue ? throw NotInStartingValue("runs") : RunIndex.CountBy(s, pack, formulaId, period, key);
         // B6: places and keyed values (without a module model, as while seeding, hex() and distance() are not available)
         public Value Hex() => startingValue ? throw NotInStartingValue("hex") : KeyedValues.Hex(p, filters.Model);
         public double Distance(string a, string b) => startingValue ? throw NotInStartingValue("distance") : KeyedValues.Distance(filters.Model, p, a, b);
         public double Keyed(string property, Value key, string? holder) =>
             startingValue ? throw NotInStartingValue("keyed") : KeyedValues.Read(s, pack, filters.Model, p, property, key, holder, sides);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) =>
+            startingValue ? throw NotInStartingValue("keyed2") : KeyedValues.Read(s, pack, filters.Model, p, property, key1, holder, sides, key2);
     }
 
     /// <summary>
@@ -453,9 +459,11 @@ public static class PieceFilter
             PieceAggregates.Evaluate(fn, property, filter, null, Filters);
         /// <summary>No piece: the formula's runs made without a unit (hidden in a player view).</summary>
         public double Runs(string formulaId, string period) => RunIndex.Count(s, pack, formulaId, null, period);
+        public double RunsBy(string formulaId, string period, string key) => RunIndex.CountBy(s, pack, formulaId, period, key);
         // B6: places and keyed values (no piece: a Pieces property, or a Both one, has no unit to read)
         public Value Hex() => KeyedValues.Hex(null, model);
         public double Distance(string a, string b) => KeyedValues.Distance(model, null, a, b);
         public double Keyed(string property, Value key, string? holder) => KeyedValues.Read(s, pack, model, null, property, key, holder, null);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) => KeyedValues.Read(s, pack, model, null, property, key1, holder, null, key2);
     }
 }

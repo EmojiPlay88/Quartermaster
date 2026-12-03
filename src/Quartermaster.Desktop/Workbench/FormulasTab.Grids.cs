@@ -76,6 +76,7 @@ public sealed partial class FormulasTab
     internal const string LayerHint = "Set layer: the layer's name on the counter, or for a layer with no name its description or #N (the Nth layer as VASSAL's piece editor lists them); the value is the level (0 = off).";
     const string ToMapHint = "Remove: move the counter to this map instead of deleting it.";
     internal const string KeyHint = "For a keyed property: the key this output writes, e.g. hex() for the counter's hex, turn() + 2, or a table row in quotes.";
+    internal const string Key2Hint = "For a property keyed by two parts (Keyed by \"Turn, Table: ...\"): the second key this output writes, e.g. a table row in quotes.";
     internal const string MarginHint = "Reveal only: how wide the revealed range is. 0 or blank shows the exact value; 2 shows a range such as between 3 and 5 that holds the value.";
     internal const string DeleteText = "(delete)";
     internal const string WhenHint = "Place, Remove, Set layer, Set mask or Reveal: do the effect only when this is true, e.g. result() == 0 (result() is the formula's result). Blank = always.";
@@ -100,7 +101,9 @@ public sealed partial class FormulasTab
             new EditColumn("Margin", Weight: 70),
             new EditColumn("Holder variable", EditColumnKind.Combo, Weight: 80),
             new EditColumn("When", Weight: 90),
+            new EditColumn("Key 2", Weight: 90),   // B21 #89: last, so the older columns keep their places
         ]);
+        _out.SetHeaderToolTip(16, Key2Hint);
         _out.SetHeaderToolTip(15, WhenHint);
         _out.SetHeaderToolTip(13, MarginHint);
         _out.SetHeaderToolTip(14, HolderVariableHint);
@@ -326,7 +329,7 @@ public sealed partial class FormulasTab
             var choice = FormulaEdit.FormatNameList((o.PropertyChoice ?? new()).Select(id => pack.ById<PropertyDef>(id)?.Name ?? FormulaEdit.Missing));
             var toMap = o.ToMapId == null ? DeleteText : MapRefs.Find(_s.Model.Maps, o.ToMapId)?.Name ?? FormulaEdit.Missing;
             rows.Add([o.Target.ToString(), holder, prop, o.Op.ToString(), o.Expr ?? "", choice, o.PropertySelect ?? "",
-                o.Action.ToString(), o.PieceVariable ?? "", o.Slot ?? "", o.Layer ?? "", toMap, o.Key ?? "", o.Margin ?? "", o.HolderVariable ?? "", o.When ?? ""]);
+                o.Action.ToString(), o.PieceVariable ?? "", o.Slot ?? "", o.Layer ?? "", toMap, o.Key ?? "", o.Margin ?? "", o.HolderVariable ?? "", o.When ?? "", o.Key2 ?? ""]);
         }
         _out.SetRows(rows);
         for (var r = 0; r < f.Outputs.Count; r++)
@@ -368,6 +371,8 @@ public sealed partial class FormulasTab
             _out.SetCellToolTip(r, 14, o.Target == OutputTarget.Holder ? HolderVariableHint : "");
             _out.SetCellToolTip(r, 15, WhenHint);
             _out.SetCellReadOnly(r, 15, o.Action == OutputAction.Write);
+            _out.SetCellToolTip(r, 16, Key2Hint);
+            _out.SetCellReadOnly(r, 16, o.Action != OutputAction.Write);
         }
     }
 
@@ -456,6 +461,11 @@ public sealed partial class FormulasTab
                 again = true;
                 if (f.Outputs[row].Action == OutputAction.Write) break;
                 if (TryExpression(text, "When", out var when)) Commit(x => FormulaEdit.SetOutput(x, row, o => FormulaEdit.WithWhen(o, when)));
+                break;
+            case 16:
+                again = true;
+                if (f.Outputs[row].Action != OutputAction.Write) break;
+                if (TryExpression(text, "Key 2", out var key2)) Commit(x => FormulaEdit.SetOutput(x, row, o => FormulaEdit.WithKey2(o, key2)));
                 break;
         }
         if (again) Dispatcher.UIThread.Post(() => Run(RebuildOutputs));

@@ -233,6 +233,11 @@ public static class LedgerTabs
                 // The property name is read as has() reads it; the filter text is its own expression, checked the same way.
                 var (property, filter) = ExprFacts.AggregateArgs(c);
                 if (property != null && !Known(property)) return property;
+                if (ExprFacts.AggregateRelation(c) is { } relation && ExprFacts.Relation(relation) is { } r)   // B21 #85
+                {
+                    if (!Known(r.Relation)) return r.Relation;
+                    if (!Known(r.Key)) return r.Key;
+                }
                 try { return string.IsNullOrWhiteSpace(filter) ? null : UnknownProperty(Parser.Parse(filter), pack); }
                 catch (ParseError) { return null; }
             }

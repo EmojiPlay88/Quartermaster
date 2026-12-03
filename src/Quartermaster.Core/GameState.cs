@@ -211,7 +211,7 @@ public sealed class GameState
             case ResolveRun rr: DoResolve(rr); break;
             case AddLogLine al:
             {
-                var line = LogBuilder.Line(this, al.Kind ?? LogKind.System, al.Text ?? "", al.Who, al.At, al.PieceId, al.SideId, al.FormulaId, al.Error, al.AppliedRun);
+                var line = LogBuilder.Line(this, al.Kind ?? LogKind.System, al.Text ?? "", al.Who, al.At, al.PieceId, al.SideId, al.FormulaId, al.Error, al.AppliedRun, al.RunKey, al.StampPhase);
                 Log.Add(al.SeenBy == null ? line : line with { SeenBy = al.SeenBy.ToList() });
                 break;
             }
@@ -408,9 +408,27 @@ public sealed class GameState
 
     void DoDropPastTurns(DropPastTurns dp)
     {
-        var ids = (dp.PropertyIds ?? Array.Empty<string>()).Where(x => x != null).ToHashSet(StringComparer.Ordinal);
-        RemoveKeyed(ids, k => int.TryParse(k, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var turn)
-            && turn < dp.Turn);
+        static bool Past(string k, int below) => int.TryParse(k, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var turn)
+            && turn < below;
+        if (dp.Parts == null)
+        {
+            var ids = (dp.PropertyIds ?? Array.Empty<string>()).Where(x => x != null).ToHashSet(StringComparer.Ordinal);
+            RemoveKeyed(ids, k => Past(k, dp.Turn));
+            return;
+        }
+        // B21 #89: a key of two parts is dropped by its turn part
+        var list = dp.PropertyIds ?? Array.Empty<string>();
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (list[i] == null) continue;
+            int part = i < dp.Parts.Count ? dp.Parts[i] : 0;
+            RemoveKeyed(new HashSet<string>(StringComparer.Ordinal) { list[i] }, k =>
+            {
+                if (part is not (1 or 2)) return Past(k, dp.Turn);   // 0 (or a part no pair has): the whole key
+                var bits = k.Split(KeyedValues.PairSeparator);
+                return bits.Length == 2 && Past(bits[part - 1], dp.Turn);
+            });
+        }
     }
 
     /// <summary>Removes the value keys matching <paramref name="drop"/> of the listed properties from every keyed ledger; whatever is left
