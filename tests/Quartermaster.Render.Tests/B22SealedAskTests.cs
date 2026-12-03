@@ -48,7 +48,7 @@ public class B22SealedAskTests : IDisposable
     private const string Masked = "rm";
 
     private (ModuleSession S, PhaseController C, IntentExecutor X) Open(bool green = false, List<string>? sealedSides = null,
-        FormulaDef? extra = null, bool masked = false, IEnumerable<StartEntry>? weatherStart = null)
+        FormulaDef? extra = null, bool masked = false, IEnumerable<StartEntry>? supplyStart = null)
     {
         var fx = PhaseFixture.Module();
         _fixtures.Add(fx);
@@ -86,8 +86,8 @@ public class B22SealedAskTests : IDisposable
                 ColumnKeys = new() { "Value" }, Cells = new() { new() { "1" }, new() { "2" }, new() { "3" } },
             }).ToList(),
             Formulas = p.Formulas.Append(Wager(sealedSides)).Concat(extra == null ? Array.Empty<FormulaDef>() : new[] { extra }).ToList(),
-            Phases = weatherStart == null ? p.Phases
-                : p.Phases.Select(ph => ph.Id == "ph-weather" ? ph with { OnStart = weatherStart.ToList() } : ph).ToList(),
+            Phases = supplyStart == null ? p.Phases
+                : p.Phases.Select(ph => ph.Id == "ph-supply" ? ph with { OnStart = supplyStart.ToList() } : ph).ToList(),
         });
         if (masked) s.Game!.Rebase();
         var c = new PhaseController(s, (cmd, st) => CommandLog.Prepare(cmd, st, s));
@@ -363,15 +363,17 @@ public class B22SealedAskTests : IDisposable
     [Fact]
     public void M3_a_guest_answers_its_sealed_start_entry_even_when_the_formula_writes_another_sides_holder()
     {
-        // A side-less sealed start entry: each side answers; the host applies the pack's formula at release, so the guest's write rule
-        // (another side's holder) is not checked on the stored answer. Pinned as intended (B22 review M3).
+        // A sealed start entry of Red's phase: each side answers; the host applies the pack's formula at release, so the guest's write rule
+        // (the Global holder during another side's phase) is not checked on the stored answer. Pinned as intended (B22 review M3).
         var poll = new FormulaDef
         {
             Id = "f-poll", Name = "Poll", Text = "bid",
             Bindings = new() { new VariableBinding { Variable = "bid", Kind = BindingKind.Input, Min = 0, Max = 10 } },
             Outputs = new() { new FormulaOutput { Target = OutputTarget.Global, Property = "p-wager", Op = OutputOp.Set, Key = "askside()" } },
         };
-        var (s, c, x) = Open(extra: poll, weatherStart: new[] { new StartEntry { FormulaId = "f-poll", ForEach = ForEachMode.Once, Sealed = true } });
+        var (s, c, x) = Open(extra: poll, supplyStart: new[] { new StartEntry { FormulaId = "f-poll", ForEach = ForEachMode.Once, Sealed = true } });
+        c.Advance();   // Weather -> Supply (Red's phase)
+        Assert.Equal("ph-supply", s.Game!.State.Position!.PhaseId);
         var blue = AskOf(s, "f-poll", "blue");
         var r = x.Execute("p2", Blue, new FormulaIntent("f-poll", null, blue.Id, new Dictionary<string, string> { ["bid"] = "4" }, false));
         Assert.True(r.Ok, r.Message);
