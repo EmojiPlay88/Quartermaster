@@ -1168,7 +1168,13 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 if (_chooserDone) return _chooser;
                 _chooserDone = true;
                 if (r.PickSides == null || s.IsPlayerView) return null;
-                if (r.ChooserState is { IsPlayerView: true } given) return _chooser = new Chooser(owner, given);   // B22 #106: the caller's view
+                if (r.ChooserState is { IsPlayerView: true } given)
+                {
+                    // B22 review M4: the caller's view is trusted to be this state's view for these sides; its sides at least must match.
+                    System.Diagnostics.Debug.Assert(given.ViewSides != null && given.ViewSides.ToHashSet(StringComparer.Ordinal).SetEquals(r.PickSides),
+                        "RunRequest.ChooserState is not a view for the run's PickSides");
+                    return _chooser = new Chooser(owner, given);   // B22 #106: the caller's view
+                }
                 PieceChoices.ViewBuilds++;
                 var view = PlayerView.For(s, owner._pack, owner._model, r.PickSides);
                 return _chooser = new Chooser(owner, view);
