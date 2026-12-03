@@ -100,8 +100,11 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
             return Cached(pack, f, variable, runPieceId, () =>
             {
                 var sides = FormulaMasking.PickSides(s);
-                var shown = sides == null || st.IsPlayerView ? st : PlayerView.For(st, pack, s.Model, sides);
-                return InputChoices.For(shown, pack, s.Model, f, variable, runPieceId);
+                if (sides == null || st.IsPlayerView) return InputChoices.For(st, pack, s.Model, f, variable, runPieceId);
+                // B22 #106: a filter reading nothing the seat lacks is listed on the full state; otherwise one view serves every row
+                if (!ChooserViews.Needed(pack, s.Model, input.ChoicesFilter, sides))
+                    return InputChoices.For(st, pack, s.Model, f, variable, runPieceId, keepMissing: true);
+                return InputChoices.For(_chooserViews.For(st, pack, s.Model, sides), pack, s.Model, f, variable, runPieceId);
             });
         return KeyChoices.For(pack, f, variable);
     }
@@ -112,6 +115,9 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
             || ChoicesFor(variable) is { Count: > 0 });
 
     private readonly Dictionary<(string Variable, string? RunPiece), IReadOnlyList<string>?> _pieceLabels = new();
+
+    /// <summary>B22 #106: the seat's view, built once per state for every row and column.</summary>
+    private readonly ChooserViewCache _chooserViews = new();
     private object? _pieceLabelsKey;
 
     /// <summary>A Piece column's labels for a run piece (null: the column's, in label order), cached per (state object, its fingerprint, rules
@@ -178,6 +184,7 @@ public sealed class BatchModel(ModuleSession s, Func<string?, string?, FormulaTr
                 Checked = s.Game!.State.Difficulty != Difficulty.FullyAuto,
                 Moved = u.Moved,
                 AskSideId = Run?.AskSideId,   // askside() names the asked side (B7)
+                ChooserViewSource = _chooserViews.SourceFor(s),   // B22 #106: one view per state for every row
             };
             FormulaMasking.Configure(model, s);
             _models[row] = model;

@@ -239,7 +239,7 @@ public sealed class MenuBatchGridTests : IDisposable
         Click(ButtonOf(win, "Apply all"));   // hardcore, nothing typed: the first row cannot apply
         Pump();
         Assert.True(win.IsVisible);   // nothing applied: the grid stays open so the player can finish
-        Assert.Equal("Nothing applied: row 1 cannot be applied yet.", win.StatusText);
+        Assert.StartsWith("Nothing applied: row 1 cannot be applied yet: Waiting for: Moved, ", win.StatusText);   // B22 #105: the row's own status
         Assert.Equal(40, Fuel(w, PhaseFixture.RedOne));
         Assert.Equal(40, Fuel(w, PhaseFixture.RedTwo));
     }

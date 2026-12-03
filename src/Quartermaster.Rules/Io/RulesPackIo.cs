@@ -297,6 +297,7 @@ public static class RulesPackIo
             Name = f.Name ?? "",
             Text = f.Text ?? "",
             Phases = f.Phases?.Select(i => i ?? "").ToList(),
+            SealedSides = f.SealedSides is { Count: > 0 } ss ? ss.Select(i => i ?? "").ToList() : null,
             Precondition = string.IsNullOrWhiteSpace(f.Precondition) ? null : f.Precondition,
             RunKey = string.IsNullOrWhiteSpace(f.RunKey) ? null : f.RunKey,   // B21 #96
             RefusalMessage = string.IsNullOrWhiteSpace(f.RefusalMessage) ? null : f.RefusalMessage,
@@ -307,7 +308,7 @@ public static class RulesPackIo
                 Property = o.Property ?? "",
                 Expr = string.IsNullOrWhiteSpace(o.Expr) ? null : o.Expr,
                 PropertySelect = string.IsNullOrWhiteSpace(o.PropertySelect) ? null : o.PropertySelect,
-                PieceVariable = Blank(o.PieceVariable), Slot = Blank(o.Slot), Layer = Blank(o.Layer), ToMapId = Blank(o.ToMapId), Key = Blank(o.Key), Key2 = Blank(o.Key2), Margin = Blank(o.Margin), HolderVariable = Blank(o.HolderVariable), When = Blank(o.When),
+                PieceVariable = Blank(o.PieceVariable), Slot = Blank(o.Slot), Layer = Blank(o.Layer), ToMapId = Blank(o.ToMapId), Key = Blank(o.Key), Key2 = Blank(o.Key2), Margin = Blank(o.Margin), Stated = Blank(o.Stated), StatedTo = Blank(o.StatedTo), HolderVariable = Blank(o.HolderVariable), When = Blank(o.When),
                 PropertyChoice = o.PropertyChoice?.Where(i => i != null).ToList() is { Count: > 0 } ids ? ids : null,
             }).ToList(),
         }).ToList(),

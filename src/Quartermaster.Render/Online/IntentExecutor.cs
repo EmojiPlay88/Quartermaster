@@ -59,6 +59,7 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
                 ChatIntent ch => Chat(g, who, ch.Text, name),
                 ScheduleIntent si => Schedule(held, who, si.RowId),
                 DismissIntent di => Dismiss(held, who, di.RowId, di.Overdue),
+                SealedAskIntent sa => SealedAsk(held, who, sa),
                 EndAnswerIntent ea => EndAnswer(sides, held, who, ea.End),
                 HideAlertIntent => IntentResult.Refused(HostOnlyText),
                 _ => IntentResult.Refused(HostOnlyText),
@@ -376,6 +377,16 @@ public sealed class IntentExecutor(ModuleSession s, PhaseController c)
         return why == null ? IntentResult.Done() : IntentResult.Refused(why);
     }
 
+    /// <summary>B22 #108: a guest asks a sealed question on a counter, run for the sender's sides (<see cref="PhaseController.AskSealed"/>
+    /// checks the counter, the formula and the phase; its refusal is passed through).</summary>
+    private IntentResult SealedAsk(IReadOnlySet<string> sides, string who, SealedAskIntent i)
+    {
+        if (BadId(i.FormulaId) || (i.PieceId != null && BadId(i.PieceId))) return IntentResult.Refused(NotUnderstoodText);
+        string? why;
+        using (c.ActingFor(sides, who, _own)) why = c.AskSealed(i.FormulaId, i.PieceId);
+        return why == null ? IntentResult.Done() : IntentResult.Refused(why);
+    }
+
     // ---- the confirm before a game end (B12 #114) ----
 
     /// <summary>The host's history: a guest's Cancel undoes through it (as the host's own Undo), so the log and every guest see an ordinary
@@ -510,8 +521,11 @@ internal static class FormulaIntentRunner
             if (!full.Pieces.TryGetValue(i.PieceId, out piece) || (sides != null && !new PieceAccess(full, pack, s.Model, sides).CanSee(i.PieceId)))
                 return (null, GoneUnitText);
         }
-        if (!s.CanActFor(i.PieceId, sides)) return (null, $"That unit {ModuleSession.OtherSideText}.");
-        if (guest && sides != null && GuestRule(s, pack, f, i.PieceId, sides, at) is { } why) return (null, why);
+        // B22 #108: a sealed run's answer is stored, not applied: its asked side answers on another side's counter, in any phase.
+        var sealedAnswer = i.RunId != null && full.Pending.FirstOrDefault(r => r != null && r.Id == i.RunId) is { Seal: not null, AskSideId: { Length: > 0 } sealedSide }
+            && sides != null && sides.Contains(sealedSide);
+        if (!sealedAnswer && !s.CanActFor(i.PieceId, sides)) return (null, $"That unit {ModuleSession.OtherSideText}.");
+        if (guest && sides != null && !sealedAnswer && GuestRule(s, pack, f, i.PieceId, sides, at) is { } why) return (null, why);
         double? moved = null;
         string? group = null;
         string? askSide = null;

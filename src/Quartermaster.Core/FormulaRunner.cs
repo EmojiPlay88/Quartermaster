@@ -54,7 +54,14 @@ public sealed record DrawPreview(string Variable, IReadOnlyList<(string PieceId,
 /// <param name="Value">The value read at the run, after the run's earlier writes to the same ledger key and property; null when unknown (a
 /// player view lacking it, or a computed value that cannot be worked out), so no line is logged.</param>
 /// <param name="Margin">The width of the revealed range, 0 to 1000; 0 shows the exact value.</param>
-public sealed record RevealPreview(string Subject, string PropertyId, double? Value, int Margin);
+public sealed record RevealPreview(string Subject, string PropertyId, double? Value, int Margin)
+{
+    /// <summary>B22 #112: the value the owner stated (checked at the run): the line shows it, or with <see cref="StatedTo"/> the stated
+    /// window, and no die is drawn. Null = the engine's random window.</summary>
+    public double? Stated { get; init; }
+    /// <summary>B22 #112: the high end of the stated window (null: a stated value).</summary>
+    public double? StatedTo { get; init; }
+}
 
 /// <summary>B19 #104: a Roll binding of a formula with PrivateRolls that its "Only when" skipped: logged as a die not rolled at
 /// <paramref name="Position"/> (the number of the run's rolled dice before it), so another side's redacted view reads as if it were rolled.</summary>
@@ -161,6 +168,11 @@ public sealed record RunRequest(string FormulaId, string? PieceId, IReadOnlyDict
     /// <summary>B7: the side answering this run (an ask run's or a sealed run's <see cref="PendingRun.AskSideId"/>): <c>askside()</c> reads
     /// its name (the id when the name is blank). Null = no side answers (<c>askside()</c> is <c>""</c>).</summary>
     public string? AskSideId { get; init; }
+
+    /// <summary>B22 #106: a player view of the run's state for <see cref="PickSides"/> that the caller already built (the formula dialog's
+    /// cached list view): used as the chooser's view instead of building one. It must be <see cref="PlayerView.For"/> of the same state for
+    /// the same sides; ignored without PickSides or on a player view. Never saved or sent.</summary>
+    public GameState? ChooserState { get; init; }
 }
 
 /// <summary>Binds a formula's variables to game data, evaluates it and previews/produces the ledger commands. Run never throws.</summary>
@@ -501,7 +513,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         bool IsDraw(FormulaOutput o) => o.Target == OutputTarget.Piece && o.PieceVariable != null && drawVars.Contains(o.PieceVariable);
 
         var result = Evaluator.Evaluate(expr, new RunContext(run));
-        var working = WorkingLine.Render(expr, formula.Text ?? "", n => run.Cached(n)?.Value, run.Label) + " = " + result.Display();
+        var working = WorkingLine.Render(expr, formula.Text ?? "", n => run.Cached(n)?.Value, run.Label, n => run.Cached(n)?.Skipped == true)
+            + " = " + result.Display();
 
         var outputs = new List<OutputPreview>();
         var parts = new List<string>();
@@ -873,6 +886,20 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         var prop = OutputProperty(o, run);
         if (KeyedFacts.IsKeyed(prop)) throw new EvalError(outputError(oi, $" reveals keyed property \"{prop.Name}\"; a reveal shows one value"));
         var margin = 0;
+        // B22 review I2: a statement by a player who may not see everything (a view, or a chooser on the full state) is checked only against
+        // a margin over what that player surely sees, else a preview's verdict would tell the margin bit by bit. Refused before it is read.
+        // The run's counter's own values count only when the stater sees them (its side held, not masked from it, the value not hidden).
+        Func<string, bool>? stater = s.IsPlayerView ? HiddenValues.HeldBy(s) : run.Request.PickSides is { } pick ? side => pick.Contains(side) : null;
+        bool UnitSeen(PropertyDef? p)
+        {
+            if (piece == null || p == null || stater == null) return false;
+            var side = run.Sides.Value(piece);
+            if (PieceAccess.Masking(piece) is not { Hidden: false, Mask: null } && (side == null || !stater(side))) return false;
+            try { return !HiddenValues.PieceValueHidden(_pack, p, side, stater); }
+            catch (Exception) { return false; }   // fail closed
+        }
+        if (!string.IsNullOrWhiteSpace(o.Stated) && stater != null && !FormulaVariables.StatedMarginSafe(_pack, run.Formula, o.Margin, UnitSeen))
+            throw new EvalError($"The margin for {prop.Name} cannot be used with a stated value");
         if (!string.IsNullOrWhiteSpace(o.Margin))
         {
             var m = Evaluator.Evaluate(Parse(run.Formula, o.Margin), new RunContext(run));
@@ -884,26 +911,33 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         var held = view ? HiddenValues.HeldBy(s) : null;
         string key, subject;
         bool hidden;
+        Func<Func<string, bool>, bool> hiddenFrom;   // B22 #112: whether the value is hidden from a holder of the given sides
+        PieceInstance? onPiece = null;               // B22 #112: the counter revealed (a masked one is not stated by another side)
         switch (o.Target)
         {
             case OutputTarget.Unit:
                 key = LedgerKey.Piece(piece!.Id);
                 subject = RealName(piece);
-                hidden = view && (PlayerView.IsPlaceholder(piece) || HiddenValues.PieceValueHidden(_pack, prop, piece, run.Sides, held!));
+                onPiece = piece;
+                hiddenFrom = holds => HiddenValues.PieceValueHidden(_pack, prop, piece, run.Sides, holds);
+                hidden = view && (PlayerView.IsPlaceholder(piece) || hiddenFrom(held!));
                 break;
             case OutputTarget.Piece:
             {
                 var tp = targets[o.PieceVariable!];
                 key = LedgerKey.Piece(tp.Piece.Id);
                 subject = tp.Name;
-                hidden = view && (PlayerView.IsPlaceholder(tp.Piece) || HiddenValues.PieceValueHidden(_pack, prop, tp.Piece, run.Sides, held!));
+                onPiece = tp.Piece;
+                hiddenFrom = holds => HiddenValues.PieceValueHidden(_pack, prop, tp.Piece, run.Sides, holds);
+                hidden = view && (PlayerView.IsPlaceholder(tp.Piece) || hiddenFrom(held!));
                 break;
             }
             case OutputTarget.Global:
                 EnsureKept(_pack, HolderDef.GlobalId, prop);
                 key = LedgerKey.Holder(HolderDef.GlobalId);
                 subject = "Global";
-                hidden = view && HiddenValues.HolderValueHidden(s, _pack, HolderDef.GlobalId, prop, held!);
+                hiddenFrom = holds => HiddenValues.HolderValueHidden(s, _pack, HolderDef.GlobalId, prop, holds);
+                hidden = view && hiddenFrom(held!);
                 break;
             case OutputTarget.Holder when !string.IsNullOrWhiteSpace(o.HolderVariable):
             {
@@ -912,24 +946,55 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 EnsureKept(_pack, hid, prop);
                 key = LedgerKey.Holder(hid);
                 subject = HolderText(_pack, hid);
-                hidden = view && HiddenValues.HolderValueHidden(s, _pack, hid, prop, held!);
+                hiddenFrom = holds => HiddenValues.HolderValueHidden(s, _pack, hid, prop, holds);
+                hidden = view && hiddenFrom(held!);
                 break;
             }
             case OutputTarget.Holder:
+            {
                 if (o.HolderId == null || (o.HolderId != HolderDef.GlobalId && _pack.ById<HolderDef>(o.HolderId) == null))
                     throw new EvalError("An output refers to a deleted holder");
-                EnsureKept(_pack, o.HolderId, prop);
-                key = LedgerKey.Holder(o.HolderId);
-                subject = HolderText(_pack, o.HolderId);
-                hidden = view && HiddenValues.HolderValueHidden(s, _pack, o.HolderId, prop, held!);
+                var hid = o.HolderId;
+                EnsureKept(_pack, hid, prop);
+                key = LedgerKey.Holder(hid);
+                subject = HolderText(_pack, hid);
+                hiddenFrom = holds => HiddenValues.HolderValueHidden(s, _pack, hid, prop, holds);
+                hidden = view && hiddenFrom(held!);
                 break;
+            }
             default:
                 throw new EvalError(outputError(oi, $": {o.Action} cannot target {o.Target}"));
         }
         double? value = null;
         if (!hidden)
             value = earlier.LastOrDefault(w => w.Key == key && w.PropertyId == prop.Id && w.ValueKey == null) is { } write ? write.After : run.ReadKnown(key, prop);
-        return (new RevealPreview(subject, prop.Id, value, margin), prop);
+        if (string.IsNullOrWhiteSpace(o.Stated)) return (new RevealPreview(subject, prop.Id, value, margin), prop);
+
+        // B22 #112: only a player who sees the value states it (on a view: the viewer; on the full state: the chooser's sides; solo and hook
+        // runs: anyone). The check never says how far off a refused statement is.
+        bool MaskedFrom(Func<string, bool> holds)
+        {
+            if (onPiece == null || PieceAccess.Masking(onPiece) is { Hidden: false, Mask: null }) return false;
+            return run.Sides.Value(onPiece) is not { } side || !holds(side);   // a masked counter of no side: fail closed
+        }
+        if (hidden || (!view && run.Request.PickSides is { } chooser
+                && (hiddenFrom(side => chooser.Contains(side)) || MaskedFrom(side => chooser.Contains(side)))))
+            throw new EvalError($"Only a player who sees this {prop.Name} can state it");   // no subject: a masked counter's name stays hidden
+        var notAllowed = $"The stated {prop.Name} is not allowed";
+        double Stated(string src)
+        {
+            var sv = Evaluator.Evaluate(Parse(run.Formula, src), new RunContext(run));
+            return sv.Kind == ValueKind.Number && double.IsFinite(sv.Number) ? sv.Number : throw new EvalError(notAllowed);
+        }
+        var lo = Stated(o.Stated!);
+        double? hi = string.IsNullOrWhiteSpace(o.StatedTo) ? null : Stated(o.StatedTo!);
+        if (value is not { } v) throw new EvalError(notAllowed);
+        var ok = hi is { } top ? lo <= v && v <= top && top - lo <= margin : Math.Abs(lo - v) <= margin;
+        if (!ok) throw new EvalError(notAllowed);
+        // B22 review I3: a masked (or hidden) counter is named as the players it is masked from see it, so the line reaches them (PlayerView
+        // drops a line naming a counter whose name is hidden). Its owner reads the same line.
+        if (onPiece != null && PieceAccess.Masking(onPiece) is not { Hidden: false, Mask: null }) subject = PieceChoices.UnknownName;
+        return (new RevealPreview(subject, prop.Id, value, margin) { Stated = lo, StatedTo = hi }, prop);
     }
 
     /// <summary>
@@ -942,6 +1007,11 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         if (r.Value is not { } v) return null;
         var prop = _pack.ById<PropertyDef>(r.PropertyId);
         var name = prop?.Name ?? r.PropertyId;
+        // B22 #112: a stated reveal shows only what the owner stated (checked at the run); no die is drawn
+        if (r.Stated is { } said)
+            return r.StatedTo is { } to
+                ? $"{r.Subject}: {name} between {said.ToString("0.##", CultureInfo.InvariantCulture)} and {to.ToString("0.##", CultureInfo.InvariantCulture)}"
+                : $"{r.Subject}: {name} {(prop == null ? Value.Of(said).Display() : PropertyLabels.Text(_pack, prop, said))}";
         if (r.Margin <= 0) return $"{r.Subject}: {name} {(prop == null ? Value.Of(v).Display() : PropertyLabels.Text(_pack, prop, v))}";
         var die = _roller(1, r.Margin + 1) is { Count: > 0 } d ? d[0] : 1;
         var k = Math.Clamp(die - 1, 0, r.Margin);
@@ -1093,6 +1163,8 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         public IReadOnlyList<DiceEntry> Rolls => _rolls;
         public PieceInstance? Piece => piece;
         public FormulaDef Formula => formula;
+        /// <summary>The run's request (B22 #112: the chooser's sides decide who may state a reveal).</summary>
+        public RunRequest Request => r;
         private readonly Pass? _pass = owner.PassFor(s);
         public GameState State => s;
         public RulesPack Pack => owner._pack;
@@ -1118,6 +1190,13 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 if (_chooserDone) return _chooser;
                 _chooserDone = true;
                 if (r.PickSides == null || s.IsPlayerView) return null;
+                if (r.ChooserState is { IsPlayerView: true } given)
+                {
+                    // B22 review M4: the caller's view is trusted to be this state's view for these sides; its sides at least must match.
+                    System.Diagnostics.Debug.Assert(given.ViewSides != null && given.ViewSides.ToHashSet(StringComparer.Ordinal).SetEquals(r.PickSides),
+                        "RunRequest.ChooserState is not a view for the run's PickSides");
+                    return _chooser = new Chooser(owner, given);   // B22 #106: the caller's view
+                }
                 PieceChoices.ViewBuilds++;
                 var view = PlayerView.For(s, owner._pack, owner._model, r.PickSides);
                 return _chooser = new Chooser(owner, view);
@@ -1203,14 +1282,57 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         /// A condition's truth (numbers count as an <c>if</c> condition does; text is the evaluator's <c>if</c> error), or null when it reads a
         /// variable that cannot be filled yet. With <paramref name="rolls"/> false any roll throws <see cref="RollsForbidden"/>.
         /// </summary>
-        public bool? Condition(AstExpr cond, bool rolls = true)
+        /// <param name="partial">B22 #105: decided as soon as the known parts decide it (a binding's "Only when"): <c>a and b</c> is false
+        /// when either side is known false, <c>a or b</c> true when either is known true, <c>not</c> follows; a side that waits, is missing
+        /// or hidden is unknown. With both sides known the answer (and any error, left first) is exactly the plain one; an error on the
+        /// other side of an unknown one leaves the condition undecided, as before.</param>
+        public bool? Condition(AstExpr cond, bool rolls = true, bool partial = false)
         {
-            var test = new Call("if", new AstExpr[] { cond, new BoolLit(true, cond.Start, 0), new BoolLit(false, cond.Start, 0) }, cond.Start, cond.Length);
             var before = _noRolls;
             _noRolls = before || !rolls;
+            try { return partial ? Decide(cond) : Plain(cond); }
+            finally { _noRolls = before; }
+        }
+
+        private bool? Plain(AstExpr cond)
+        {
+            var test = new Call("if", new AstExpr[] { cond, new BoolLit(true, cond.Start, 0), new BoolLit(false, cond.Start, 0) }, cond.Start, cond.Length);
             try { return Evaluator.Evaluate(test, new RunContext(this)).Bool; }
             catch (Exception ex) when (ex is Missing or Waits or EvalError { HiddenData: true }) { return null; }   // hidden in this view: undecided
-            finally { _noRolls = before; }
+        }
+
+        /// <summary>B22 #105: the three-valued reading of <see cref="Condition"/> (partial).</summary>
+        private bool? Decide(AstExpr e) => e switch
+        {
+            Binary { Op: "and" } b => Join(b, false),
+            Binary { Op: "or" } b => Join(b, true),
+            Unary { Op: "not" } u => Operand(u.Operand, "not") is { } v ? !v : null,
+            _ => Plain(e),
+        };
+
+        /// <summary>and (<paramref name="stop"/> false) / or (true): the left side first, as the evaluator; an unknown left side lets a
+        /// right side equal to <paramref name="stop"/> decide.</summary>
+        private bool? Join(Binary b, bool stop)
+        {
+            var l = Operand(b.Left, b.Op);
+            if (l == stop) return stop;
+            if (l != null) return Operand(b.Right, b.Op);
+            bool? r;
+            try { r = Operand(b.Right, b.Op); }
+            catch (EvalError) { r = null; }   // the plain reading never got here: undecided, as before
+            return r == stop ? stop : null;
+        }
+
+        /// <summary>One side of and/or/not: nested and/or/not read three-valued; anything else evaluated with the evaluator's own truth
+        /// rule for that operator (text is an error), unknown when it waits, is missing or hidden.</summary>
+        private bool? Operand(AstExpr e, string op)
+        {
+            if (e is Binary { Op: "and" or "or" } or Unary { Op: "not" }) return Decide(e);
+            Value v;
+            try { v = Evaluator.Evaluate(e, new RunContext(this)); }
+            catch (Exception ex) when (ex is Missing or Waits or EvalError { HiddenData: true }) { return null; }
+            if (v.Kind == ValueKind.Text) throw new EvalError($"'{op}' needs true/false or a number, got text", e);
+            return v.IsTruthy;
         }
 
         /// <summary>The value, or throws <see cref="Missing"/> when it cannot be filled (or waits on another variable), or
@@ -1249,7 +1371,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 var auto = b != null && b.Kind != BindingKind.Input && !FormulaVariables.PicksPiece(b) && !HolderChoices.IsPicker(b);   // a pick is always asked
                 try
                 {
-                    var use = b == null || string.IsNullOrWhiteSpace(b.When) || r.ForceWhen?.Contains(name) == true ? true : Condition(Parse(formula, b.When));
+                    var use = b == null || string.IsNullOrWhiteSpace(b.When) || r.ForceWhen?.Contains(name) == true ? true : Condition(Parse(formula, b.When), partial: true);
                     if (use == false && b is { Kind: BindingKind.Roll }) SkipRoll(b);
                     st = use == false ? new(name, null, auto, false, null, Skipped: true)
                         : use == null ? throw new Waits()
@@ -1697,7 +1819,12 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                 {
                     // B7: judged on the chooser's view (the chooser's own list: a row excluded only by a value hidden from the chooser is
                     // kept), with the run piece as that view has it; a run piece the chooser cannot see has no choice.
-                    if (piece != null && !string.IsNullOrWhiteSpace(b.ChoicesFilter) && ChooserView is { } view)
+                    // B22 #106: a filter that reads nothing the chooser lacks gives the view's list on the full state (a missing value kept,
+                    // as on the view), so no view is built.
+                    if (piece != null && !string.IsNullOrWhiteSpace(b.ChoicesFilter) && r.PickSides != null && !s.IsPlayerView
+                        && r.ChooserState == null && !ChooserViews.Needed(owner._pack, owner._model, b.ChoicesFilter, r.PickSides))
+                        choices = InputChoices.Filter(s, owner._pack, b, keys, piece, Sides, Filters, strict: true, keepMissing: true);
+                    else if (piece != null && !string.IsNullOrWhiteSpace(b.ChoicesFilter) && ChooserView is { } view)
                         choices = view.State.Pieces.TryGetValue(r.PieceId!, out var shown) && shown != null
                             ? InputChoices.Filter(view.State, owner._pack, b, keys, shown, view.Sides, view.Filters, strict: true)
                             : new List<string>();

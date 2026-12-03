@@ -105,6 +105,15 @@ public sealed record FormulaOutput
     /// <summary>Reveal only: expression giving how wide the revealed range is (a whole number from 0 to 1000); 0 or null shows the exact value. Null = 0 (the Workbench stores null, never ""). Omitted from the pack JSON when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Margin { get; init; }
+    /// <summary>B22 #112, Reveal only: an expression (typically an Input) giving the value the owner states, or the low end of a stated window
+    /// with <see cref="StatedTo"/>. The engine checks it against the stored value and <see cref="Margin"/> and shows only what was stated (no
+    /// random window). Null = the engine's random window (never ""). Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Stated { get; init; }
+    /// <summary>B22 #112, Reveal with <see cref="Stated"/> only: the high end of the stated window. Null = a stated value (never "").
+    /// Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? StatedTo { get; init; }
     /// <summary>Target Holder: the name of the Holder variable (with holder choices) whose chosen holder this output writes, in place of HolderId. Null = the fixed holder (never "").</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? HolderVariable { get; init; }
@@ -148,4 +157,13 @@ public sealed record FormulaDef
     /// that counter (hex(), name(), marker()...). False = the menu follows the bindings and outputs, as before. Omitted from the pack JSON when false.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool OnCounterMenu { get; init; }
+    /// <summary>B22 #108: a sealed question asked on demand from a counter's menu: once per alliance (sides of one alliance answer once, a side
+    /// without one alone), the answers sealed until every one is in, then applied in side order on that counter. It may not roll dice, pick a
+    /// piece or draw. Omitted from the pack JSON when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool SealedAsk { get; init; }
+    /// <summary>B22 #108: which side answers for its alliance (at most one per alliance); an alliance not listed answers through its first side
+    /// in pack order. Null = every alliance through its first side (never an empty list). Omitted from the pack JSON when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SealedSides { get; init; }
 }

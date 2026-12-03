@@ -145,6 +145,8 @@ public sealed class LocalActions(ModuleSession s, PhaseController c, HistoryCont
     public string? ActOnSchedule(string rowId) => Blocked ? BlockedText : c.ActOnSchedule(rowId);
 
     public string? DismissSchedule(string rowId) => Blocked ? BlockedText : c.DismissSchedule(rowId);
+    /// <summary>B22 #108.</summary>
+    public string? AskSealed(string formulaId, string? pieceId) => Blocked ? BlockedText : c.AskSealed(formulaId, pieceId);
 
     public string? DismissOverdue() => Blocked ? BlockedText : c.DismissOverdue();
 

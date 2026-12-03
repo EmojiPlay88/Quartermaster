@@ -401,7 +401,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         {
             // (The runner call only gives the view its variable list; its dice are not pinned and nothing is applied.)
             // Outside the formula's phases nothing is run: the trace carries no result, so nothing can be applied.
-            var idle = runner.Run(state, new RunRequest(formula.Id, pieceId, new Dictionary<string, string>(_typed), new Dictionary<string, string>(StringComparer.Ordinal), _fixedRolls, Moved, false, DiceSource, PickSides) { SharedRolls = SharedRolls, AutoInputs = HiddenAutoInputs(), AskSideId = AskSideId });
+            var idle = runner.Run(state, new RunRequest(formula.Id, pieceId, new Dictionary<string, string>(_typed), new Dictionary<string, string>(StringComparer.Ordinal), _fixedRolls, Moved, false, DiceSource, PickSides) { SharedRolls = SharedRolls, AutoInputs = HiddenAutoInputs(), AskSideId = AskSideId, ChooserState = RunChooser(state) });
             return idle with { Result = null, Working = "", Outputs = Array.Empty<OutputPreview>() };
         }
         var typed = new Dictionary<string, string>(_typed);
@@ -417,7 +417,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
             ov.TryAdd(b.Variable, "");
         // A hidden Input cannot be typed: the engine reads its auto value (B7), as it reads every other hidden value.
         var request = new RunRequest(formula.Id, pieceId, typed, ov, _fixedRolls, Moved, false, DiceSource, PickSides)
-            { SharedRolls = SharedRolls, AutoInputs = HiddenAutoInputs(), AskSideId = AskSideId };
+            { SharedRolls = SharedRolls, AutoInputs = HiddenAutoInputs(), AskSideId = AskSideId, ChooserState = RunChooser(state) };
         var trace = runner.Run(state, request);
         MergePins(trace);
         // B7: a precondition or guard over hidden data is the host's to decide at Apply; the viewer is shown a run that does not depend on it.
@@ -479,7 +479,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         SyncPicks();
         if (PhaseReasonFor(state) != null) return;
         var calc = new RunRequest(formula.Id, pieceId, new Dictionary<string, string>(_typed),
-            PhysicalRollOverrides(), _fixedRolls, Moved, true, DiceSource, PickSides) { SharedRolls = SharedRolls, AskSideId = AskSideId };
+            PhysicalRollOverrides(), _fixedRolls, Moved, true, DiceSource, PickSides) { SharedRolls = SharedRolls, AskSideId = AskSideId, ChooserState = RunChooser(state) };
         // B7: a precondition or guard over hidden data must not decide which boxes are filled: the boxes come from the shown run
         // (ShownRequest). Nothing is applied from this run.
         var trace = runner.Run(state, (ShownRequest(calc) ?? calc) with { SkipDrawOutputs = FormulaMasking.DrawErrorsHidden(formula) });
@@ -543,9 +543,14 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         if (hostDecides) canApply = false;
         // B9 #55: a drawn counter going negative is never marked (it would tell which counters were drawn).
         var negative = !hostDecides && t.Error == null && t.Outputs.Any(o => o.Draw == null && o.After < 0 && (OutputVisible == null || OutputVisible(o)));
+        // B22 #105: a typed Input refused for its own value (not one of its choices, out of range) says so, as its tooltip does.
+        var refused = vars.FirstOrDefault(v => missing.Contains(v.Variable) && IsValueRefusal(v.MissingReason) && !IsHidden(v.Variable)
+            && !IsGuardBox(v.Variable) && !hostGuards.Contains(v.Variable) && Binding(v.Variable) is { Kind: BindingKind.Input }
+            && Raw(v.Variable).Trim().Length > 0);
         var status = wrong.Count > 0 ? "Doesn't match: " + string.Join(", ", wrong)
             : hostDecides ? (missing.Count > 0 ? "Waiting for: " + string.Join(", ", missing) : HostWaitText)
             : t.Error != null ? (masked || FormulaMasking.DrawErrorsHidden(formula) ? FormulaMasking.ErrorHiddenText : t.Error)
+            : refused != null ? $"{refused.Variable}: {refused.MissingReason}"
             : missing.Count > 0 ? "Waiting for: " + string.Join(", ", missing)
             : masked && t.Result == null ? (HostCalculates ? HostWaitText : HiddenWaitText)
             : t.Result == null && vars.Any(IsUndecided) ? "Waiting for the other inputs"
@@ -568,6 +573,13 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
     }
 
     private static readonly IReadOnlySet<string> NoHostGuards = new HashSet<string>();
+
+    /// <summary>B22 #105: the reasons an Input box refuses its own typed value (pack data and the chooser's own list only, never a hidden
+    /// value): not one of its choices, no choice for this piece, not one of a fixed list, out of range, not a number.</summary>
+    private static bool IsValueRefusal(string? reason) =>
+        reason is InputChoices.NotOneText or InputChoices.NoChoiceText or "Not a number"
+        || (reason?.StartsWith("Choose one of ", StringComparison.Ordinal) ?? false)
+        || (reason?.StartsWith("Must be ", StringComparison.Ordinal) ?? false);
 
     /// <summary>Shown on a typed dice box that may hold several dice (what count() reads).</summary>
     public const string TypeEachDieHint = "Type each die, separated by spaces";
@@ -599,7 +611,9 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
         var choices = new Dictionary<string, IReadOnlyList<PieceChoice>>(StringComparer.Ordinal);
         foreach (var b in formula.Bindings)
             if (b is { Variable: not null } && FormulaVariables.PicksPiece(b))
-                choices[b.Variable] = PieceCandidates.For(_state, runner.Pack, runner.Model, b, PickSides, pieceId);   // the run piece's hex first
+                choices[b.Variable] = PickSides != null && !_state.IsPlayerView
+                    ? PieceCandidates.OnView(ChoicesState(), runner.Pack, runner.Model, b, pieceId)   // B22 #106: the dialog's one view
+                    : PieceCandidates.For(_state, runner.Pack, runner.Model, b, PickSides, pieceId);   // the run piece's hex first
             else if (b is { Variable: not null } && HolderChoices.IsPicker(b))
                 // B9 #13b: a holder picker reuses PieceChoice for its labels; its PieceId holds the holder id, not a piece id
                 choices[b.Variable] = HolderChoices.For(_state, runner.Pack, b, PickSides).Select(c => new PieceChoice(c.Label, c.HolderId)).ToList();
@@ -617,10 +631,42 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
     {
         var st = _state ?? new GameState();
         if (PickSides is not { } sides || st.IsPlayerView) return st;
-        var key = (st, StateFingerprint(st), runner.Pack, sides);
+        if (ChooserViewSource is { } source) return source(st, sides);   // B22 #106: a batch's one view per state
+        var key = (st, st.ChangeCount, StateFingerprint(st), runner.Pack, runner.Model, sides);
         if (_choicesView != null && Equals(_choicesViewKey, key)) return _choicesView;
         _choicesViewKey = key;
         return _choicesView = PlayerView.For(st, runner.Pack, runner.Model, sides);
+    }
+
+    /// <summary>
+    /// B22 #106: gives the chooser's view of a state for the sides (<see cref="PlayerView.For"/>); a batch sets it so its rows share one view
+    /// per state. Null: the model builds and caches its own (one per state, sides and change).
+    /// </summary>
+    public Func<GameState, IReadOnlySet<string>, GameState>? ChooserViewSource { get; set; }
+
+    /// <summary>
+    /// B22 #106: the view a run of this dialog judges choices and picks on (<see cref="RunRequest.ChooserState"/>): the cached
+    /// <see cref="ChoicesState"/> when the run would build one (a pick, or a choices filter that needs the chooser's view,
+    /// <see cref="ChooserViews.Needed"/>); null otherwise, so nothing is built that the run does not need.
+    /// </summary>
+    private GameState? RunChooser(GameState state)
+    {
+        if (PickSides is not { } sides || state.IsPlayerView || !ReferenceEquals(state, _state)) return null;
+        var needs = formula.Bindings.Any(b => b != null && (FormulaVariables.PicksPiece(b)
+            || (b.Kind == BindingKind.Input && !string.IsNullOrWhiteSpace(b.ChoicesTable) && !string.IsNullOrWhiteSpace(b.ChoicesFilter)
+                && ChooserViews.Needed(runner.Pack, runner.Model, b.ChoicesFilter, sides))));
+        return needs ? ChoicesState() : null;
+    }
+
+    /// <summary>B22 #106: an Input's table choices as the viewer's own view lists them; a filter that reads nothing the viewer lacks is
+    /// listed on the full state with the view's rule (no view built).</summary>
+    private IReadOnlyList<string>? ListedChoices(VariableBinding binding, string variable)
+    {
+        var st = _state ?? new GameState();
+        if (string.IsNullOrWhiteSpace(binding.ChoicesTable)) return InputChoices.For(st, runner.Pack, runner.Model, formula, variable, pieceId);
+        if (PickSides is { } sides && !st.IsPlayerView && !ChooserViews.Needed(runner.Pack, runner.Model, binding.ChoicesFilter, sides))
+            return InputChoices.For(st, runner.Pack, runner.Model, formula, variable, pieceId, keepMissing: true);
+        return InputChoices.For(ChoicesState(), runner.Pack, runner.Model, formula, variable, pieceId);
     }
 
     private GameState? _choicesView;
@@ -716,7 +762,7 @@ public sealed class FormulaDialogModel(FormulaRunner initialRunner, FormulaDef i
             return new BoxView(v.Variable, DiceText(groupDice), BoxBackground.Auto, GroupRollSuffix, false, GroupRollTooltip, null);
         var typedBox = (binding != null && IsTyped(binding)) || IsPhysicalRoll(v.Variable);
         var choices = binding?.Kind == BindingKind.Input
-            ? InputChoices.For(string.IsNullOrWhiteSpace(binding.ChoicesTable) ? _state ?? new GameState() : ChoicesState(), runner.Pack, runner.Model, formula, v.Variable, pieceId)
+            ? ListedChoices(binding, v.Variable)
             : binding != null && IsPickBinding(binding) ? picks.GetValueOrDefault(v.Variable) ?? Array.Empty<string>() : null;
         var reason = v.MissingReason == "Waiting for input" || (v.MissingReason != null && typedBox && Raw(v.Variable) == "")
             ? "Waiting for input" : v.MissingReason;

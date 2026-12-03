@@ -7,6 +7,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Quartermaster.Core.Tests" />
+    <InternalsVisibleTo Include="Quartermaster.Render.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

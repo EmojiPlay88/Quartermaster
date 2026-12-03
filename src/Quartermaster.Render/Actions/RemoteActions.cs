@@ -165,6 +165,13 @@ public sealed class RemoteActions(GuestSession g) : IActionPort
         return null;
     }
 
+    /// <summary>B22 #108: sent to the host; its refusal comes back as a notice, so this always returns null.</summary>
+    public string? AskSealed(string formulaId, string? pieceId)
+    {
+        Send(new SealedAskIntent(formulaId, pieceId));
+        return null;
+    }
+
     /// <summary>B18 #109: sent to the host; its refusal comes back as a notice, so this always returns null.</summary>
     public string? DismissOverdue()
     {

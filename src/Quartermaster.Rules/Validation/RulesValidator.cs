@@ -908,6 +908,29 @@ public static class RulesValidator
         if (pack.Sides.Count < 2) Warn($"start entry {n} is sealed, but the pack has fewer than two sides");
     }
 
+    /// <summary>B22 #108: a sealed question asked on demand: no dice, no pick, no draw (a guest's answer is stored, not run, until the release);
+    /// its sealed sides exist, one per alliance at most.</summary>
+    private static void CheckSealedAsk(RulesPack pack, FormulaDef f, Action<string> err, Action<string> warn)
+    {
+        if (!f.SealedAsk)
+        {
+            if (f.SealedSides is { Count: > 0 }) err("lists sealed sides but is not a sealed question");
+            return;
+        }
+        if (f.Bindings.Any(b => b.Kind == BindingKind.Roll) || FormulaCallsDice(f)) err("is a sealed question, but rolls dice");
+        if (f.Bindings.Any(b => b.Kind == BindingKind.Piece)) err("is a sealed question, but picks a piece");
+        if (f.Bindings.Any(b => b.Kind == BindingKind.Draw)) err("is a sealed question, but draws at random");
+        if (!f.Bindings.Any(b => b.Kind == BindingKind.Input)) warn("is a sealed question, but asks for nothing");
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in f.SealedSides ?? new())
+        {
+            if (pack.Sides.FirstOrDefault(x => x != null && x.Id == id) is not { } side) { err($"sealed side \"{id}\" does not exist"); continue; }
+            var group = SideFacts.Alliance(side) ?? "\u0000" + side.Id;
+            if (!seen.Add(group))
+                err(SideFacts.Alliance(side) is { } a ? $"sealed sides list two sides of alliance \"{a}\"" : $"sealed sides list \"{id}\" twice");
+        }
+    }
+
     /// <summary>True when any expression of the formula (text, precondition, bindings, outputs) that parses calls dice().</summary>
     private static bool FormulaCallsDice(FormulaDef f) =>
         new[] { f.Text, f.Precondition }.Concat(f.Bindings.SelectMany(FormulaVariables.Sources)).Concat(FormulaVariables.OutputSources(f))
@@ -947,7 +970,9 @@ public static class RulesValidator
     /// The phase-condition rules for any condition text (a phase's, a victory condition's); errors read "{who}: condition {problem}".
     /// <paramref name="neverTrue"/> is called when the condition reads nothing and is always false (null = not reported).
     /// </summary>
-    private static void CheckConditionExpr(RulesPack pack, string? text, string who, Action<string> Err, Action? neverTrue)
+    /// <param name="allowHolder">B22 #107: a victory condition may read <c>holder(Holder, Prop)</c> (checked as everywhere else); a phase
+    /// condition may not.</param>
+    private static void CheckConditionExpr(RulesPack pack, string? text, string who, Action<string> Err, Action? neverTrue, bool allowHolder = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
 
@@ -990,6 +1015,12 @@ public static class RulesValidator
                 case Unary u: Walk(u.Operand); break;
                 case Binary b: Walk(b.Left); Walk(b.Right); break;
                 case Call c:
+                    if (c.Function == "holder" && allowHolder)
+                    {
+                        dynamic = true;
+                        if (c.Args is [VarRef hn, VarRef hp]) aggregateProblems.AddRange(HolderCallProblems(hn.Name, hp.Name, pack));
+                        break;
+                    }
                     if (ForbiddenConditionFunctions.Contains(c.Function)) forbidden.Add(c.Function);
                     if (c.Function == "keyed")
                     {
@@ -1266,7 +1297,7 @@ public static class RulesValidator
                 if (string.IsNullOrWhiteSpace(v.Id)) Err($"{who}: has no id");
                 else if (!seen.Add(v.Id)) Err($"{who}: id \"{v.Id}\" is used twice");
                 if (string.IsNullOrWhiteSpace(v.Condition)) Err($"{who}: has no condition");
-                else CheckConditionExpr(pack, v.Condition, who, Err, null);
+                else CheckConditionExpr(pack, v.Condition, who, Err, null, allowHolder: true);   // B22 #107
                 if (!string.IsNullOrEmpty(v.SideId) && pack.ById<SideDef>(v.SideId!) is null)
                     Err($"{who}: side \"{v.SideId}\" does not exist");
                 foreach (var pid in (v.PhaseIds ?? new()).Distinct(StringComparer.Ordinal))
@@ -1477,6 +1508,7 @@ public static class RulesValidator
         }
         // B17 #95: an explicit menu attachment with nothing to limit it reaches every counter (markers, terrain...)
         if (f.OnCounterMenu && string.IsNullOrWhiteSpace(f.AppliesTo)) Warn("is offered on every counter's menu; give it an applies-to");
+        CheckSealedAsk(pack, f, Err, Warn);   // B22 #108
         if (!string.IsNullOrEmpty(f.RuleRefId) && pack.ById<RuleRef>(f.RuleRefId) is null)
             Err($"rule reference \"{f.RuleRefId}\" does not exist");
 
@@ -1600,6 +1632,8 @@ public static class RulesValidator
             ParseGuard(o.Key, $"output {outputNo} key");
             ParseGuard(o.Key2, $"output {outputNo} second key");
             ParseGuard(o.Margin, $"output {outputNo} margin");
+            ParseGuard(o.Stated, $"output {outputNo} stated value");      // B22 #112
+            ParseGuard(o.StatedTo, $"output {outputNo} stated window end");
             // B17 #82: an effect's own condition (result() allowed here only)
             if (!string.IsNullOrWhiteSpace(o.When))
             {
@@ -1855,7 +1889,7 @@ public static class RulesValidator
     {
         if (o.Target != OutputTarget.Piece || string.IsNullOrWhiteSpace(o.PieceVariable)) return;
         if (f.Bindings.FirstOrDefault(b => b.Variable == o.PieceVariable && b.Kind == BindingKind.Draw) is not { } draw) return;
-        var own = new List<string?> { o.Expr, o.Key, o.Key2, o.Margin, o.When };
+        var own = new List<string?> { o.Expr, o.Key, o.Key2, o.Margin, o.Stated, o.StatedTo, o.When };
         if (o.PropertyChoice is { Count: > 0 }) own.Add(o.PropertySelect);
         if (own.Any(src => !string.IsNullOrWhiteSpace(src) && ParseProblem(src!) is null && ExprFacts.CallsFunction(Parser.Parse(src!), "dice")))
             err($"output {outputNo}: an output on the drawn counters cannot roll dice()");
@@ -1982,8 +2016,16 @@ public static class RulesValidator
 
         CheckKeyedOutput(pack, o, outputNo, err);
 
-        if (o.Action == OutputAction.Reveal) { CheckRevealOutput(pack, o, outputNo, err, gone); return; }
+        if (o.Action == OutputAction.Reveal)
+        {
+            // B22 review I2: a stated value checked against a margin over hidden data would probe it through previews.
+            if (!string.IsNullOrWhiteSpace(o.Stated) && !FormulaVariables.StatedMarginSafe(pack, f, o.Margin))
+                err($"output {outputNo} states a value, so its margin may read only numbers, typed Inputs, Global values and the counter's own values");
+            CheckRevealOutput(pack, o, outputNo, err, gone);
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(o.Margin)) err($"output {outputNo} has a margin but does not reveal");
+        if (!string.IsNullOrWhiteSpace(o.Stated) || !string.IsNullOrWhiteSpace(o.StatedTo)) err($"output {outputNo} states a value but does not reveal");
         if (o.Action != OutputAction.Write)
         {
             if (o.PropertyChoice is { Count: > 0 }) err($"output {outputNo} has a property list but does not write a value");
@@ -1999,6 +2041,7 @@ public static class RulesValidator
     {
         if (o.Target == OutputTarget.Placed) { err($"output {outputNo} cannot reveal a value of the placed counter"); return; }
         if (!string.IsNullOrWhiteSpace(o.Expr)) err($"output {outputNo} reveals a value, so it takes no value expression");
+        if (string.IsNullOrWhiteSpace(o.Stated) && !string.IsNullOrWhiteSpace(o.StatedTo)) err($"output {outputNo} has a window end but no stated value");
         if (!string.IsNullOrWhiteSpace(o.Margin) && ParseProblem(o.Margin!) is null && Fold(Parser.Parse(o.Margin!)) is { } m
             && (m.Kind != ValueKind.Number || m.Number != Math.Floor(m.Number) || m.Number < 0 || m.Number > 1000))
             err($"output {outputNo} margin must be a whole number from 0 to 1000");
