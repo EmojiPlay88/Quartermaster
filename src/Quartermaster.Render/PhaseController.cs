@@ -1055,7 +1055,8 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
                     : runner.Run(g.State, new RunRequest(f.Id, on, r.SealedAnswer ?? none, none, noRolls, null, UseAutoValues: true) { AskSideId = r.AskSideId });
                 var error = f != null && trace == null ? SealedCounterGoneText
                     : trace == null ? $"formula \"{r.FormulaId}\" not found"
-                    : trace.Error ?? (trace.Result == null || WritesComputed(pack, trace) ? FormulaMasking.ErrorHiddenText : null);
+                    : trace.Error is { } raw ? (ErrorHiddenFrom(pack, f!, on, r.AskSideId) ? FormulaMasking.ErrorHiddenText : raw)
+                    : trace.Result == null || WritesComputed(pack, trace) ? FormulaMasking.ErrorHiddenText : null;
                 if (error != null || trace == null) Calc($"{r.FormulaName}: {AskedName(r.AskSideId)}: {error}", formulaId: f?.Id ?? r.FormulaId, error: true);
                 else
                 {
@@ -1066,6 +1067,17 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
             finally { _askStamp = null; }
             Exec(new ResolveRun(r.Id, new string?[] { on }));
         }
+    }
+
+    /// <summary>B22 review I1: a released run's error line is stamped with its asked side and read by it in full, while the run read the full
+    /// state (and a sealed question's counter): its raw error may name or echo data hidden from that side. True when the formula, run on
+    /// <paramref name="on"/>, reads anything hidden from <paramref name="askSide"/>, or draws (fail closed: no side, or the state, is unknown).</summary>
+    private bool ErrorHiddenFrom(RulesPack pack, FormulaDef f, string? on, string? askSide)
+    {
+        if (FormulaMasking.DrawErrorsHidden(f)) return true;
+        if (string.IsNullOrEmpty(askSide)) return false;   // no asked side: the line has no reader to hide it from (as before)
+        if (s.Game?.State is not { } st) return true;
+        return FormulaMasking.HiddenVariables(pack, s.Model, st, f, on, new HashSet<string>(StringComparer.Ordinal) { askSide }).Count > 0;
     }
 
     /// <summary>

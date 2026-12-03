@@ -328,6 +328,22 @@ public class B22SealedAskTests : IDisposable
         Assert.Empty(FormulaMasking.HiddenFor(s, f, Masked));
     }
 
+    [Fact]
+    public void I1_a_failed_release_never_logs_the_raw_error_to_a_side_the_counter_hides_data_from()
+    {
+        var (s, c, x) = Open(extra: Bluff(text: "bid / (G - 6 + if(askside() == \"Red\", 1, 0))", auto: null));
+        s.Game!.Execute(new LedgerDelta(LedgerKey.Piece(PhaseFixture.RedOne), "grade", 6, 5, "seed", null, null, null, null));
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-bluff", PhaseFixture.RedOne));
+        var blue = AskOf(s, "f-bluff", "blue");
+        Assert.True(x.Execute("p2", Blue, new FormulaIntent("f-bluff", PhaseFixture.RedOne, blue.Id, new Dictionary<string, string> { ["bid"] = "3" }, false)).Ok);
+        s.Game.Execute(new LedgerDelta(LedgerKey.Piece(PhaseFixture.RedOne), "grade", 5, 6, "edit", null, null, null, null));   // now Blue's run divides by zero (Red's does not)
+        Assert.True(Answer2(s, c, "f-bluff", "red", PhaseFixture.RedOne, 2));
+        var log = s.Game.State.Log.Select(l => l.Text).ToList();
+        Assert.Contains($"Bluff: Blue: {FormulaMasking.ErrorHiddenText}", log);
+        Assert.DoesNotContain("Bluff: Blue: Division by zero", log);
+    }
+
     private static bool Answer2(ModuleSession s, PhaseController c, string formulaId, string side, string? piece, int bid)
     {
         s.SetViewSides(new HashSet<string> { side });
