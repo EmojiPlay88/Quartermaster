@@ -344,6 +344,40 @@ public class B22SealedAskTests : IDisposable
         Assert.DoesNotContain("Bluff: Blue: Division by zero", log);
     }
 
+    [Fact]
+    public void I4_guest_preview_of_a_sealed_run_on_another_sides_counter_masks_its_private_unit_value()
+    {
+        var (s, c, x) = Open(extra: Bluff(text: "G + bid", auto: null));
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-bluff", PhaseFixture.RedOne));
+        var blue = AskOf(s, "f-bluff", "blue");
+        var r = x.Execute("p2", Blue, new FormulaIntent("f-bluff", PhaseFixture.RedOne, blue.Id, new Dictionary<string, string> { ["bid"] = "3" }, false, Preview: true));
+        var v = Assert.IsType<FormulaVerdict>(r.Verdict);
+        var values = v.Values ?? new Dictionary<string, string>();
+        Assert.False(values.ContainsKey("G"));
+        Assert.DoesNotContain(values.Values, val => val == "6" || val == "9");
+        Assert.Equal(FormulaBox.Hidden, v.Boxes.Single(b => b.Var == "G").State);
+        Assert.Equal("3", values["bid"]);
+    }
+
+    [Fact]
+    public void M3_a_guest_answers_its_sealed_start_entry_even_when_the_formula_writes_another_sides_holder()
+    {
+        // A side-less sealed start entry: each side answers; the host applies the pack's formula at release, so the guest's write rule
+        // (another side's holder) is not checked on the stored answer. Pinned as intended (B22 review M3).
+        var poll = new FormulaDef
+        {
+            Id = "f-poll", Name = "Poll", Text = "bid",
+            Bindings = new() { new VariableBinding { Variable = "bid", Kind = BindingKind.Input, Min = 0, Max = 10 } },
+            Outputs = new() { new FormulaOutput { Target = OutputTarget.Global, Property = "p-wager", Op = OutputOp.Set, Key = "askside()" } },
+        };
+        var (s, c, x) = Open(extra: poll, weatherStart: new[] { new StartEntry { FormulaId = "f-poll", ForEach = ForEachMode.Once, Sealed = true } });
+        var blue = AskOf(s, "f-poll", "blue");
+        var r = x.Execute("p2", Blue, new FormulaIntent("f-poll", null, blue.Id, new Dictionary<string, string> { ["bid"] = "4" }, false));
+        Assert.True(r.Ok, r.Message);
+        Assert.Equal("4", AskOf(s, "f-poll", "blue").SealedAnswer!["bid"]);
+    }
+
     private static bool Answer2(ModuleSession s, PhaseController c, string formulaId, string side, string? piece, int bid)
     {
         s.SetViewSides(new HashSet<string> { side });
