@@ -2,6 +2,7 @@ using Quartermaster.Core;
 using Quartermaster.Render;
 using Quartermaster.Rules;
 using Quartermaster.TestFixtures;
+using Quartermaster.Vassal;
 
 namespace Quartermaster.Render.Tests;
 
@@ -41,7 +42,13 @@ public class B22SealedAskTests : IDisposable
         },
     };
 
-    private (ModuleSession S, PhaseController C, IntentExecutor X) Open(bool green = false, List<string>? sealedSides = null)
+    /// <summary>B22 review: an Obscurable trait; its state "red;" masks the counter from every side but Red.</summary>
+    private const string MaskTrait = "obs;M;m.png;Mask it;I;?";
+    /// <summary>B22 review: Red's masked counter (<c>rm</c>, "Red Dummy").</summary>
+    private const string Masked = "rm";
+
+    private (ModuleSession S, PhaseController C, IntentExecutor X) Open(bool green = false, List<string>? sealedSides = null,
+        FormulaDef? extra = null, bool masked = false, IEnumerable<StartEntry>? weatherStart = null)
     {
         var fx = PhaseFixture.Module();
         _fixtures.Add(fx);
@@ -49,6 +56,12 @@ public class B22SealedAskTests : IDisposable
         _sessions.Add(s);
         s.SetRoller((n, _) => Enumerable.Repeat(4, n).ToList());
         s.LoadSetup(s.Model.Setups[0], Difficulty.FullyAuto, new[] { Alice, Bob });
+        if (masked)
+        {
+            var type = PieceTypeParser.EncodeState(new[] { MaskTrait, "piece;;;unit.svg;Red Dummy" });
+            var state = PieceTypeParser.EncodeState(new[] { "red;", "" });
+            s.Game!.Execute(new AddPiece(Masked, type, state, "Main Map", new PointD(130, 50), null, "placed"));
+        }
         s.NewRules("t");
         var p = PhaseFixture.Pack(s.Archive.Sha256);
         s.UpdateRules(_ => p with
@@ -65,14 +78,18 @@ public class B22SealedAskTests : IDisposable
             Properties = p.Properties.Append(new PropertyDef
             {
                 Id = "p-wager", Name = "Wagers", Scope = PropertyScope.Holders, KeyedBy = "table:t-sides", Holders = new() { "global" }, Visibility = Visibility.Public,
-            }).ToList(),
+            }).Append(new PropertyDef { Id = "grade", Name = "Grade", Scope = PropertyScope.Pieces, Default = 6, Visibility = Visibility.Private })
+            .Append(new PropertyDef { Id = "banner", Name = "Banner", Scope = PropertyScope.Pieces, Default = 4, Visibility = Visibility.Public }).ToList(),
             Tables = p.Tables.Append(new TableDef
             {
                 Id = "t-sides", Name = "Wager sides", Kind = TableKind.OneD, RowKeys = new() { "Red", "Blue", "Green" },
                 ColumnKeys = new() { "Value" }, Cells = new() { new() { "1" }, new() { "2" }, new() { "3" } },
             }).ToList(),
-            Formulas = p.Formulas.Append(Wager(sealedSides)).ToList(),
+            Formulas = p.Formulas.Append(Wager(sealedSides)).Concat(extra == null ? Array.Empty<FormulaDef>() : new[] { extra }).ToList(),
+            Phases = weatherStart == null ? p.Phases
+                : p.Phases.Select(ph => ph.Id == "ph-weather" ? ph with { OnStart = weatherStart.ToList() } : ph).ToList(),
         });
+        if (masked) s.Game!.Rebase();
         var c = new PhaseController(s, (cmd, st) => CommandLog.Prepare(cmd, st, s));
         c.Start();
         return (s, c, new IntentExecutor(s, c));
@@ -208,5 +225,67 @@ public class B22SealedAskTests : IDisposable
         Assert.Equal(new SealedAskIntent("f-wager", "r1"), System.Text.Json.JsonSerializer.Deserialize<GameIntent>(json, QuartermasterJson.Options));
         Assert.DoesNotContain("pieceId", System.Text.Json.JsonSerializer.Serialize<GameIntent>(new SealedAskIntent("f-wager", null), QuartermasterJson.Options),
             StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ---- B22 final review: C1, C2, I1, I4, M3 ----
+
+    /// <summary>A sealed question "Bluff" on a Red counter: Unit G (Grade, Private), Input bid (auto value <paramref name="auto"/>), result
+    /// <paramref name="text"/>, keyed into Wagers by askside().</summary>
+    private static FormulaDef Bluff(string text = "bid", string? auto = "G", string appliesTo = "startsWith(name(), \"Red\")") => new()
+    {
+        Id = "f-bluff", Name = "Bluff", Text = text, SealedAsk = true, AppliesTo = appliesTo,
+        Bindings = new()
+        {
+            new VariableBinding { Variable = "G", Kind = BindingKind.Unit, Property = "grade" },
+            new VariableBinding { Variable = "bid", Kind = BindingKind.Input, Min = 0, Max = 20, AutoValue = auto },
+        },
+        Outputs = new() { new FormulaOutput { Target = OutputTarget.Global, Property = "p-wager", Op = OutputOp.Set, Key = "askside()" } },
+    };
+
+    /// <summary>A sealed question "Peek" on Red's masked counter: Unit B (Banner, Public), Input bid (typed) and Input nm (auto value from
+    /// name()).</summary>
+    private static FormulaDef Peek() => new()
+    {
+        Id = "f-peek", Name = "Peek", Text = "B + bid + nm", SealedAsk = true, AppliesTo = "startsWith(name(), \"Red\")",
+        Bindings = new()
+        {
+            new VariableBinding { Variable = "B", Kind = BindingKind.Unit, Property = "banner" },
+            new VariableBinding { Variable = "bid", Kind = BindingKind.Input, Min = 0, Max = 20 },
+            new VariableBinding { Variable = "nm", Kind = BindingKind.Input, AutoValue = "if(startsWith(name(), \"Red Dummy\"), 1, 0)" },
+        },
+        Outputs = new() { new FormulaOutput { Target = OutputTarget.Global, Property = "p-wager", Op = OutputOp.Set, Key = "askside()" } },
+    };
+
+    private static PendingRun AskOf(ModuleSession s, string formulaId, string side) =>
+        s.Game!.State.Pending.Single(r => r.FormulaId == formulaId && r.AskSideId == side);
+
+    [Fact]
+    public void C1_sealed_answer_never_stores_an_input_the_engine_filled_from_the_counters_hidden_value()
+    {
+        var (s, c, x) = Open(extra: Bluff());
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-bluff", PhaseFixture.RedOne));
+        var blue = AskOf(s, "f-bluff", "blue");
+        // Bob types nothing: bid is hidden from him (its auto value reads Red's Private Grade), so the host fills it from Grade (6).
+        var r = x.Execute("p2", Blue, new FormulaIntent("f-bluff", PhaseFixture.RedOne, blue.Id, new Dictionary<string, string>(), false));
+        Assert.True(r.Ok, r.Message);
+        var stored = AskOf(s, "f-bluff", "blue").SealedAnswer;
+        Assert.NotNull(stored);
+        Assert.False(stored!.ContainsKey("bid"));
+        var view = PlayerView.For(s.Game!.State, s.Rules, s.Model, Blue);
+        Assert.DoesNotContain(view.Pending.Where(q => q.FormulaId == "f-bluff").SelectMany(q => q.SealedAnswer ?? new Dictionary<string, string>()),
+            kv => kv.Key == "bid" || kv.Value == "6");
+        // The release reads bid from its auto value then.
+        Assert.True(Answer2(s, c, "f-bluff", "red", PhaseFixture.RedOne, 2));
+        Assert.Equal(6, WagerOf(s, "Blue"));
+    }
+
+    private static bool Answer2(ModuleSession s, PhaseController c, string formulaId, string side, string? piece, int bid)
+    {
+        s.SetViewSides(new HashSet<string> { side });
+        var run = AskOf(s, formulaId, side);
+        var t = s.Runner!.Run(s.Game!.State, new RunRequest(formulaId, piece, new Dictionary<string, string> { ["bid"] = bid.ToString() },
+            new Dictionary<string, string>(), new Dictionary<string, IReadOnlyList<int>>()) { AskSideId = side });
+        return c.ApplyFormula(run.Id, piece, t, false);
     }
 }

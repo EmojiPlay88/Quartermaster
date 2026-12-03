@@ -918,9 +918,11 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         if (s.Game is not { } g || AnswerRefusal(g.State, run.Id) != null) return false;
         var typed = new Dictionary<string, string>(StringComparer.Ordinal);
         // An Input the answering side cannot see (its value the host's engine read from hidden data) is not stored: the run is the side's own,
-        // so its answer reaches that side's view. The release reads it from its auto value then.
+        // so its answer reaches that side's view. The release reads it from its auto value then. B22 review C1: masked on the run's counter
+        // (a sealed question's; a start entry's has none), so an Input filled from that counter's hidden values is hidden too.
         var hidden = s.Rules is { } pack && !string.IsNullOrEmpty(run.AskSideId)
-            ? FormulaMasking.HiddenVariables(pack, s.Model, g.State, trace.Formula, null, new HashSet<string>(StringComparer.Ordinal) { run.AskSideId })
+            ? FormulaMasking.HiddenVariables(pack, s.Model, g.State, trace.Formula, run.Units?.FirstOrDefault()?.PieceId,
+                new HashSet<string>(StringComparer.Ordinal) { run.AskSideId })
             : new HashSet<string>(StringComparer.Ordinal);
         foreach (var b in trace.Formula.Bindings ?? new List<VariableBinding>())
         {
