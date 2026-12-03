@@ -127,5 +127,6 @@ public static class PhaseConditions
         /// <summary>B6: a holder property's keyed value (the Global holder's, or the named holder's); there is no piece, so a Pieces property
         /// is "keyed() needs a unit".</summary>
         public double Keyed(string property, Value key, string? holder) => KeyedValues.Read(s, pack, model, null, property, key, holder, null);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) => KeyedValues.Read(s, pack, model, null, property, key1, holder, null, key2);
     }
 }

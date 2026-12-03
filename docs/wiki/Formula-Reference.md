@@ -329,7 +329,17 @@ runs("f-bridge-repair", "turn") < 1
 
 True when Bridge repair has not yet been applied to this counter this turn: as an **Only runs when** condition it allows one run a turn.
 
-It works in formulas, bindings, preconditions, outputs, entry filters, warnings and alerts, but not in a property's applies-to, a computed property, a starting value, a side's unit filter or a phase condition. The validator reports `runs() needs a formula id in quotes`, `runs() names formula "{id}", which does not exist` and `runs() period must be "stage", "turn" or "game"`. In a player's view of the game, `runs()` on a counter the player does not hold (or with no counter) cannot be counted (`runs() cannot be counted in this view`): a guest's condition that uses it is decided by the host.
+It works in formulas, bindings, preconditions, outputs, entry filters, warnings and alerts, but not in a property's applies-to, a computed property, a starting value, a side's unit filter or a phase condition. The validator reports `runs() needs a formula id in quotes`, `runs() names formula "{id}", which does not exist` and `runs() period must be "stage", "turn", "game", "phase" or "stages:N"`. In a player's view of the game, `runs()` on a counter the player does not hold (or with no counter) cannot be counted (`runs() cannot be counted in this view`): a guest's condition that uses it is decided by the host.
+
+**More periods.** `"phase"` counts the runs in this phase only: the same turn, pass of the block, phase and inner pass, matched by the phase's id. Runs are recorded with their phase only once the pack uses `"phase"` or `"stages:N"` somewhere; a run recorded without it (earlier in the game, or by an older version) is matched by its phase's name when only one phase has that name, and otherwise counts in every phase of its turn and pass of the block (`"stages:N"` then places it by its pass). `"stages:N"` (N from 1 to 1000) counts the runs in the current stage and the N − 1 stages before it, across turns: `runs("f-ferry", "stages:3") < 2` allows two ferry runs in any three stages running. Stages are numbered in play order through the pack's one block of phases: (turn − 1) × its repeat count, plus the pass of the block (a phase before the block counts as the first pass, a phase after it as the last). It needs exactly one outermost block with a fixed number of repeats, else `runs(): "stages:N" needs one block of phases with a fixed number of repeats` (reported by the Workbench, and by the run). There is no calendar period such as a month.
+
+**Runs per key.** `runs("formula-id", "period", key)` counts the runs of that formula by **any** counter in the period whose **run key** equals `key` (text, capitals ignored; a number compares as its digits). Give the formula a **Run key** on the Formulas tab, an expression worked out when each run is applied, such as `hex()`:
+
+```formula
+runs("f-cross-ford", "turn", hex()) < 3
+```
+
+True while fewer than three crossings were made at this counter's hex this turn, whoever made them. A formula without a run key cannot be counted this way: `runs() counts formula "f-raid" per key, but it has no run key`. A run key that fails stops the run with `Run key: ...`. A run key cannot roll: the Workbench refuses `dice()` in it (`run key cannot use dice()`). Because it counts every side's runs, a player's view never works it out: a guest's condition or formula that uses it is decided by the host, and other players see that formula's working as `calculated (inputs hidden)`.
 
 ### row()
 
@@ -531,6 +541,22 @@ attachedmin(Ammo, "marker(\"Kind\") == \"Unit\"")
 
 The lowest ammo of the units attached to this HQ.
 
+### attachedsum(Property, "filter", "Relation = Key")
+
+The four `attached` functions take a last text argument that names an **attachment relation** instead of the organisation chart: `attachedsum(Property, "filter", "Relation = Key")`, `attachedmax(...)`, `attachedmin(...)` and `attachedcount("filter", "Relation = Key")`. Use it when the chart is not one counter's own: several HQs' units stored on one display, or a unit that left its chart to stand on the main map but is still attached.
+
+Ledger values are numbers, so the relation is two piece properties. `Relation` is kept on each attached counter, for example `AttachedTo`, and holds a number that names its HQ; `Key` is kept on the HQ, for example `HqNumber`, and holds the same number. The call totals every counter of the game, on any map or off any map, that matches the filter, **has a stored value** of `Relation` (a counter whose `AttachedTo` was never set is attached to nobody, whatever its Default) and whose `Relation` equals the HQ's `Key` (its value, or its Default; it must be a whole number). Where the counters are stored plays no part. The HQ itself counts only if its own `Relation` names its own key.
+
+```formula
+attachedmin(Readiness, "side() == \"Northern League\"", "AttachedTo = HqNumber")
+```
+
+The lowest Readiness of the Northern League units attached to this HQ, wherever they stand. Attach a unit by writing its `AttachedTo` (a formula output, or the Ledger); detach it by writing another HQ's number.
+
+It needs a counter (elsewhere `attachedmin() is not available here`), and `HqNumber` must be a whole number (`Red HQ's HqNumber must be a whole number to name its attached counters`). The Workbench checks the relation: `attachedsum() relation must read "Relation = Key"`, `attachedsum() relation names unknown property "Attached"`, `attachedsum() relation needs piece properties, not "Stores"`, `attachedsum() relation cannot use keyed property "Due"`, and `attachedsum() relation "Linked" is computed; a counter is attached by a stored value`.
+
+For hidden information the call is a piece sum over the whole game whose filter is yours followed by the relation test: test `side()` first, as for `sum`, so the counters of sides you do not hold are ruled out before their `AttachedTo` is read. The HQ itself must be a counter you see, and its `HqNumber` a value you see.
+
 **Piece sums and hidden information.** In a formula, `sum`, `countof`, `maxof`, `minof` and the `hex` and `attached` ones read every piece and every value the rules need, hidden or not, so a formula gives the same result whoever runs it. In hot-seat and online play, a player who does not hold every side is shown such a result only when it cannot depend on anything they cannot see.
 
 The engine looks at the counters themselves. A piece sum is shown when:
@@ -568,7 +594,7 @@ The number of cells between two hexes of the same board, as a number. Both argum
 distance(hex(), "0507") <= 3
 ```
 
-True when this counter is within 3 hexes of the lighthouse at 0507. The board of the counter is tried first, then every board of the module. A name no board has stops the run with `distance(): no hex named "0999" on any board`; two names on different boards, with `distance(): "0412" and "0507" are not on the same board`; a board with another kind of grid, with `distance() needs a hex or square grid`. A phase condition, a property's Applies to, a side's unit filter and a starting value cannot use `hex()` or `distance()`.
+True when this counter is within 3 hexes of the lighthouse at 0507. The board of the counter is tried first, then every board of the module. A name no board has stops the run with `distance(): no hex named "0999" on any board`; two names on different boards, with `distance(): "0412" and "0507" are not on the same board`; a board with another kind of grid, with `distance() needs a hex or square grid`. On a board made of zones that each have their own grid and no grid behind them, two hexes of different zones are measured when the zones' grids line up: the same hex size and orientation (or the same square size), and the second zone's grid placed whole cells away from the first, give or take a quarter of a cell (hand-placed zone grids are often a few pixels off), so the cells continue across the seam. Then the count is the one a single grid would give. Zones whose grids do not line up stop the run with `distance(): the grids of "0412" and "0907" do not line up`; the range tool shows no count there. A phase condition, a property's Applies to, a side's unit filter and a starting value cannot use `hex()` or `distance()`.
 
 ### keyed(Property, key) or keyed(Property, key, Holder)
 
@@ -585,6 +611,16 @@ The key is checked as an output's **Key** is: a table-keyed property takes a row
 The piece sums (`sum`, `maxof`, `minof` and the `hex` and `attached` ones) cannot total a keyed property: `sum() cannot total keyed property "FordDepth"`.
 
 **Hidden information.** In a player's view, `keyed()` of a value that player may not see (a Private place property, a counter property of a side that player does not hold, or a holder of such a side) stops with `keyed() reads data this player cannot see`, so the host works it out, as for a piece sum.
+
+### keyed2(Property, key1, key2) or keyed2(Property, key1, key2, Holder)
+
+The value of a property whose **Keyed by** has two parts (such as `Turn, Table: Hull types`) for one pair of keys. Everything else is as for `keyed()`: the property and holder are names, a pair never written reads the Default, and whose value it reads follows the same rules (the holder is the fourth argument).
+
+```formula
+keyed2(BargesPlanned, turn(), "Keelboat")
+```
+
+The keelboats planned for this turn. Each key is checked by its own part, as an output's **Key** and **Key 2** are: a bad key stops the run with `keyed2(): first key: the turn must be a whole number of at least 1` or `keyed2(): second key: no row "Sloop" in table "Hull types"`. `keyed()` of such a property stops with `keyed(): BargesPlanned has a key of two parts; read it with keyed2()`, and `keyed2()` of a property with a key of one part with `keyed2(): BargesDue does not have a key of two parts`. The Rules Workbench reports both before the game (`keyed() reads "BargesPlanned", whose key has two parts; use keyed2()`, `keyed2() reads "BargesDue", whose key does not have two parts`), and constant keys per part (`keyed2() second key "Sloop" is not a row of table "Hull types"`). Hidden information is as for `keyed()`.
 
 ### askside()
 
@@ -755,7 +791,7 @@ Run on Raft A this gives 6; run on Raft B it gives 5, the printed cell. A Table 
 - **Do not read the cell through another computed property.** Suppose **Base Speed** is computed as `lookup(Rafts, name(), "Speed")` and **Upgraded Speed** as `Base Speed + 2` overrides `Rafts`, column `Speed`. Reading the table still works (Upgraded Speed is worked out, and its Base Speed reads the printed cell), but reading **Base Speed** on its own reads the table, which is Upgraded Speed, which reads Base Speed again: the error `Base Speed is computed from itself`. Read the cell inside the override's own expression instead: `lookup(Rafts, name(), "Speed") + 2`.
 - **Hidden information.** When the overriding property is not Public, a player who does not hold the piece's side cannot see its value, so reading that table counts as reading hidden data, exactly as a Unit binding of a Private property does: in a formula run on a counter of a side that player does not hold (or a counter they cannot see), a Table binding of that table and every `lookup` of it are hidden, the Formula dialog shows `hidden — the host calculates` to a guest, the working is not shown, and an "Only when" or precondition with a `lookup` is decided by the host. On the player's own counters nothing is hidden. A Public computed property whose expression looks up such a table counts as Private, and a piece sum whose filter looks one up counts as reading hidden data.
 
-**A key for a keyed property.** When an output writes a keyed property it also needs a **Key**, an expression worked out after the value: `hex()` for the counter's hex, `turn() + 2` for two turns ahead, or a table row in quotes such as `"Barge"`. The working line names the key: `FordDepth[0412] = 3 (Flooded)` or `BargesDue[5] 1 + 2 = 3`. A failure reads `The key for BargesDue: the turn must be a whole number of at least 1` (the same texts for a table row, a hex and a long key). **Key** is closed for an action other than Write. See [Places and keyed values](Making-a-Rules-Pack#places-and-keyed-values).
+**A key for a keyed property.** When an output writes a keyed property it also needs a **Key**, an expression worked out after the value: `hex()` for the counter's hex, `turn() + 2` for two turns ahead, or a table row in quotes such as `"Barge"`. The working line names the key: `FordDepth[0412] = 3 (Flooded)` or `BargesDue[5] 1 + 2 = 3`. A property whose key has two parts also needs **Key 2**, the second key (`BargesPlanned[3, Keelboat] = 2`); the Workbench reports a missing one (`output 1 writes property "BargesPlanned", whose key has two parts, but has no second key`) and one on a property with a key of one part (`output 1 has a second key but writes property "BargesDue", whose key has one part`), and a run stops with the same texts. A failure reads `The key for BargesDue: the turn must be a whole number of at least 1` (the same texts for a table row, a hex and a long key). **Key** is closed for an action other than Write. See [Places and keyed values](Making-a-Rules-Pack#places-and-keyed-values).
 
 ## Common errors
 
@@ -834,6 +870,7 @@ Most of these end with "at position N", where N counts characters from the start
 | hex() is not available here / distance() is not available here / keyed() is not available here | The function ran where there is no module or game to ask. | Use it in a formula run in a module. |
 | distance(): no hex named "0999" on any board | A name given to `distance()` is not a hex of any board. | Fix the name. |
 | distance(): "0412" and "0507" are not on the same board | The two hexes are on different boards. | Pick two hexes of one board. |
+| distance(): the grids of "0412" and "0907" do not line up | The hexes are in two zones of one board whose grids differ in size or orientation, or whose cells are more than a quarter of a cell out of step. | Make the zones' grids line up in the module, or measure within one zone. |
 | distance() needs a hex or square grid | The board has another kind of grid, or none. | Use a board with a hex or square grid. |
 | distance() needs hex names as text | An argument was a number. | Put the name in quotes. |
 | keyed() needs a property name / keyed() needs a holder name | The first argument (or the third) is not a bare name. | Write `keyed(FordDepth, hex())`. |
@@ -845,6 +882,7 @@ Most of these end with "at position N", where N counts characters from the start
 | "FordDepth" is keyed; read it with keyed() | A binding or a bare name in a filter read a keyed property. | Read it with `keyed(FordDepth, key)`. |
 | sum() cannot total keyed property "FordDepth" | A piece sum was given a keyed property. | Total another property. |
 | keyed() reads data this player cannot see | A player's view lacks a value `keyed()` reads (see `keyed` above). | Nothing to fix: the host works it out. |
+| keyed(): BargesPlanned has a key of two parts; read it with keyed2() | `keyed()` names a property keyed by two parts. | Read it with `keyed2(BargesPlanned, key1, key2)`. |
 | The key for FordDepth: no hex named "9999" on any board | An output's Key is not a hex of a board (the same prefix for the other key messages). | Fix the output's **Key**. |
 
 ### Messages about the formula's setup

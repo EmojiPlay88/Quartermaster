@@ -40,7 +40,7 @@ public sealed class PropertiesTab : UserControl
     internal const string PlaceSideTip = "For a place (Keyed by Hex): the side that owns its values. If the property is Private, players holding that side (and its allies) see them and everyone else does not; a Public place is seen by every player. Blank = no owner.";
     internal const string DefaultWhenTip = "A condition on the counter, e.g. InPlay == 1: the starting value (sheet value, Starting value or Default) is stored the first time it holds, at the end of the action that makes it true. It reads the counter as a starting value does; no dice. Blank = stored at once, as before.";
     internal const string ResetsToTip = "What a reset sets instead of clearing: a number or an expression worked out on each counter the property applies to, from its values before the reset, e.g. 50 or Max - Damage. No dice. Blank = the reset clears the value.";
-    internal const string KeyedByTip = "Keep one value per key instead of one value: per row of a table, per turn (keys of past turns are dropped when a new turn starts) or per hex (place values, kept by the Global holder). Read a value with keyed(Property, key); an output's Key chooses the key it writes.";
+    internal const string KeyedByTip = "Keep one value per key instead of one value: per row of a table, per turn (keys of past turns are dropped when a new turn starts) or per hex (place values, kept by the Global holder). Two parts (e.g. Turn, Table: ...) keep one value per pair of keys. Read a value with keyed(Property, key), or keyed2(Property, key1, key2) for two parts; an output's Key (and Key 2) chooses the key it writes.";
     /// <summary>Column index of the holder grid's "Rule ref" (after Notes).</summary>
     internal const int HolderRuleRefColumn = 2;
     internal const string LabelsTip = "A one-column table whose row for a value gives the text shown next to it, e.g. \"3 (Fog)\". Values stay numbers. Blank = none.";
@@ -279,6 +279,8 @@ public sealed class PropertiesTab : UserControl
         labelTables.AddRange((pack?.Tables ?? new List<TableDef>()).Where(t => t.Kind != TableKind.TwoD).Select(t => t.Name));
         var keyedByItems = new List<string> { "", "Turn", "Hex (place)" };
         keyedByItems.AddRange((pack?.Tables ?? new List<TableDef>()).Select(t => "Table: " + t.Name));
+        // B21 #89: a key of two parts, turn and a table (other pairs are typed)
+        keyedByItems.AddRange((pack?.Tables ?? new List<TableDef>()).SelectMany(t => new[] { "Turn, Table: " + t.Name, "Table: " + t.Name + ", Turn" }));
         for (var i = 0; i < props.Count; i++)
         {
             _propIds.Add(props[i].Id);

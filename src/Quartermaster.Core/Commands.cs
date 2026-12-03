@@ -63,6 +63,15 @@ public sealed record LedgerDelta(string Key, string PropertyId, double Before, d
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AppliedRun { get; init; }
 
+    /// <summary>B21 #96: the applied run's key (<c>FormulaDef.RunKey</c>), stamped with <see cref="AppliedRun"/>. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunKey { get; init; }
+
+    /// <summary>B21 fix I1: the run stamp also records the phase id and segment (the pack reads them: <c>RunPeriods.UsesPhaseStamps</c>).
+    /// Omitted when false, so commands of other packs and older builds replay to the old line shape.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StampPhase { get; init; }
+
     /// <summary>The value key of a keyed property (B6: a hex name, a turn number or a table row key): when set, the reducer writes
     /// <see cref="GameState.Keyed"/> instead of <see cref="GameState.Ledgers"/>. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -136,6 +145,14 @@ public sealed record AddLogLine(string Kind, string Text, string? PieceId = null
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? AppliedRun { get; init; }
 
+    /// <summary>B21 #96: the applied run's key (<c>FormulaDef.RunKey</c>), stamped with <see cref="AppliedRun"/>. Omitted when null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RunKey { get; init; }
+
+    /// <summary>B21 fix I1: as <see cref="LedgerDelta.StampPhase"/>. Omitted when false.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool StampPhase { get; init; }
+
     /// <summary>B11: on a run's working line, the sides (pack order) whose alliance saw every piece aggregate of the run
     /// (<see cref="FormulaTrace.AggregateSeenBy"/>), so <see cref="PlayerView"/> shows them the working. Omitted when null.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -204,7 +221,13 @@ public sealed record MarkScheduledRows(IReadOnlyList<string> RowIds, string Text
 
 /// <summary>Removes every value key below <paramref name="Turn"/> of the listed turn-keyed properties, in every ledger (B6, spec #60); a ledger
 /// left empty goes. Logs nothing; ledger history is kept.</summary>
-public sealed record DropPastTurns(IReadOnlyList<string> PropertyIds, int Turn) : GameCommand;
+public sealed record DropPastTurns(IReadOnlyList<string> PropertyIds, int Turn) : GameCommand
+{
+    /// <summary>B21 #89: per listed property (same order), which part of its value key is the turn: 0 the whole key, 1 or 2 the first or
+    /// second part of a key of two parts. Null (omitted from JSON) for a command without such a property: every key is a turn.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<int>? Parts { get; init; }
+}
 
 /// <summary>
 /// B7 #53: stores a side's sealed answer on its pending run (<see cref="PendingRun.SealedAnswer"/>; the run stays open until the group is

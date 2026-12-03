@@ -19,13 +19,14 @@ public class ComputedTests
     {
         foreach (var (hex, att) in new[] { ("hexsum", "attachedsum"), ("hexcount", "attachedcount"), ("hexmax", "attachedmax"), ("hexmin", "attachedmin") })
         {
-            foreach (var args in new[] { "", "Trucks", "Trucks, \"a\"", "\"a\"", "Trucks, Fuel", "1", "Trucks, \"a\", \"b\"", "\"a\", \"b\"" })
+            // B21 #85: an attached* call may add an attachment relation, so the forms with one more text argument differ from the hex ones
+            foreach (var args in new[] { "Trucks", "\"a\"", "1" })
             {
                 string Outcome(string fn) { try { Parser.Parse($"{fn}({args})"); return "ok"; } catch (ParseError e) { return e.Detail.Replace(fn, "FN"); } }
                 Assert.Equal(Outcome(hex), Outcome(att));
             }
         }
-        Assert.Equal("'attachedsum' takes 1 to 2 arguments, not 0", Error("attachedsum()"));
+        Assert.Equal("'attachedsum' takes 1 to 3 arguments, not 0", Error("attachedsum()"));
     }
 
     [Theory]

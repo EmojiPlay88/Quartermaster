@@ -404,6 +404,8 @@ Short formulas for common needs. Each uses the invented Riverland names; adapt t
 - **A side's total trucks.** `countof("marker(\"Type\") == \"Truck\" and side() == \"Southern Compact\"")` counts the Southern Compact's trucks wherever they are. Use it in a formula, or in a phase warning such as `countof("marker(\"Type\") == \"Truck\" and side() == \"Southern Compact\"") < 3`; that condition reads no single unit, so it shows once.
 - **All the fuel in a hex.** `hexsum(Fuel, "marker(\"Kind\") == \"Unit\"")` adds up the Fuel of every unit in the unit's hex. `sum`, `maxof` and `minof` do the same over the whole game. Whether a player in hot-seat or online play is shown a sum or count depends on which counters it may count; test `side()` first in the filter. See [Formula Reference](Formula-Reference#sumproperty-filter).
 
+- **Units attached to a headquarters, wherever they are stored.** Add two Public piece properties, `AttachedTo` and `HqNumber`. Give each HQ its own `HqNumber` (1, 2, 3 ...) and write a unit's `AttachedTo` when it joins an HQ (for example a formula `Attach to HQ` with a Set output `AttachedTo` = the HQ's number). On the HQ, `attachedsum(Trucks, "side() == \"Northern League\"", "AttachedTo = HqNumber")` adds up the trucks of the Ferry companies attached to it, on the organisation display or on the map alike. See [Formula Reference](Formula-Reference#attachedsumproperty-filter-relation--key).
+
 ## Step 7: Visibility (who may see what)
 
 Open the **Visibility** tab.
@@ -719,6 +721,8 @@ Keys of past turns are dropped when a new turn's phase is entered, so nothing ha
 ### One value per table row
 
 **Keyed by** `Table: Hull types` gives a property one value per row of that table, in place of one property per type. Make `HullCount` (scope Holders, **Holders** `Boatyard`, Keyed by `Table: Hull types`). A formula reads `keyed(HullCount, "Barge", Boatyard)` (the holder in the third argument is its name written as an identifier: letters, digits and `_`, so name the holder `Boatyard`, not `Boat yard`); an output writes it with **Key** `"Barge"`, or `marker("Type")` for the counter's own type. The Ledger lists every row of the table for the holder, whether a value was stored or not (an unwritten row shows the property's Default). The table's row keys must not be ranges. A Pieces property keyed by a table works the same way for each counter.
+
+**Keyed by** two parts, `Turn, Table: Hull types` (or `Table: Hull types, Turn`), keeps one value per pair of keys: per turn and hull type. Make `BargesPlanned` (scope Holders, Keyed by `Turn, Table: Hull types`). An output writes it with **Key** `turn() + 2` and **Key 2** `"Keelboat"`; a formula reads it with `keyed2(BargesPlanned, turn(), "Keelboat")`. Keys of past turns are dropped by their turn part, as for `Turn`. The Ledger lists every pair (the turns stored and the current turn, times the table's rows; at most 400 pairs, plus every stored one) with the key shown as `3, Keelboat`. The parts are `Turn` or a table, at most one `Turn`; a place keeps a key of one part (`Property "X" is keyed by hex and another key; a place has a key of one part`, `Property "X" is keyed by turn twice`). Two tables (`table:t-yards, table:t-hulls`) are typed in the cell.
 
 ### Distances
 

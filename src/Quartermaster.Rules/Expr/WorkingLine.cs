@@ -94,6 +94,15 @@ public static class WorkingLine
                     if (c.Args.Count > 2) sb.Append(", ").Append(c.Args[2] switch { VarRef kh => kh.Name, TextLit kt => Lexer.Quote(kt.Value), _ => "?" });
                     sb.Append(')');
                     break;
+                case Call c when c.Function == "keyed2" && c.Args.Count >= 3:
+                    // B21 #89: keyed2(Property, k1, k2[, Holder])
+                    sb.Append("keyed2(").Append(c.Args[0] is VarRef kp2 ? kp2.Name : "?").Append(", ");
+                    Write(c.Args[1]);
+                    sb.Append(", ");
+                    Write(c.Args[2]);
+                    if (c.Args.Count > 3) sb.Append(", ").Append(c.Args[3] switch { VarRef kh => kh.Name, TextLit kt => Lexer.Quote(kt.Value), _ => "?" });
+                    sb.Append(')');
+                    break;
                 case Call c when c.Function == "holder":
                     sb.Append("holder(").Append(((VarRef)c.Args[0]).Name).Append(", ").Append(((VarRef)c.Args[1]).Name).Append(')');
                     break;

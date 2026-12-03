@@ -546,7 +546,7 @@ internal static class BatchChain
             };
         foreach (var cmd in runner.Commands(t, null)) state.Apply(cmd);
         if (t.Outputs.Count == 0 && (t.Effects?.Count ?? 0) == 0 && !string.IsNullOrWhiteSpace(t.Working))
-            state.Apply(new AddLogLine(LogKind.Calc, t.Working, t.PieceId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, SeenBy = t.AggregateSeenBy });
+            state.Apply(new AddLogLine(LogKind.Calc, t.Working, t.PieceId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, RunKey = t.RunKey, StampPhase = t.StampPhase, SeenBy = t.AggregateSeenBy });
     }
 
     /// <summary>Adds the keys a run rolled itself (not those it took from the group) to the group's dice; per key the first wins.</summary>

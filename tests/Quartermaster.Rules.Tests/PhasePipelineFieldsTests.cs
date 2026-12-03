@@ -222,7 +222,7 @@ public class PhasePipelineFieldsTests : IDisposable
         Assert.IsType<Call>(Parser.Parse("runs(\"f1\")"));
         Assert.IsType<Call>(Parser.Parse("runs(\"f1\", \"turn\")"));
         Assert.Throws<ParseError>(() => Parser.Parse("runs()"));
-        Assert.Throws<ParseError>(() => Parser.Parse("runs(\"f1\", \"turn\", \"x\")"));
+        Assert.Throws<ParseError>(() => Parser.Parse("runs(\"f1\", \"turn\", \"x\", 1)"));   // B21 #96: a third argument is a run key
         Assert.Contains("runs", Evaluator.FunctionNames);
     }
 
@@ -262,8 +262,8 @@ public class PhasePipelineFieldsTests : IDisposable
     [Theory]
     [InlineData("runs(Fuel)", "runs() needs a formula id in quotes")]
     [InlineData("runs(1)", "runs() needs a formula id in quotes")]
-    [InlineData("runs(\"f1\", \"week\")", "runs() period must be \"stage\", \"turn\" or \"game\"")]
-    [InlineData("runs(\"f1\", Fuel)", "runs() period must be \"stage\", \"turn\" or \"game\"")]
+    [InlineData("runs(\"f1\", \"week\")", "runs() period must be \"stage\", \"turn\", \"game\", \"phase\" or \"stages:N\"")]
+    [InlineData("runs(\"f1\", Fuel)", "runs() period must be \"stage\", \"turn\", \"game\", \"phase\" or \"stages:N\"")]
     public void Evaluator_runs_bad_args_texts(string text, string message)
     {
         var ex = Assert.Throws<EvalError>(() => Evaluator.Evaluate(Parser.Parse(text), new RunsCtx()));
@@ -393,7 +393,7 @@ public class PhasePipelineFieldsTests : IDisposable
         {
             ("runs(Fuel)", "runs() needs a formula id in quotes"),
             ("runs(\"zz\")", "runs() names formula \"zz\", which does not exist"),
-            ("runs(\"f1\", \"week\")", "runs() period must be \"stage\", \"turn\" or \"game\""),
+            ("runs(\"f1\", \"week\")", "runs() period must be \"stage\", \"turn\", \"game\", \"phase\" or \"stages:N\""),
         };
         foreach (var (expr, tail) in tails)
         {

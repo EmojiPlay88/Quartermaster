@@ -111,6 +111,13 @@ public sealed record FormulaTrace(FormulaDef Formula, IReadOnlyList<VariableStat
     /// everything). <see cref="FormulaRunner.Commands"/> copies it as <c>SeenBy</c> onto the run's own ledger lines and its working line.</summary>
     public IReadOnlyList<string>? AggregateSeenBy { get; init; }
 
+    /// <summary>B21 #96: the run's key (<c>FormulaDef.RunKey</c> worked out on the run, as <c>runs()</c> compares it); null when the formula has
+    /// none, or on a player view that may not work it out. <see cref="FormulaRunner.Commands"/> stamps it with the applied run.</summary>
+    public string? RunKey { get; init; }
+
+    /// <summary>B21 fix I1: the run's stamp records its phase id and segment (the pack reads them, <see cref="RunPeriods.UsesPhaseStamps"/>).</summary>
+    public bool StampPhase { get; init; }
+
     /// <summary>B17 #82: the working parts of the effects whose own condition was false (<c>{action} {target}: skipped</c>, output order),
     /// at the end of the acting side's working. Empty when none.</summary>
     public IReadOnlyList<string> SkippedParts { get; init; } = Array.Empty<string>();
@@ -783,8 +790,15 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                     if (string.IsNullOrWhiteSpace(o.Key)) throw new EvalError(OutputError(oi, $" writes keyed property \"{prop.Name}\" but has no key"));
                     if (KeyedFacts.IsPlace(prop) && key != LedgerKey.Holder(HolderDef.GlobalId))
                         throw new EvalError(OutputError(oi, $" writes place property \"{prop.Name}\" to a holder other than Global"));
+                    // B21 #89: a key of two parts takes the output's second key too
+                    bool pair = KeyedFacts.IsPair(prop);
+                    if (pair && string.IsNullOrWhiteSpace(o.Key2))
+                        throw new EvalError(OutputError(oi, $" writes property \"{prop.Name}\", whose key has two parts, but has no second key"));
+                    if (!pair && !string.IsNullOrWhiteSpace(o.Key2))
+                        throw new EvalError(OutputError(oi, $" has a second key but writes property \"{prop.Name}\", whose key has one part"));
                     var keyValue = Evaluator.Evaluate(Parse(formula, o.Key), new RunContext(run));
-                    try { valueKey = KeyedValues.NormaliseKey(_pack, _model, prop, keyValue); }
+                    var key2Value = pair ? Evaluator.Evaluate(Parse(formula, o.Key2!), new RunContext(run)) : (Value?)null;
+                    try { valueKey = key2Value is { } k2 ? KeyedValues.NormaliseKeys(_pack, _model, prop, keyValue, k2) : KeyedValues.NormaliseKey(_pack, _model, prop, keyValue); }
                     catch (EvalError ex) { throw new EvalError($"The key for {prop.Name}: {ex.Message}"); }
                     // a player view lacks a hidden place's values (B19: unless it holds the owner): a change of one is not previewed (the host decides), as a hidden binding waits
                     if (s.IsPlayerView && o.Op != OutputOp.Set && KeyedFacts.IsPlace(prop) && HiddenValues.PlaceHidden(_pack, prop, HiddenValues.HeldBy(s)))
@@ -805,7 +819,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
                     OutputOp.Add => $"{what} {b} + {xs} = {a}",
                     _ => $"{what} = {PropertyLabels.Text(_pack, prop, after)}",
                 };
-                var shownName = valueKey == null ? prop.Name : $"{prop.Name}[{valueKey}]";   // a keyed write names its key: "Ford depth[0412] = 3"
+                var shownName = valueKey == null ? prop.Name : $"{prop.Name}[{KeyedValues.ShowKey(valueKey)}]";   // a keyed write names its key: "Ford depth[0412] = 3"
                 // a chosen holder is named in its own part, the acting side's line ("Stores of Ford Dump 10 - 3 = 7")
                 var part = chosen == null ? Part(shownName) : Part($"{shownName} of {chosen}");
                 outputs.Add(new OutputPreview(key, prop.Id, prop.Name, was, after)
@@ -844,8 +858,16 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         parts.AddRange(effects.Where(e => e.Draw == null).Select(e => e.Text));
         parts.AddRange(skippedParts);
         if (parts.Count > 0) working += " → " + string.Join("; ", parts);
+        // B21 #96: the key runs() counts this run under
+        string? runKey = null;
+        if (!string.IsNullOrWhiteSpace(formula.RunKey))
+        {
+            try { runKey = RunPeriods.KeyText(Evaluator.Evaluate(Parse(formula, formula.RunKey), new RunContext(run))); }
+            catch (EvalError ex) when (s.IsPlayerView && ex.HiddenData) { }   // the host works it out
+            catch (EvalError ex) { throw new EvalError("Run key: " + ex.Message); }
+        }
         return new(formula, states, result, working, outputs, null, rolls, run.RollsByKey)
-            { Calc = calc, Effects = effects, Reveals = reveals, Draws = draws, SkippedParts = skippedParts };
+            { Calc = calc, Effects = effects, Reveals = reveals, Draws = draws, SkippedParts = skippedParts, RunKey = runKey, StampPhase = RunPeriods.UsesPhaseStamps(_pack) };
     }
 
     /// <summary>B9 #55: a draw's part of the acting side's working: "{Var} = {k}".</summary>
@@ -1089,7 +1111,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         {
             // The first own line records the applied run (runs(), spec #71): exactly one stamped line per run.
             list.Add(new LedgerDelta(o.Key, o.PropertyId, o.Before, o.After, "formula", t.Formula.Id, t.Formula.RuleRefId, note, working, Tag: tag,
-                Subject: subject, PieceId: t.PieceId, SideId: sideId) { AppliedRun = first ? t.Formula.Id : null, ValueKey = o.ValueKey, SeenBy = t.AggregateSeenBy });
+                Subject: subject, PieceId: t.PieceId, SideId: sideId) { AppliedRun = first ? t.Formula.Id : null, RunKey = first ? t.RunKey : null, StampPhase = first && t.StampPhase, ValueKey = o.ValueKey, SeenBy = t.AggregateSeenBy });
             first = false;
         }
         // A Piece (or Placed) write is the target's line: keyed on it, stamped with its side, subject its real name, working "{formula}: {part}".
@@ -1122,7 +1144,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         // With no own line, the run's working (and its run stamp) goes on a line of its own, on the run piece, for the acting side.
         if (own.Count == 0 && (onPieces.Count + onPlaced.Count > 0 || effects.Count > 0))
             list.Add(new AddLogLine(LogKind.Calc, $"{subject ?? t.Formula.Name}: {working}" + (tag == null ? "" : $" ({tag})"), t.PieceId,
-                SideId: sideId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, SeenBy = t.AggregateSeenBy });
+                SideId: sideId, FormulaId: t.Formula.Id) { AppliedRun = t.Formula.Id, RunKey = t.RunKey, StampPhase = t.StampPhase, SeenBy = t.AggregateSeenBy });
         // Removals last: a delete line is stamped with the removed piece's side (its owner keeps it, other sides drop it).
         foreach (var e in effects.Where(e => e.Kind == PieceEffectKind.Remove))
             list.Add(e.ToMapId == null
@@ -1887,12 +1909,17 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         }
         public Value Aggregate(string fn, string? property, string? filter) =>
             PieceAggregates.Evaluate(fn, property, filter, run.Piece, run.Filters);
+        public Value AggregateBy(string fn, string? property, string? filter, string relation) =>
+            PieceAggregates.Evaluate(fn, property, filter, run.Piece, run.Filters, relation);
         /// <summary>The applied runs of a formula on this run's unit (none: its runs without a unit); the run itself is not counted yet.</summary>
         public double Runs(string formulaId, string period) => RunIndex.Count(run.State, run.Pack, formulaId, run.Piece?.Id, period, run.Sides);
+        public double RunsBy(string formulaId, string period, string key) => RunIndex.CountBy(run.State, run.Pack, formulaId, period, key);
         // B6: places and keyed values
         public Value Hex() => KeyedValues.Hex(run.Piece, run.Model);
         public double Distance(string a, string b) => KeyedValues.Distance(run.Model, run.Piece, a, b);
         public double Keyed(string property, Value key, string? holder) =>
             KeyedValues.Read(run.State, run.Pack, run.Model, run.Piece, property, key, holder, run.Sides);
+        public double Keyed2(string property, Value key1, Value key2, string? holder) =>
+            KeyedValues.Read(run.State, run.Pack, run.Model, run.Piece, property, key1, holder, run.Sides, key2);
     }
 }

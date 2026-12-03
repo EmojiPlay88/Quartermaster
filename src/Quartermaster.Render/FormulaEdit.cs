@@ -534,6 +534,7 @@ public static class FormulaEdit
             PropertySelect = a == OutputAction.Write ? o.PropertySelect : null,
             Property = a is OutputAction.Write or OutputAction.Reveal ? o.Property : "",
             Key = a == OutputAction.Write ? o.Key : null,
+            Key2 = a == OutputAction.Write ? o.Key2 : null,   // B21 #89
             Margin = a == OutputAction.Reveal ? o.Margin : null,
             Stated = a == OutputAction.Reveal ? o.Stated : null,
             StatedTo = a == OutputAction.Reveal ? o.StatedTo : null,
@@ -558,6 +559,12 @@ public static class FormulaEdit
 
     /// <summary>B6: the key a Write output of a keyed property writes (an expression, e.g. <c>hex()</c>); blank is null.</summary>
     public static FormulaOutput WithKey(FormulaOutput o, string? key) => o with { Key = Blank(key) };
+
+    /// <summary>B21 #96: the formula's run key (an expression such as <c>hex()</c>, read by <c>runs(id, period, key)</c>); blank is null.</summary>
+    public static FormulaDef WithRunKey(FormulaDef f, string? runKey) => f with { RunKey = Blank(runKey) };
+
+    /// <summary>B21 #89: the second key of a Write to a property whose key has two parts (an expression); blank is null.</summary>
+    public static FormulaOutput WithKey2(FormulaOutput o, string? key2) => o with { Key2 = Blank(key2) };
 
     /// <summary>The Piece variable the output acts on; blank is null.</summary>
     public static FormulaOutput WithPieceVariable(FormulaOutput o, string? variable) => o with { PieceVariable = Blank(variable) };
