@@ -54,4 +54,42 @@ public class B22StatedRevealRulesTests
     [Fact]
     public void Stated_must_parse() =>
         Assert.Contains(Errs(Pack(Reveal(stated: "Told +"))), m => m.StartsWith("Formula \"Declare\": output 1 stated value ", StringComparison.Ordinal));
+
+    // B22 review I2: a stated reveal's margin reads only what the owner surely sees (numbers, typed Inputs, plain Global values).
+    private static RulesPack MarginPack(string margin, params VariableBinding[] extra)
+    {
+        var p = Pack(Reveal(margin: margin));
+        var f = p.Formulas[0];
+        return p with
+        {
+            Properties = p.Properties.Append(new PropertyDef { Id = "slack", Name = "Slack", Scope = PropertyScope.Holders, Holders = new() { "global" } }).ToList(),
+            Formulas = new() { f with { Bindings = f.Bindings.Concat(extra).ToList() } },
+        };
+    }
+
+    [Theory]
+    [InlineData("2")]
+    [InlineData("max(1, Told - 3)")]
+    [InlineData("S + 1")]
+    [InlineData("if(G == 1, 20, 2)")]   // the counter's own value: the runner checks in play that the stater sees it
+    public void Stated_margin_over_numbers_inputs_global_and_own_values_is_valid(string margin) =>
+        Assert.Empty(Errs(MarginPack(margin, new VariableBinding { Variable = "S", Kind = BindingKind.Global, Property = "slack" },
+            new VariableBinding { Variable = "G", Kind = BindingKind.Unit, Property = "grade" })));
+
+    [Theory]
+    [InlineData("P")]           // a picked piece's value
+    [InlineData("A")]           // an Input filled from it
+    [InlineData("W")]           // a Unit value with an "Only when"
+    [InlineData("countof(\"true\")")]   // an aggregate
+    [InlineData("if(name() == \"x\", 1, 2)")]
+    public void Stated_margin_reading_more_is_an_error(string margin) =>
+        Assert.Contains("Formula \"Declare\": output 1 states a value, so its margin may read only numbers, typed Inputs, Global values and the counter's own values",
+            Errs(MarginPack(margin,
+                new VariableBinding { Variable = "P", Kind = BindingKind.Piece, Property = "grade", PieceFilter = "true" },
+                new VariableBinding { Variable = "W", Kind = BindingKind.Unit, Property = "grade", When = "Told > 1" },
+                new VariableBinding { Variable = "A", Kind = BindingKind.Input, AutoValue = "P" })));
+
+    [Fact]
+    public void Margin_of_an_unstated_reveal_is_not_limited() =>
+        Assert.Empty(Errs(Pack(Reveal(stated: null, margin: "max(1, 2)"))));
 }

@@ -1917,7 +1917,14 @@ public static class RulesValidator
 
         CheckKeyedOutput(pack, o, outputNo, err);
 
-        if (o.Action == OutputAction.Reveal) { CheckRevealOutput(pack, o, outputNo, err, gone); return; }
+        if (o.Action == OutputAction.Reveal)
+        {
+            // B22 review I2: a stated value checked against a margin over hidden data would probe it through previews.
+            if (!string.IsNullOrWhiteSpace(o.Stated) && !FormulaVariables.StatedMarginSafe(pack, f, o.Margin))
+                err($"output {outputNo} states a value, so its margin may read only numbers, typed Inputs, Global values and the counter's own values");
+            CheckRevealOutput(pack, o, outputNo, err, gone);
+            return;
+        }
         if (!string.IsNullOrWhiteSpace(o.Margin)) err($"output {outputNo} has a margin but does not reveal");
         if (!string.IsNullOrWhiteSpace(o.Stated) || !string.IsNullOrWhiteSpace(o.StatedTo)) err($"output {outputNo} states a value but does not reveal");
         if (o.Action != OutputAction.Write)

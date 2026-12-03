@@ -159,6 +159,62 @@ public static class FormulaVariables
     /// </summary>
     public static List<(string Function, string? Property, string? Filter)> AggregateReads(FormulaDef f) => Collect(f, ExprFacts.AggregateReads);
 
+    /// <summary>B22 review I2: the functions a stated reveal's margin may call (pure arithmetic: they read nothing of the game).</summary>
+    private static readonly HashSet<string> PureFunctions = new(StringComparer.Ordinal)
+        { "if", "min", "max", "round", "floor", "ceil", "abs", "clamp", "mod" };
+
+    /// <summary>
+    /// B22 review I2: true when a stated reveal's margin <paramref name="margin"/> reads only what every player who may state the value
+    /// surely sees: numbers, text, pure arithmetic (<c>if</c>, <c>min</c>, <c>max</c>, <c>round</c>, <c>floor</c>, <c>ceil</c>,
+    /// <c>abs</c>, <c>clamp</c>, <c>mod</c>), Input variables with no "Only when" whose auto value (if any) is itself such an expression,
+    /// Global bindings of a plain property (no expressions, not keyed, not computed from hidden data), and Unit bindings of the run's counter
+    /// with no expressions that <paramref name="unitSeen"/> accepts (the runner: the stater sees that value of the counter; null, the
+    /// validator: any, the runner decides in play). Otherwise a stated value checked against the margin could probe hidden data through
+    /// previews (each answers whether the statement passes). Blank: true. An expression that does not parse is true here (it fails on its own).
+    /// </summary>
+    public static bool StatedMarginSafe(RulesPack pack, FormulaDef f, string? margin, Func<PropertyDef?, bool>? unitSeen = null)
+    {
+        if (string.IsNullOrWhiteSpace(margin)) return true;
+        Expr.Expr e;
+        try { e = Parser.Parse(margin); }
+        catch (ParseError) { return true; }
+        var visiting = new HashSet<string>(StringComparer.Ordinal);
+        bool Safe(Expr.Expr x) => x switch
+        {
+            NumberLit or TextLit or BoolLit => true,
+            Unary u => Safe(u.Operand),
+            Binary b => Safe(b.Left) && Safe(b.Right),
+            Call c => PureFunctions.Contains(c.Function) && c.Args.All(Safe),
+            VarRef v => VarSafe(v.Name),
+            _ => false,
+        };
+        bool VarSafe(string name)
+        {
+            var b = (f?.Bindings ?? new List<VariableBinding>()).FirstOrDefault(x => x != null && x.Variable == name);
+            if (b == null || !visiting.Add(name)) return false;   // not a binding of the formula (a property read), or a cycle: fail closed
+            try
+            {
+                switch (b.Kind)
+                {
+                    case BindingKind.Input:
+                        if (!string.IsNullOrWhiteSpace(b.When)) return false;
+                        if (string.IsNullOrWhiteSpace(b.AutoValue)) return true;
+                        try { return Safe(Parser.Parse(b.AutoValue)); }
+                        catch (ParseError) { return false; }
+                    case BindingKind.Global or BindingKind.Unit:
+                        var p = (pack?.Properties ?? new List<PropertyDef>()).FirstOrDefault(x => x != null && x.Id == b.Property);
+                        if (p == null || KeyedFacts.IsKeyed(p) || ComputedFromHidden(pack!, p) || Sources(b).Any(src => !string.IsNullOrWhiteSpace(src)))
+                            return false;
+                        return b.Kind == BindingKind.Global || unitSeen == null || unitSeen(p);
+                    default:
+                        return false;
+                }
+            }
+            finally { visiting.Remove(name); }
+        }
+        return Safe(e);
+    }
+
     /// <summary>
     /// True for a computed property whose expression reads data a viewer who does not hold every side may not see
     /// (<see cref="PropertyFacts.ReadsHidden(RulesPack, PropertyDef)"/>): its value reveals that data wherever the property is read, on the

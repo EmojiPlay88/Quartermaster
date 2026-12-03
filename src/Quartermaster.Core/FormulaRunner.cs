@@ -864,6 +864,20 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         var prop = OutputProperty(o, run);
         if (KeyedFacts.IsKeyed(prop)) throw new EvalError(outputError(oi, $" reveals keyed property \"{prop.Name}\"; a reveal shows one value"));
         var margin = 0;
+        // B22 review I2: a statement by a player who may not see everything (a view, or a chooser on the full state) is checked only against
+        // a margin over what that player surely sees, else a preview's verdict would tell the margin bit by bit. Refused before it is read.
+        // The run's counter's own values count only when the stater sees them (its side held, not masked from it, the value not hidden).
+        Func<string, bool>? stater = s.IsPlayerView ? HiddenValues.HeldBy(s) : run.Request.PickSides is { } pick ? side => pick.Contains(side) : null;
+        bool UnitSeen(PropertyDef? p)
+        {
+            if (piece == null || p == null || stater == null) return false;
+            var side = run.Sides.Value(piece);
+            if (PieceAccess.Masking(piece) is not { Hidden: false, Mask: null } && (side == null || !stater(side))) return false;
+            try { return !HiddenValues.PieceValueHidden(_pack, p, side, stater); }
+            catch (Exception) { return false; }   // fail closed
+        }
+        if (!string.IsNullOrWhiteSpace(o.Stated) && stater != null && !FormulaVariables.StatedMarginSafe(_pack, run.Formula, o.Margin, UnitSeen))
+            throw new EvalError($"The margin for {prop.Name} cannot be used with a stated value");
         if (!string.IsNullOrWhiteSpace(o.Margin))
         {
             var m = Evaluator.Evaluate(Parse(run.Formula, o.Margin), new RunContext(run));

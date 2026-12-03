@@ -157,4 +157,21 @@ public class B22StatedRevealTests
         Assert.Equal("Only a player who sees this Banner can state it", Run(runner, s, "4", pickSides: Red).Error);
         Assert.Null(Run(runner, s, "4", pickSides: Blue).Error);   // the owner sees through its own mask
     }
+
+    [Fact]
+    public void A_margin_over_data_hidden_from_the_owner_is_refused_before_it_is_read()
+    {
+        // B22 review I2: the margin counts Red's counters of Grade over 3 (Red's Private values, hidden from Blue, who states). Checked
+        // against it, Blue's previews would tell that count. The refusal is the same whatever the count and names no value.
+        var pack = Pack(Stated(margin: "if(countof(\"Grade > 3\") > 1, 20, 0)"));
+        var runner = Runner(pack);
+        var low = State(5);
+        var high = State(5);
+        high.Ledgers[LedgerKey.Piece("r1")]["str"] = 4;
+        var outside = Run(runner, low, "9", pickSides: Blue).Error;
+        var inside = Run(runner, high, "9", pickSides: Blue).Error;
+        Assert.Equal("The margin for Grade cannot be used with a stated value", outside);
+        Assert.Equal(outside, inside);
+        Assert.Null(Run(runner, low, "5").Error);   // solo (no chooser, full state): nothing to probe
+    }
 }
