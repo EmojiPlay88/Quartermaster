@@ -280,6 +280,54 @@ public class B22SealedAskTests : IDisposable
         Assert.Equal(6, WagerOf(s, "Blue"));
     }
 
+    [Fact]
+    public void C2_guest_preview_of_a_sealed_question_on_a_masked_counter_shows_nothing_of_it()
+    {
+        var (s, c, x) = Open(extra: Peek(), masked: true);
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-peek", Masked));
+        var blue = AskOf(s, "f-peek", "blue");
+        var r = x.Execute("p2", Blue, new FormulaIntent("f-peek", Masked, blue.Id, new Dictionary<string, string> { ["bid"] = "2" }, false, Preview: true));
+        var v = Assert.IsType<FormulaVerdict>(r.Verdict);
+        var values = v.Values ?? new Dictionary<string, string>();
+        Assert.False(values.ContainsKey("B"));    // a Public value of a counter Bob sees only as a placeholder
+        Assert.False(values.ContainsKey("nm"));   // a value built from its name
+        Assert.DoesNotContain(values.Values, val => val == "4" || val == "7");
+        Assert.Equal(FormulaBox.Hidden, v.Boxes.Single(b => b.Var == "B").State);
+        Assert.Equal(FormulaBox.Hidden, v.Boxes.Single(b => b.Var == "nm").State);
+        Assert.DoesNotContain("Red Dummy", v.Message ?? "");
+        // The answer is still taken; the name-built Input is not stored.
+        var a = x.Execute("p2", Blue, new FormulaIntent("f-peek", Masked, blue.Id, new Dictionary<string, string> { ["bid"] = "2" }, false));
+        Assert.True(a.Ok, a.Message);
+        var stored = AskOf(s, "f-peek", "blue").SealedAnswer!;
+        Assert.Equal("2", stored["bid"]);
+        Assert.False(stored.ContainsKey("nm"));
+    }
+
+    [Fact]
+    public void C2_hot_seat_dialog_of_a_sealed_question_on_a_masked_counter_shows_nothing_of_it()
+    {
+        var (s, c, _) = Open(extra: Peek(), masked: true);
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-peek", Masked));
+        s.SetViewSides(Blue);
+        var f = s.Rules!.ById<FormulaDef>("f-peek")!;
+        var m = new FormulaDialogModel(s.Runner!, f, Masked) { AskSideId = "blue" };
+        FormulaMasking.Configure(m, s);
+        Assert.Contains("B", m.Hidden);
+        Assert.Contains("nm", m.Hidden);
+        m.SetBoxText("bid", "2");
+        var view = m.Evaluate(s.Game!.State);
+        Assert.Equal(FormulaMasking.HiddenText, view.Boxes.Single(b => b.Variable == "B").Text);
+        Assert.Equal(FormulaMasking.HiddenText, view.Boxes.Single(b => b.Variable == "nm").Text);
+        Assert.Equal(FormulaMasking.HiddenText, view.ResultText);
+        Assert.DoesNotContain("4", view.WorkingText);
+        Assert.DoesNotContain("Red Dummy", view.WorkingText + view.Status);
+        // Red holds the counter: nothing is hidden from it.
+        s.SetViewSides(Red);
+        Assert.Empty(FormulaMasking.HiddenFor(s, f, Masked));
+    }
+
     private static bool Answer2(ModuleSession s, PhaseController c, string formulaId, string side, string? piece, int bid)
     {
         s.SetViewSides(new HashSet<string> { side });

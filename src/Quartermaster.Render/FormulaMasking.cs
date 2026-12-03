@@ -90,6 +90,19 @@ public static class FormulaMasking
     public const string PlaceOutputInput = "place output";
 
     /// <summary>
+    /// B22 review C2: the entry <see cref="HiddenVariables"/> adds when the run piece is masked from the viewer (an active Obscurable or
+    /// Hideable of a side the viewer does not hold): the viewer's own view has only a nameless placeholder with no values, so every value of
+    /// the counter (Public ones too), its name and anything read from it is hidden. Like <see cref="HolderCallInput"/>, it hides no box of its
+    /// own but masks the formula (working, result, errors); with it, a binding whose expressions read the run piece (name(), marker(),
+    /// layer(), has(), side(), alliance(), map(), hex(), distance(), runs(), keyed(), lookup() or a piece aggregate) is hidden too.
+    /// </summary>
+    public const string MaskedPieceInput = "masked counter";
+
+    /// <summary>B22 review C2: the functions whose value may follow the run piece (its name, traits, side, place, ledger or runs).</summary>
+    private static readonly string[] PieceFunctions =
+        { "name", "marker", "layer", "has", "side", "alliance", "map", "hex", "distance", "runs", "keyed", "lookup", "lookuprange" };
+
+    /// <summary>
     /// B9 #55: the entry <see cref="HiddenVariables"/> adds when a Draw binding's pool may hold data the viewer cannot see
     /// (<see cref="FormulaVariables.DrawBindingsHidden"/>: its weight is not Public, its pool filter may read hidden values by the B7 filter
     /// test, or the viewer's view may lack pieces or values). Like <see cref="PieceOutputInput"/> it is a marker: it hides no box of its own
@@ -231,11 +244,15 @@ public static class FormulaMasking
         var props = pack.Properties ?? new List<PropertyDef>();
         PropertyDef? PropById(string? id) => id == null ? null : props.FirstOrDefault(p => p != null && p.Id == id);
         bool PropPrivate(string? prop) => !PropertyFacts.IsPublic(pack, PropById(prop));   // computed from hidden data: Private
-        // A value of the run piece (null property: any of its values) is hidden: the piece is not in the state, the viewer cannot see it, or
-        // HiddenValues hides that value of a piece of its side.
+        // B22 review C2: a run piece masked from the viewer (as PlayerView masks it: an active mask or hide, a side not held) is a nameless
+        // placeholder with no values in the viewer's view: every value of it is hidden, Public ones too. Before B22 a viewer never ran a
+        // formula on such a counter (it may not act for it); a sealed question asks another side on it.
+        var runPieceMasked = pieceId != null && RunPieceMasked(state, access, pieceId);
+        // A value of the run piece (null property: any of its values) is hidden: the piece is not in the state, the viewer cannot see it, it
+        // is masked from the viewer, or HiddenValues hides that value of a piece of its side.
         bool RunPieceValueHidden(PropertyDef? prop)
         {
-            if (!state.Pieces.TryGetValue(pieceId!, out var p) || p == null || !access.CanSee(pieceId)) return true;
+            if (!state.Pieces.TryGetValue(pieceId!, out var p) || p == null || !access.CanSee(pieceId) || runPieceMasked) return true;
             try { return HiddenValues.PieceValueHidden(pack, prop, access.SideOf(p), holds); }
             catch (Exception) { return true; }   // fail closed
         }
@@ -306,11 +323,29 @@ public static class FormulaMasking
         var pieceOutputs = (f.Outputs ?? new List<FormulaOutput>()).Where(o => o is { Target: OutputTarget.Piece }).ToList();
         if (pieceOutputs.Count > 0 && (mayHide || pieceOutputs.Any(o => o.Action == OutputAction.Write && PropPrivate(o.Property))))
             hidden.Add(PieceOutputInput);
+        if (runPieceMasked)
+        {
+            hidden.Add(MaskedPieceInput);
+            // Every read that may follow the counter fails closed (its aggregate, table, keyed and runs entries, so guards over them are too).
+            if (FormulaVariables.AggregateReads(f).Count > 0) hidden.Add(AggregateCallInput);
+            if (FormulaVariables.TablesRead(f).Count > 0) hidden.Add(TableCallInput);
+            if (FormulaVariables.KeyedReads(f).Count > 0) hidden.Add(KeyedCallInput);
+            if (FormulaVariables.CallsRuns(f)) hidden.Add(RunsCallInput);
+        }
         if (hidden.Count > 0)
             foreach (var b in f.Bindings ?? new List<VariableBinding>())
                 if (b is { Kind: BindingKind.Table, Variable: not null }) hidden.Add(b.Variable);
         AddDerivedHidden(f, hidden);
         return hidden;
+    }
+
+    /// <summary>B22 review C2: true when <paramref name="pieceId"/> is masked from the viewer of <paramref name="access"/> as
+    /// <see cref="PlayerView"/> masks it: an active Obscurable or Hideable on a piece of a side the viewer does not hold. Fails closed.</summary>
+    private static bool RunPieceMasked(GameState state, PieceAccess access, string pieceId)
+    {
+        if (!state.Pieces.TryGetValue(pieceId, out var p) || p == null) return false;   // a missing piece hides every Unit value anyway
+        try { return access.NotHeld(access.SideOf(p)) && PieceAccess.Masking(p) is not { Hidden: false, Mask: null }; }
+        catch (Exception) { return true; }   // fail closed
     }
 
     /// <summary>
@@ -357,7 +392,12 @@ public static class FormulaMasking
         || (hidden.Contains(AggregateCallInput) && ExprFacts.AggregateReads(e).Count > 0)
         || (hidden.Contains(TableCallInput) && ExprFacts.LookupTables(e).Count > 0)
         || (hidden.Contains(KeyedCallInput) && ExprFacts.KeyedReads(e).Count > 0)
-        || (hidden.Contains(RunsCallInput) && ExprFacts.CallsFunction(e, "runs"));
+        || (hidden.Contains(RunsCallInput) && ExprFacts.CallsFunction(e, "runs"))
+        || (hidden.Contains(MaskedPieceInput) && ReadsPiece(e));
+
+    /// <summary>B22 review C2: the expression calls a function whose value may follow the run piece, or a piece aggregate.</summary>
+    private static bool ReadsPiece(Quartermaster.Rules.Expr.Expr e) =>
+        PieceFunctions.Any(fn => ExprFacts.CallsFunction(e, fn)) || ExprFacts.AggregateReads(e).Count > 0;
 
     private static Quartermaster.Rules.Expr.Expr? Parse(string? src)
     {
