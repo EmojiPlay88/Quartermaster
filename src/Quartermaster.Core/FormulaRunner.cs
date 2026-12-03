@@ -969,6 +969,9 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         if (value is not { } v) throw new EvalError(notAllowed);
         var ok = hi is { } top ? lo <= v && v <= top && top - lo <= margin : Math.Abs(lo - v) <= margin;
         if (!ok) throw new EvalError(notAllowed);
+        // B22 review I3: a masked (or hidden) counter is named as the players it is masked from see it, so the line reaches them (PlayerView
+        // drops a line naming a counter whose name is hidden). Its owner reads the same line.
+        if (onPiece != null && PieceAccess.Masking(onPiece) is not { Hidden: false, Mask: null }) subject = PieceChoices.UnknownName;
         return (new RevealPreview(subject, prop.Id, value, margin) { Stated = lo, StatedTo = hi }, prop);
     }
 

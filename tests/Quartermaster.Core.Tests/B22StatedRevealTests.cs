@@ -174,4 +174,23 @@ public class B22StatedRevealTests
         Assert.Equal(outside, inside);
         Assert.Null(Run(runner, low, "5").Error);   // solo (no chooser, full state): nothing to probe
     }
+
+    [Fact]
+    public void A_masked_counters_stated_line_names_it_as_other_players_see_it_and_reaches_them()
+    {
+        // B22 review I3: the stated line of a masked counter uses the placeholder's name, so another side's view keeps it (a line with the
+        // real name is dropped there, as the counter's name is hidden).
+        var pack = Pack(Stated());
+        var s = new GameState { GameId = "g" };
+        EffectFx.Add(s, "b1", "Blue Scout", str: 5, traits: new[] { (EffectFx.Mask, "blue;") });
+        var runner = Runner(pack);
+        var t = Run(runner, s, "6", pickSides: Blue);
+        Assert.Null(t.Error);
+        var cmds = runner.Commands(t, null);
+        Assert.Equal(new[] { $"{PieceChoices.UnknownName}: Grade 6" }, Lines(cmds));
+        foreach (var c in cmds) s.Apply(c);
+        var redView = PlayerView.For(s, pack, EffectFx.Model, Red);
+        Assert.Contains(redView.Log, l => l.Text == $"{PieceChoices.UnknownName}: Grade 6");
+        Assert.DoesNotContain(redView.Log, l => l.Text.Contains("Blue Scout", StringComparison.OrdinalIgnoreCase));
+    }
 }
