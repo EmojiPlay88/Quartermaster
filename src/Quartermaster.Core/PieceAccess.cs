@@ -20,9 +20,14 @@ public sealed class PieceAccess
     private Func<PieceInstance, string?>? _sides;
     private readonly Dictionary<string, bool> _mapHidden = new(StringComparer.Ordinal);
     private readonly Dictionary<string, bool> _visible = new(StringComparer.Ordinal);
+    private readonly Dictionary<PieceInstance, string?> _sideMemo = new(ReferenceEqualityComparer.Instance);
 
-    public PieceAccess(GameState full, RulesPack? pack, ModuleModel? model, IReadOnlySet<string> held)
+    public PieceAccess(GameState full, RulesPack? pack, ModuleModel? model, IReadOnlySet<string> held) : this(full, pack, model, held, null) { }
+
+    /// <summary>B23: with the caller's side map for the same state (<paramref name="sides"/>; null: this object's own).</summary>
+    internal PieceAccess(GameState full, RulesPack? pack, ModuleModel? model, IReadOnlySet<string> held, Func<PieceInstance, string?>? sides)
     {
+        _sides = sides;
         _full = full;
         _pack = pack;
         _model = model;
@@ -35,8 +40,10 @@ public sealed class PieceAccess
     public string? SideOf(PieceInstance p)
     {
         if (_pack == null || p == null) return null;
+        // B23: worked out once per piece, as the visibility answers are (one instance per state version)
+        if (_sideMemo.TryGetValue(p, out var known)) return known;
         _sides ??= Ownership.PieceSides(_full, _pack);
-        return _sides(p);
+        return _sideMemo[p] = _sides(p);
     }
 
     /// <summary>True for a side that exists and the viewer does not hold.</summary>

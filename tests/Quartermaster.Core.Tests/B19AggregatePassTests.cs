@@ -271,7 +271,9 @@ public class B19AggregatePassTests(ITestOutputHelper output)
         Assert.Equal(13, beforePasses);   // 6 calls for North, 6 for its alliance in SeenBy, and the first hidden call of the other alliance
         Assert.Equal(3, afterPasses);     // one per viewer
         Assert.Equal(0, AggregateVisibility.Passes);
-        Assert.True(shared * 2 < perCall, $"shared {shared:0.0} ms against per call {perCall:0.0} ms");
+        // B23: each counter's side is now worked out once per cache, a fixed cost both paths pay, so the margin is smaller than B19's 2x
+        // (about 2.7x locally, 1.6x on a CI runner); the pass counts above pin the grouping itself
+        Assert.True(shared * 1.25 < perCall, $"shared {shared:0.0} ms against per call {perCall:0.0} ms");
         Assert.True(shared < 400, $"shared {shared:0.0} ms");
         Assert.True(cached < 50, $"cached {cached:0.00} ms");
     }

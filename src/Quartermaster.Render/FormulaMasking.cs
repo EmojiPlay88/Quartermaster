@@ -287,9 +287,12 @@ public static class FormulaMasking
         // A batch row after the first of a formula that changes pieces runs on a state this one is not: the static rule (I1).
         var self = pieceId != null && state.Pieces.TryGetValue(pieceId, out var runPiece) ? runPiece : null;
         var mayHide = PieceAccess.PiecesMayHide(pack, model, sides);
+        // B23: the formula's calls share one cache when the caller gave none (a call with the same filter reuses the pass)
+        var aggReads = staticAggregates ? null : FormulaVariables.AggregateReads(f);
+        if (aggReads is { Count: > 1 } && cache == null) cache = new AggregateVisibility.Cache(state, pack, model);
         if (staticAggregates
                 ? FormulaVariables.AggregateReadsHidden(pack, f, mayHide)
-                : FormulaVariables.AggregateReads(f).Any(r =>
+                : aggReads!.Any(r =>
                     AggregateVisibility.Hidden(state, pack, model, sides, r.Function, r.Property, r.Filter, self, cache, r.Relation)))
             hidden.Add(AggregateCallInput);
         // B15 #102: runs() counts the run piece's applied runs, which a view keeps only for a visible piece of a held side (the view refuses

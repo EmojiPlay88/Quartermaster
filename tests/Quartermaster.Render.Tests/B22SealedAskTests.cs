@@ -131,6 +131,41 @@ public class B22SealedAskTests : IDisposable
         Assert.Equal(PhaseController.SealedAskOpenText, c.AskSealed("f-wager", PhaseFixture.RedOne));   // one open question per counter
     }
 
+    /// <summary>B23 (B22 review M2): an asker has one open question per formula, so a guest cannot hold another side's runs open with a
+    /// question on every counter; once answered it may ask again. The runs record their asker's sides.</summary>
+    [Fact]
+    public void An_asker_has_one_open_question_per_formula()
+    {
+        var (s, c, x) = Open();
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-wager", PhaseFixture.RedOne));
+        Assert.All(Asks(s), r => Assert.Equal(new[] { "red" }, r.AskedBy));
+        Assert.Equal(PhaseController.SealedAskLimitText, c.AskSealed("f-wager", PhaseFixture.RedTwo));
+        var guest = x.Execute("p1", Red, new SealedAskIntent("f-wager", PhaseFixture.RedTwo));
+        Assert.False(guest.Ok);
+        Assert.Equal(PhaseController.SealedAskLimitText, guest.Message);
+        Assert.Equal(2, Asks(s).Count);
+        Assert.True(Answer(s, c, "red", 3));
+        Assert.True(Answer(s, c, "blue", 2));
+        Assert.Empty(Asks(s));
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-wager", PhaseFixture.RedTwo));   // the first question was answered
+    }
+
+    /// <summary>B23: the asker's sides stay on the host; a view keeps them only for a viewer holding one of them (on a masked counter they
+    /// would tell another side whose counter it is).</summary>
+    [Fact]
+    public void A_view_keeps_the_asker_only_for_the_asker()
+    {
+        var (s, c, _) = Open();
+        s.SetViewSides(Red);
+        Assert.Null(c.AskSealed("f-wager", PhaseFixture.RedOne));
+        var blueView = PlayerView.For(s.Game!.State, s.Rules!, s.Model, Blue);
+        Assert.Null(Assert.Single(blueView.Pending, r => r.FormulaId == "f-wager").AskedBy);
+        var redView = PlayerView.For(s.Game!.State, s.Rules!, s.Model, Red);
+        Assert.Equal(new[] { "red" }, Assert.Single(redView.Pending, r => r.FormulaId == "f-wager").AskedBy);
+    }
+
     [Fact]
     public void Answers_are_sealed_then_released_on_the_counter()
     {

@@ -193,4 +193,23 @@ public class B22StatedRevealTests
         Assert.Contains(redView.Log, l => l.Text == $"{PieceChoices.UnknownName}: Grade 6");
         Assert.DoesNotContain(redView.Log, l => l.Text.Contains("Blue Scout", StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void A_masked_counters_random_window_line_names_it_as_other_players_see_it_and_reaches_them()
+    {
+        // B23: the random-window Reveal names a masked counter as I3 names a stated one, so the line reaches the sides it is masked from
+        // (before B23 its real name made PlayerView drop it there).
+        var pack = Pack(Stated() with { Stated = null });
+        var s = new GameState { GameId = "g" };
+        EffectFx.Add(s, "b1", "Blue Scout", str: 5, traits: new[] { (EffectFx.Mask, "blue;") });
+        var runner = Runner(pack, new List<(int, int)>());
+        var t = Run(runner, s, "1", pickSides: Blue);
+        Assert.Null(t.Error);
+        var cmds = runner.Commands(t, null);
+        Assert.Equal(new[] { $"{PieceChoices.UnknownName}: Grade between 5 and 7" }, Lines(cmds));
+        foreach (var c in cmds) s.Apply(c);
+        var redView = PlayerView.For(s, pack, EffectFx.Model, Red);
+        Assert.Contains(redView.Log, l => l.Text == $"{PieceChoices.UnknownName}: Grade between 5 and 7");
+        Assert.DoesNotContain(redView.Log, l => l.Text.Contains("Blue Scout", StringComparison.OrdinalIgnoreCase));
+    }
 }

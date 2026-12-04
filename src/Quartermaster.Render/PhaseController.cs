@@ -957,6 +957,9 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
     public const string SealedAskRefusedText = "That question cannot be asked now.";
     /// <summary>B22 #108: the same question on the same counter is still waiting for answers.</summary>
     public const string SealedAskOpenText = "That question is already waiting for answers.";
+    /// <summary>B23 (B22 review M2): the asker's question with this formula is still waiting for answers (one open question per asker and
+    /// formula, so no asker can hold another side's runs open with a question on every counter).</summary>
+    public const string SealedAskLimitText = "Your question with that formula is still waiting for answers.";
     /// <summary>B22 #108: a side asked cannot see the counter (it could not answer on it).</summary>
     public const string SealedAskUnseenText = "Every side asked must see that counter.";
     /// <summary>B22 #108: the release found the counter gone.</summary>
@@ -986,6 +989,10 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         if (!FormulaPhases.Allowed(pack, g.State, f, out var why)) return FormulaPhases.Refusal(f, why!);
         if ((g.State.Pending ?? new()).Any(r => r is { Trigger: SealedAskTrigger } && r.FormulaId == f.Id && r.Units?.FirstOrDefault()?.PieceId == pieceId))
             return SealedAskOpenText;
+        var askedBy = ActorSides?.Where(x => x != null).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        if (askedBy is { Count: > 0 } && (g.State.Pending ?? new()).Any(r => r is { Trigger: SealedAskTrigger, AskedBy: { } by } && r.FormulaId == f.Id
+                && by.Any(askedBy.Contains)))
+            return SealedAskLimitText;
         var asked = SealedAskSides(pack, f);
         if (asked.Count == 0) return SealedAskRefusedText;
         if (pieceId != null && asked.Any(side => !new PieceAccess(g.State, pack, s.Model, SideFacts.Held(pack, new[] { side })!).CanSee(pieceId)))
@@ -993,7 +1000,8 @@ public sealed class PhaseController(ModuleSession s, Func<GameCommand, GameState
         var seal = Guid.NewGuid().ToString("N");
         // The unit's label is the formula's: another side may not know the counter's name.
         var runs = asked.Select((side, i) => new PendingRun(i == 0 ? seal : Guid.NewGuid().ToString("N"), f.Id, f.Name, SealedAskTrigger,
-            new[] { new PendingUnit(pieceId, f.Name, null, false) }, false) { AskSideId = side, Seal = seal }).ToList();
+            new[] { new PendingUnit(pieceId, f.Name, null, false) }, false)
+            { AskSideId = side, Seal = seal, AskedBy = askedBy is { Count: > 0 } ? askedBy : null }).ToList();
         using (g.BeginAction($"{f.Name}: sealed question"))
         {
             PublicLine($"{f.Name}: sealed question for {string.Join(", ", asked.Select(AskedName))}");

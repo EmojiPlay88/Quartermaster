@@ -20,7 +20,7 @@ public class FormerSidesTests
         var s = new GameState
         {
             Players = [new PlayerDef("p1", "Ann", ["league", "north", "south"]), new PlayerDef("p2", "Bo", ["hills"])],
-            Pending = [Run("r1", "league"), Run("r2", "south"), Run("r3", null)],
+            Pending = [Run("r1", "league"), Run("r2", "south"), Run("r3", null) with { AskedBy = ["south", "league", "north"] }],
             Log = [Line(1, "league"), Line(2, "south"), Line(3, null)],
             GameOver = new GameOverState("Northern League wins", ["league", "south", "north"], "v1", null),
             EndPending = new GameOverState("pending", ["league"], "v1", null),
@@ -33,6 +33,8 @@ public class FormerSidesTests
         Assert.Equal(["north", "south"], s.Players[0].Sides);
         Assert.Same(bob, s.Players[1]);
         Assert.Equal(["north", "south", null], s.Pending.Select(r => r.AskSideId));
+        Assert.Equal(["north", "south"], s.Pending[2].AskedBy!);   // B23: mapped, one each, sorted
+        Assert.Null(s.Pending[0].AskedBy);
         Assert.Equal(["north", "south", null], s.Log.Select(l => l.SideId));
         Assert.Equal("line 1", s.Log[0].Text);
         Assert.Equal(["north", "south"], s.GameOver!.Winners!);
@@ -146,7 +148,7 @@ public class FormerSidesTests
                 }
                 else if (typeof(IEnumerable<string>).IsAssignableFrom(pt))
                 {
-                    if (p.Name is "Sides" or "Winners" or "ViewSides" or "ViewHeldOnHiddenMaps" or "SeenBy" || p.Name.EndsWith("SideIds", StringComparison.Ordinal))
+                    if (p.Name is "Sides" or "Winners" or "ViewSides" or "ViewHeldOnHiddenMaps" or "SeenBy" or "AskedBy" || p.Name.EndsWith("SideIds", StringComparison.Ordinal))
                         found.Add(t.Name + "." + p.Name);
                 }
                 else if (pt != typeof(object) && !pt.IsPrimitive) Visit(pt);

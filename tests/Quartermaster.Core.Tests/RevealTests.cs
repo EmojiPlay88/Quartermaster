@@ -151,9 +151,9 @@ public class RevealTests
         Assert.Null(t.Error);
         Assert.Equal("Unknown piece", Assert.Single(t.Reveals).Subject);
         Assert.Equal(new[] { "Unknown piece: Strength 3 (Steady)" }, RevealLines(runner.Commands(t, null, sideId: "south")));
-        // the Northern player's own pick names it
+        // B23: the Northern player's own pick of its masked counter gives the same line (named as the others see it, so it reaches them)
         var own = Run(runner, s, "s1", new Dictionary<string, string> { ["T"] = EffectFx.Label(s, "n2") });
-        Assert.Equal(new[] { "North Secret Battery: Strength 3 (Steady)" }, RevealLines(runner.Commands(own, null)));
+        Assert.Equal(new[] { "Unknown piece: Strength 3 (Steady)" }, RevealLines(runner.Commands(own, null)));
     }
 
     [Fact]
@@ -246,17 +246,20 @@ public class RevealTests
     }
 
     [Fact]
-    public void Reveal_line_dropped_when_subject_hidden_from_viewer()
+    public void Reveal_line_of_a_masked_counter_names_it_as_the_others_see_it()
     {
+        // B23 (was: the line named the counter and was dropped from the sides it is masked from)
         var s = new GameState { GameId = "g" };
         EffectFx.Add(s, "n2", "North Secret Battery", str: 3, traits: new[] { (EffectFx.Mask, "red;") });
         var pack = Pack(Reveal());
         var runner = Runner(pack);
         foreach (var c in runner.Commands(Run(runner, s, "n2"), null, sideId: "north")) s.Apply(c);
-        const string line = "North Secret Battery: Strength 3 (Steady)";
+        const string line = "Unknown piece: Strength 3 (Steady)";
         Assert.Contains(s.Log, l => l.Text == line);
         Assert.Contains(PlayerView.For(s, pack, EffectFx.Model, North).Log, l => l.Text == line);
-        Assert.DoesNotContain(PlayerView.For(s, pack, EffectFx.Model, South).Log, l => l.Text.Contains("Secret"));
+        var south = PlayerView.For(s, pack, EffectFx.Model, South).Log;
+        Assert.Contains(south, l => l.Text == line);
+        Assert.DoesNotContain(south, l => l.Text.Contains("Secret"));
     }
 
     [Fact]
