@@ -968,7 +968,10 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         double? value = null;
         if (!hidden)
             value = earlier.LastOrDefault(w => w.Key == key && w.PropertyId == prop.Id && w.ValueKey == null) is { } write ? write.After : run.ReadKnown(key, prop);
-        if (string.IsNullOrWhiteSpace(o.Stated)) return (new RevealPreview(subject, prop.Id, value, margin), prop);
+        // B22 review I3, B23 every reveal: a masked (or hidden) counter is named as the players it is masked from see it, so the line reaches
+        // them (PlayerView drops a line naming a counter whose name is hidden). Its owner reads the same line. The refusals below never name it.
+        var masked = onPiece != null && PieceAccess.Masking(onPiece) is not { Hidden: false, Mask: null };
+        if (string.IsNullOrWhiteSpace(o.Stated)) return (new RevealPreview(masked ? PieceChoices.UnknownName : subject, prop.Id, value, margin), prop);
 
         // B22 #112: only a player who sees the value states it (on a view: the viewer; on the full state: the chooser's sides; solo and hook
         // runs: anyone). The check never says how far off a refused statement is.
@@ -991,9 +994,7 @@ public sealed class FormulaRunner(RulesPack pack, ModuleModel model, Func<int, i
         if (value is not { } v) throw new EvalError(notAllowed);
         var ok = hi is { } top ? lo <= v && v <= top && top - lo <= margin : Math.Abs(lo - v) <= margin;
         if (!ok) throw new EvalError(notAllowed);
-        // B22 review I3: a masked (or hidden) counter is named as the players it is masked from see it, so the line reaches them (PlayerView
-        // drops a line naming a counter whose name is hidden). Its owner reads the same line.
-        if (onPiece != null && PieceAccess.Masking(onPiece) is not { Hidden: false, Mask: null }) subject = PieceChoices.UnknownName;
+        if (masked) subject = PieceChoices.UnknownName;
         return (new RevealPreview(subject, prop.Id, value, margin) { Stated = lo, StatedTo = hi }, prop);
     }
 
