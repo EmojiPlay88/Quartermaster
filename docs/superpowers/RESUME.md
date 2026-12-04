@@ -116,7 +116,19 @@ How the formula window behaves:
 
 ## Where we stopped / next steps
 
-**CURRENT STATE (2026-11-29, batch B11 aggregate masking; read this first):**
+**CURRENT STATE (2026-12-04, batch B23 follow-ups; read this first):**
+
+- **The engine wishlist is complete:** batches B12-B22 are merged (PRs #37-#47, master `d5c6ecb`); their specs and plans are in
+  `docs/superpowers/specs/` and `docs/superpowers/plans/` by date. The CURRENT STATE blocks below stop at B11 and are kept as history.
+- **Branch `b23-followups` (from `d5c6ecb`):** spec `docs/superpowers/specs/2026-12-04-b23-followups-design.md`. (1) Perf: the
+  aggregate visibility pass works out each counter's side once (`PieceAccess` and `AggregateVisibility.Cache` memoise it); a downstream
+  pack's worst recalc went 378 -> 111 ms. (2) Every Reveal names a masked counter `Unknown piece` (before: only the stated one). (3) One
+  open sealed question per asker and formula (`PendingRun.AskedBy`, `SealedAskLimitText`; a view keeps `AskedBy` only for the asker).
+  - **Downstream pack follow-up:** no bytes change. A pack test pinning a masked counter's real name on its Reveal line now reads
+    `Unknown piece`. A pack's timing budgets are measured on a Debug engine (engine projects are not in its solution).
+- **Open follow-ups:** none queued in the engine. Ask the user what to build next.
+
+**PREVIOUS STATE (2026-11-29, batch B11 aggregate masking):**
 
 - **Branch `b11-aggregate-masking` (cut from master `b8e2e91`, worktree `CNAEngine-b11`), not pushed; Tasks 1-3 and the final review fix done; next: CI, merge/PR (ask; autonomy rules for wishlist batches apply).** Spec `docs/superpowers/specs/2026-11-29-b11-aggregate-masking-design.md`, plan `docs/superpowers/plans/2026-11-29-b11-aggregate-masking.md`; the SDD ledger and reports are in `.superpowers/sdd/2026-11-29-b11-aggregate-masking/`.
   - **What changed:** a piece sum (`sum`, `countof`, `maxof`, `minof`, the `hex` and `attached` ones) is no longer hidden from a player who does not hold every side just because it is a count or reads a Private value. It is hidden only when it may count a counter that player cannot see, or read a Private value of a side that is not theirs or an ally's. Writing the `side()` test first in the filter (`side() == "Northern League" and Reserve > 4`) lets it be shown to that side. Applies to every pack, not only packs with owned maps or hide traits.

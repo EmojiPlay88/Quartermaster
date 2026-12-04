@@ -43,7 +43,8 @@ namespace Quartermaster.Core;
 /// <item>Pending runs lose units of other sides (and removed pieces); runs left empty are dropped. Unit-less runs follow the current phase's side.
 /// Every run loses its group dice (<see cref="PendingRun.GroupRolls"/>); an ask run's units of other sides lose their group. A sealed answer
 /// (<see cref="PendingRun.SealedAnswer"/>, B7 #53) follows the ask-run rule: it stays only on the asked side's run, so another side never
-/// holds it before release (once the game is over every view is the full state).</item>
+/// holds it before release (once the game is over every view is the full state). A sealed question's asker (<see cref="PendingRun.AskedBy"/>,
+/// B23) stays only for a viewer holding one of its sides.</item>
 /// <item>Keyed values (<see cref="GameState.Keyed"/>, B6) are filtered exactly as Ledgers (a whole ledger key hidden, else per property). A place
 /// property (keyed by hex, kept by the Global holder) has no side: a Public one is shown to every player, any other only in a full view (or,
 /// B19 #91, in a view holding the place's owning side, its allies included), so another player view drops its values and history entries
@@ -509,6 +510,8 @@ public static class PlayerView
                 // An ask run (spec #72) is the asked side's alone, whatever the phase.
                 // The host draws every group die (B4): a view never holds them. A unit's group stays only on units of the viewer's sides.
                 var plain = r.GroupRolls == null ? r : r with { GroupRolls = null };
+                // B23: a sealed question's asker stays only for a viewer holding one of its sides (on a masked counter it tells the owner)
+                if (plain.AskedBy is { } by && !by.Any(_held.Contains)) plain = plain with { AskedBy = null };
                 if (!string.IsNullOrEmpty(r.AskSideId))
                 {
                     if (!_held.Contains(r.AskSideId)) continue;

@@ -61,6 +61,11 @@ public sealed record PendingRun(string Id, string FormulaId, string FormulaName,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Seal { get; init; }
 
+    /// <summary>B23 (B22 review M2): the asker's sides of a sealed question (<c>PhaseController.AskSealed</c>), sorted; null for any other run
+    /// and for a question asked by the host with no player view (solo) or saved before B23.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<string>? AskedBy { get; init; }
+
     /// <summary>B7 #53: the side's sealed answer (Input variable → exact typed text, <see cref="SealAnswer"/>), applied when every run of the
     /// group has one. Hidden as the run is: only in the full state and the asked side's view (every view once the game is over). Omitted when
     /// null.</summary>

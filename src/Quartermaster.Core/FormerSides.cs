@@ -16,7 +16,7 @@ public static class FormerSides
     /// <summary>The members translated, as <c>"Type.Member"</c> (the guard test compares them with every side-id member by reflection).</summary>
     internal static IReadOnlyList<string> MappedMembers { get; } =
     [
-        "GameState.ViewSides", "GameState.ViewHeldOnHiddenMaps", "PlayerDef.Sides", "PendingRun.AskSideId", "LogEntry.SideId", "GameOverState.Winners",
+        "GameState.ViewSides", "GameState.ViewHeldOnHiddenMaps", "PlayerDef.Sides", "PendingRun.AskSideId", "PendingRun.AskedBy", "LogEntry.SideId", "GameOverState.Winners",
         "RemovePiece.SideId", "LedgerDelta.SideId", "RollDice.SideId", "AddLogLine.SideId", "EndGame.Winners", "ProposeEnd.Winners",
         "TickChecklist.SideId", "AcknowledgeWarning.SideId",
         "LogEntry.SeenBy", "LedgerEntry.SeenBy", "LedgerDelta.SeenBy", "AddLogLine.SeenBy",
@@ -140,16 +140,19 @@ public static class FormerSides
         return result;
     }
 
-    /// <summary>The runs with their asked side translated, or null when no run changes.</summary>
+    /// <summary>The runs with their asked side and asker sides (B23, mapped, one each, sorted) translated, or null when no run changes.</summary>
     static List<PendingRun>? Runs(IReadOnlyList<PendingRun> runs, IReadOnlyDictionary<string, string> map)
     {
         List<PendingRun>? result = null;
         for (int i = 0; i < runs.Count; i++)
         {
             var r = runs[i];
-            if (r == null || Id(r.AskSideId, map) is not { } x || x == r.AskSideId) continue;
+            if (r == null) continue;
+            var ask = Id(r.AskSideId, map) is { } x && x != r.AskSideId ? x : r.AskSideId;
+            var by = List(r.AskedBy, map, sort: true);
+            if (ask == r.AskSideId && ReferenceEquals(by, r.AskedBy)) continue;
             result ??= runs.ToList();
-            result[i] = r with { AskSideId = x };
+            result[i] = r with { AskSideId = ask, AskedBy = by };
         }
         return result;
     }
