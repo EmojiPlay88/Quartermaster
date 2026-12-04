@@ -196,6 +196,18 @@ public class AggregateVisibilityTests(ITestOutputHelper output)
         Assert.Equal(1, AggregateVisibility.Passes);
     }
 
+    /// <summary>B23 perf: one data pass works out each counter's side once (its unit filters), however often the visibility test and the
+    /// filter's side() ask for it (before B23: about five times per counter, the main cost of a pass on a pack with many sides).</summary>
+    [Fact]
+    public void Pass_works_out_each_side_once()
+    {
+        var full = State(Variant.Full);
+        var twice = $"sum(Trucks, {Q(NL + " and side() != \"\" and Trucks >= 0")})";
+        Ownership.SideEvaluations = 0;
+        Assert.False(Verdict(full, Variant.Full, North, twice, null));
+        Assert.InRange(Ownership.SideEvaluations, 1, full.Pieces.Count);
+    }
+
     [Fact]
     public void View_aggregate_skips_placeholders_and_reads_held_defaults()
     {

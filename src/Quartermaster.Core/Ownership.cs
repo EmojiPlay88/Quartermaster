@@ -22,6 +22,7 @@ public static class Ownership
         return p =>
         {
             if (p == null) return null;
+            SideEvaluations++;
             _inUnitFilter++;
             try
             {
@@ -37,6 +38,9 @@ public static class Ownership
 
     /// <summary>How many side maps (<see cref="PieceSides"/>) were built on this thread (tests read it).</summary>
     [ThreadStatic] internal static int SideMapBuilds;
+
+    /// <summary>How many piece sides a side map (<see cref="PieceSides"/>) worked out on this thread (tests read it).</summary>
+    [ThreadStatic] internal static int SideEvaluations;
 
     /// <summary>
     /// True while this thread evaluates a side's unit filter (including any applies-to it reads). side() refuses there: it would ask

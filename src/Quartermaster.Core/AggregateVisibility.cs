@@ -148,6 +148,26 @@ public static class AggregateVisibility
         private readonly Dictionary<(string Fn, string? Property, string? Filter), bool> _static = new();
         private readonly Dictionary<PropertyDef, bool> _appliesHidden = new(ReferenceEqualityComparer.Instance);
         private (long, object?, int, object?, int, object?, int, int, object?) _fingerprint;
+        /// <summary>B23: each counter's side, worked out once per state version (its unit filters are the main cost of a pass); dropped with
+        /// the other state memos.</summary>
+        private Dictionary<PieceInstance, string?> _sideMemo = new(ReferenceEqualityComparer.Instance);
+        private Lazy<Func<PieceInstance, string?>>? _sides;
+
+        /// <summary>B23: the side map of <see cref="_filters"/>, memoised per counter until the state changes.</summary>
+        private Lazy<Func<PieceInstance, string?>> Sides => _sides ??= new(() =>
+        {
+            var inner = _filters.Sides;
+            var memo = _sideMemo;
+            return p =>
+            {
+                if (p == null) return null;
+                if (memo.TryGetValue(p, out var known)) return known;
+                return memo[p] = inner.Value(p);
+            };
+        }, LazyThreadSafetyMode.None);
+
+        /// <summary>B23: a counter's side (memoised, see <see cref="Sides"/>).</summary>
+        private string? SideOf(PieceInstance p) => Sides.Value(p);
 
         public Cache(GameState state, RulesPack pack, ModuleModel? model) : this(new AggregateFilters(state, pack, model), owns: true) { }
 
@@ -175,8 +195,10 @@ public static class AggregateVisibility
             _verdicts.Clear();
             _passes.Clear();
             _phantoms.Clear();
-            foreach (var v in _viewers.Values) v.Reset();
             if (_ownsFilters) _filters = new AggregateFilters(State, Pack, Model);
+            _sideMemo = new(ReferenceEqualityComparer.Instance);
+            _sides = null;
+            foreach (var v in _viewers.Values) v.Reset();
         }
 
         /// <summary>The verdict of one call: Today (memoised per held set and call), the static reasons (per call), then Data.</summary>
@@ -203,7 +225,7 @@ public static class AggregateVisibility
             Refresh();
             if (!v.Seen(self)) return true;
             var (rel, keyDef) = PieceAggregates.RelationProperties(fn, relation, Pack);
-            var side = _filters.SideOf(self);
+            var side = SideOf(self);
             if (HiddenValues.PieceValueHidden(Pack, keyDef, side, v.Holds) || (side != null && !v.Holds(side) && AppliesHidden(keyDef))) return true;
             long key;
             try { key = PieceAggregates.RelationKey(State, Pack, Model, self, keyDef, _filters); }
@@ -290,10 +312,10 @@ public static class AggregateVisibility
                 foreach (var p in pieces)
                 {
                     if (p == null || !v.Seen(p)) continue;
-                    var side = _filters.SideOf(p);
+                    var side = SideOf(p);
                     if (e != null)
                     {
-                        var ctx = new Tracking(new PieceFilter.FilterContext(p, State, Pack, _filters.Sides, _filters, heldDefaults: State.IsPlayerView),
+                        var ctx = new Tracking(new PieceFilter.FilterContext(p, State, Pack, Sides, _filters, heldDefaults: State.IsPlayerView),
                             Pack, side, v.Holds, AppliesHidden);
                         try { if (!Evaluator.Evaluate(e, ctx).IsTruthy) continue; }
                         catch (HiddenRead) { return ScopePass.HiddenAlways; }
@@ -343,11 +365,11 @@ public static class AggregateVisibility
             foreach (var p in pieces)
             {
                 if (p == null || !v.Seen(p)) continue;
-                var side = _filters.SideOf(p);
+                var side = SideOf(p);
                 var match = true;
                 if (e != null)
                 {
-                    var ctx = new Tracking(new PieceFilter.FilterContext(p, State, Pack, _filters.Sides, _filters, heldDefaults: State.IsPlayerView),
+                    var ctx = new Tracking(new PieceFilter.FilterContext(p, State, Pack, Sides, _filters, heldDefaults: State.IsPlayerView),
                         Pack, side, v.Holds, AppliesHidden);
                     try { match = Evaluator.Evaluate(e, ctx).IsTruthy; }
                     catch (HiddenRead) { return true; }
@@ -415,7 +437,7 @@ public static class AggregateVisibility
                 _held = held;
                 Key = key;
                 Holds = held.Contains;
-                Access = new PieceAccess(c.State, c.Pack, c.Model, held);
+                Access = new PieceAccess(c.State, c.Pack, c.Model, held, c.SideOf);
                 AllHeld = AggregateVisibility.AllHeld(c.Pack, held);
                 PiecesMayHide = !AllHeld && PieceAccess.PiecesMayHide(c.Pack, c.Model, held);
             }
@@ -425,7 +447,7 @@ public static class AggregateVisibility
             {
                 _seen.Clear();
                 _gamePhantoms = null;
-                Access = new PieceAccess(_c.State, _c.Pack, _c.Model, _held);
+                Access = new PieceAccess(_c.State, _c.Pack, _c.Model, _held, _c.SideOf);
             }
 
             /// <summary>In the viewer's view as itself: on a view, present and not a placeholder; on the full state visible
